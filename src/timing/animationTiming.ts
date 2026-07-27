@@ -1,0 +1,2 @@
+export const TURN_ANIMATION_DURATION_MS = 180;
+export const FINISH_ANIMATION_BUFFER_MS = 40;

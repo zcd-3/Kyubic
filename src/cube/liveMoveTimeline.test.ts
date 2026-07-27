@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
+import {
+  cubingDurationForMove,
+  LiveMoveTimeline,
+  moveProgressToCubingTimestamp,
+} from "./liveMoveTimeline";
+
+describe("LiveMoveTimeline", () => {
+  it("continues from the current fraction when a move is appended", () => {
+    const timeline = new LiveMoveTimeline();
+    timeline.appendMove(0);
+    expect(timeline.advance(TURN_ANIMATION_DURATION_MS / 2)).toBe(0.5);
+
+    timeline.appendMove(TURN_ANIMATION_DURATION_MS / 2);
+    expect(timeline.getProgress()).toBe(0.5);
+    expect(timeline.getPendingDurationMs()).toBe(
+      TURN_ANIMATION_DURATION_MS * 1.5,
+    );
+
+    expect(timeline.advance(TURN_ANIMATION_DURATION_MS)).toBe(1);
+    expect(timeline.advance(TURN_ANIMATION_DURATION_MS * 2)).toBe(2);
+    expect(timeline.hasPending()).toBe(false);
+  });
+
+  it("starts a later move from the previous completed position", () => {
+    const timeline = new LiveMoveTimeline();
+    timeline.appendMove(0);
+    timeline.advance(TURN_ANIMATION_DURATION_MS);
+    timeline.appendMove(1000);
+
+    expect(timeline.getProgress()).toBe(1);
+    expect(timeline.advance(1000 + TURN_ANIMATION_DURATION_MS)).toBe(2);
+  });
+
+  it("maps every input to one visual slot while respecting cubing durations", () => {
+    const durations = [
+      cubingDurationForMove("U"),
+      cubingDurationForMove("R2"),
+      cubingDurationForMove("F'"),
+    ];
+    expect(durations).toEqual([1000, 1500, 1000]);
+    expect(moveProgressToCubingTimestamp(0.5, durations)).toBe(500);
+    expect(moveProgressToCubingTimestamp(1.5, durations)).toBe(1750);
+    expect(moveProgressToCubingTimestamp(3, durations)).toBe(3500);
+  });
+});

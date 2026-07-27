@@ -1,0 +1,1779 @@
+:root {
+  font-family:
+    Inter, "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system,
+    sans-serif;
+  color: #13232b;
+  background: #ebe8df;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --paper: #f6f2e8;
+  --paper-deep: #e8e2d4;
+  --ink: #13232b;
+  --ink-soft: #546168;
+  --line: rgba(19, 35, 43, 0.16);
+  --orange: #f05a37;
+  --green: #27936a;
+  --yellow: #e7bc3d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+  background: #ebe8df;
+}
+
+body {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid rgba(43, 101, 217, 0.35);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.app-shell {
+  min-height: 100vh;
+  background:
+    linear-gradient(rgba(19, 35, 43, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(19, 35, 43, 0.035) 1px, transparent 1px),
+    var(--paper);
+  background-size: 26px 26px;
+}
+
+.app-loading {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: #13232b;
+  color: #f6f2e8;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.app-header {
+  display: grid;
+  min-height: 78px;
+  padding: 0 34px;
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  background: rgba(246, 242, 232, 0.92);
+  backdrop-filter: blur(12px);
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.brand-cube {
+  width: 19px;
+  height: 19px;
+  border: 5px solid var(--orange);
+  box-shadow: 9px 9px 0 var(--ink);
+  transform: translateY(-4px);
+}
+
+.brand-suffix {
+  color: var(--orange);
+}
+
+.method-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ede8dc;
+}
+
+.method-tab {
+  min-width: 76px;
+  padding: 8px 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+}
+
+.method-tab.is-active {
+  background: var(--ink);
+  color: white;
+}
+
+.status-pill {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 4px rgba(39, 147, 106, 0.12);
+}
+
+.solve-workspace {
+  display: grid;
+  width: min(1500px, 100%);
+  min-height: calc(100vh - 78px);
+  margin: 0 auto;
+  padding: 34px;
+  gap: 28px;
+  grid-template-columns:
+    minmax(270px, 0.8fr) minmax(440px, 1.5fr)
+    minmax(260px, 0.75fr);
+  align-items: stretch;
+}
+
+.solve-left,
+.solve-right {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.panel-kicker {
+  color: var(--orange);
+  font-size: 0.69rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.panel-label {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.status-message {
+  padding: 24px 0;
+  border-top: 4px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+.status-message h1 {
+  max-width: 440px;
+  margin: 8px 0 13px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2.3rem, 4.2vw, 4.6rem);
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  line-height: 0.92;
+}
+
+.status-message p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  line-height: 1.65;
+}
+
+.scramble-card,
+.manual-card,
+.keyboard-help,
+.debug-panel {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.scramble-card {
+  padding: 19px;
+  box-shadow: 6px 6px 0 rgba(19, 35, 43, 0.06);
+}
+
+.scramble-token-list {
+  display: flex;
+  min-height: 78px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 7px;
+}
+
+.scramble-token {
+  min-width: 30px;
+  padding: 6px 7px;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px;
+  color: #8a8e8c;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+  transition:
+    background 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+
+.scramble-token.is-current {
+  color: white;
+  background: var(--orange);
+  transform: translateY(-2px);
+}
+
+.scramble-token.is-completed {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.scramble-token.is-error {
+  color: white;
+  background: #b53d31;
+  animation: token-shake 180ms ease-in-out 2;
+}
+
+.scramble-token.is-pending {
+  color: var(--ink);
+  border-color: var(--yellow);
+  background: rgba(231, 188, 61, 0.2);
+}
+
+@keyframes token-shake {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+.scramble-correction {
+  margin: 12px 0 0;
+  color: #b53d31;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.scramble-correction.is-invalid {
+  line-height: 1.45;
+}
+
+.manual-card {
+  display: grid;
+  padding: 16px;
+  gap: 10px;
+  grid-template-columns: 1fr auto;
+}
+
+.manual-card .panel-label {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.manual-card input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.button-primary,
+.button-secondary,
+.button-danger {
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.button-primary {
+  background: var(--orange);
+  color: white;
+}
+
+.button-secondary {
+  border: 1px solid var(--ink);
+  background: transparent;
+}
+
+.button-danger {
+  margin-top: auto;
+  border: 1px solid rgba(181, 61, 49, 0.35);
+  background: rgba(181, 61, 49, 0.08);
+  color: #a93329;
+}
+
+.solve-center {
+  position: relative;
+  display: grid;
+  min-height: 620px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(
+      circle at 50% 43%,
+      rgba(255, 255, 255, 0.95),
+      rgba(255, 255, 255, 0.5) 46%,
+      rgba(232, 226, 212, 0.7) 74%
+    ),
+    var(--paper-deep);
+  place-items: center;
+}
+
+.solve-center::before,
+.solve-center::after {
+  position: absolute;
+  z-index: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.solve-center::before {
+  inset: 28px;
+  border: 1px solid rgba(19, 35, 43, 0.08);
+}
+
+.solve-center::after {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow:
+    0 -280px 0 var(--ink),
+    0 280px 0 var(--ink),
+    -280px 0 0 var(--ink),
+    280px 0 0 var(--ink);
+}
+
+.solve-cube-shell {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 620px);
+  height: min(74vh, 620px);
+  min-height: 450px;
+}
+
+.solve-cube-host,
+.replay-cube-host {
+  width: 100%;
+  height: 100%;
+}
+
+.solve-cube-host > twisty-player,
+.replay-cube-host > twisty-player {
+  width: 100%;
+  height: 100%;
+}
+
+.countdown-overlay {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  background: rgba(19, 35, 43, 0.91);
+  color: white;
+  place-items: center;
+}
+
+.countdown-number,
+.inspection-number {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(8rem, 28vw, 20rem);
+  font-weight: 400;
+  line-height: 0.8;
+}
+
+.countdown-number {
+  color: var(--yellow);
+}
+
+.inspection-readout {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+}
+
+.inspection-readout span {
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.timer-display {
+  padding: 22px 0;
+  border-top: 4px solid var(--orange);
+  border-bottom: 1px solid var(--line);
+}
+
+.timer-value {
+  display: block;
+  overflow: hidden;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: clamp(2.7rem, 5.3vw, 5.6rem);
+  font-weight: 400;
+  letter-spacing: -0.09em;
+  line-height: 1;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.keyboard-help,
+.debug-panel {
+  padding: 17px;
+}
+
+.key-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.key-cap {
+  display: flex;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.65rem;
+}
+
+.debug-panel summary {
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.debug-moves {
+  display: flex;
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.debug-move {
+  width: 42px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: white;
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+/* Replay uses its own visual language while keeping the playground interaction. */
+.replay-page {
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--ink);
+  color: white;
+}
+
+.replay-header {
+  display: flex;
+  min-height: 82px;
+  padding: 0 30px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.replay-title {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+
+.replay-title h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.8rem, 3vw, 3rem);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+}
+
+.replay-record-id {
+  color: rgba(255, 255, 255, 0.48);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.65rem;
+}
+
+.replay-back {
+  padding: 10px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 2px;
+  background: transparent;
+  color: white;
+  cursor: pointer;
+  font-size: 0.71rem;
+  font-weight: 850;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.replay-workspace {
+  display: grid;
+  min-height: calc(100vh - 82px);
+  grid-template-columns: minmax(390px, 58%) minmax(320px, 42%);
+}
+
+.replay-visual {
+  position: relative;
+  display: grid;
+  min-height: 620px;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, transparent 74%, rgba(255, 255, 255, 0.08) 74%),
+    var(--orange);
+  place-items: center;
+}
+
+.replay-visual::before {
+  position: absolute;
+  inset: 7%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  content: "";
+  pointer-events: none;
+  transform: rotate(-3deg);
+}
+
+.replay-cube-shell {
+  position: relative;
+  z-index: 1;
+  width: min(80%, 640px);
+  height: min(74vh, 640px);
+  min-height: 450px;
+}
+
+.replay-side {
+  display: flex;
+  min-width: 0;
+  padding: clamp(24px, 4vw, 64px);
+  flex-direction: column;
+  gap: 30px;
+  justify-content: center;
+  background: var(--ink);
+}
+
+.replay-meta {
+  display: grid;
+  padding-bottom: 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  gap: 16px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.replay-stat-label {
+  display: block;
+  margin-bottom: 5px;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.replay-stat-value {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 1rem;
+}
+
+.replay-current-move {
+  min-height: 78px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(3.2rem, 7vw, 6.6rem);
+  line-height: 0.9;
+}
+
+.replay-move-rail {
+  display: flex;
+  overflow-x: auto;
+  padding: 13px 4px 18px;
+  gap: 8px;
+  scrollbar-color: var(--orange) rgba(255, 255, 255, 0.1);
+  scrollbar-width: thin;
+}
+
+.replay-move {
+  flex: 0 0 auto;
+  min-width: 40px;
+  padding: 8px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.replay-move.is-past {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.replay-move.is-current {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: white;
+  transform: translateY(-3px);
+}
+
+.replay-timeline {
+  width: 100%;
+}
+
+.replay-timeline-labels {
+  display: flex;
+  margin-bottom: 10px;
+  justify-content: space-between;
+  color: rgba(255, 255, 255, 0.58);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.replay-range {
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  cursor: ew-resize;
+  accent-color: var(--orange);
+}
+
+.replay-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.replay-range::-webkit-slider-thumb {
+  width: 19px;
+  height: 19px;
+  margin-top: -7px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  appearance: none;
+  background: var(--orange);
+  box-shadow: 0 0 0 2px white;
+}
+
+.replay-controls {
+  display: grid;
+  gap: 14px;
+}
+
+.replay-buttons {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: 1fr 1.35fr 1fr;
+}
+
+.replay-control-button {
+  display: grid;
+  min-height: 52px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: white;
+  cursor: pointer;
+  place-items: center;
+}
+
+.replay-control-button.is-primary {
+  border-color: var(--orange);
+  background: var(--orange);
+}
+
+.replay-control-button svg {
+  width: 21px;
+  height: 21px;
+}
+
+.speed-selector {
+  display: flex;
+  gap: 5px;
+}
+
+.speed-button {
+  flex: 1;
+  min-height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.54);
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.66rem;
+}
+
+.speed-button.is-active {
+  border-color: white;
+  color: white;
+}
+
+@media (max-width: 1100px) {
+  .solve-workspace {
+    grid-template-columns: minmax(250px, 0.8fr) minmax(420px, 1.4fr);
+  }
+
+  .solve-right {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    align-items: start;
+  }
+
+  .button-danger {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 820px) {
+  .app-header {
+    padding: 14px 18px;
+    gap: 14px;
+    grid-template-columns: 1fr auto;
+  }
+
+  .app-header .method-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+  }
+
+  .method-tab {
+    flex: 1;
+  }
+
+  .status-pill {
+    display: none;
+  }
+
+  .solve-workspace {
+    padding: 18px;
+    grid-template-columns: 1fr;
+  }
+
+  .solve-center {
+    min-height: 470px;
+    grid-row: 1;
+  }
+
+  .solve-cube-shell {
+    height: 480px;
+    min-height: 400px;
+  }
+
+  .solve-right {
+    grid-column: auto;
+    display: flex;
+  }
+
+  .replay-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .replay-visual {
+    min-height: 460px;
+  }
+
+  .replay-cube-shell {
+    height: 460px;
+    min-height: 380px;
+  }
+}
+
+@media (max-width: 520px) {
+  .solve-workspace {
+    padding: 12px;
+  }
+
+  .solve-center {
+    min-height: 400px;
+  }
+
+  .solve-center::after {
+    display: none;
+  }
+
+  .solve-cube-shell {
+    height: 400px;
+    min-height: 340px;
+  }
+
+  .manual-card {
+    grid-template-columns: 1fr;
+  }
+
+  .manual-card .panel-label {
+    grid-column: auto;
+  }
+
+  .replay-header {
+    padding: 14px 16px;
+  }
+
+  .replay-record-id {
+    display: none;
+  }
+
+  .replay-side {
+    padding: 28px 18px 40px;
+  }
+
+  .replay-visual {
+    min-height: 390px;
+  }
+
+  .replay-cube-shell {
+    width: 100%;
+    height: 390px;
+    min-height: 330px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Formal solve-page structure */
+.solve-page {
+  min-height: 100vh;
+  background:
+    linear-gradient(rgba(19, 35, 43, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(19, 35, 43, 0.035) 1px, transparent 1px),
+    var(--paper);
+  background-size: 26px 26px;
+}
+
+.brand {
+  display: inline-flex;
+  color: var(--ink);
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+}
+
+.brand .brand-mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--ink);
+  background: var(--orange);
+  color: white;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  place-items: center;
+}
+
+.brand > span:last-child {
+  display: grid;
+  gap: 2px;
+}
+
+.brand strong {
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+}
+
+.brand small {
+  color: var(--ink-soft);
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.method-tabs button {
+  display: inline-flex;
+  min-height: 34px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  gap: 5px;
+  align-items: center;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.method-tabs button.is-active {
+  background: var(--ink);
+  color: white;
+}
+
+.method-tabs button span {
+  color: var(--orange);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.6rem;
+}
+
+.method-tabs button small {
+  font-size: 0.58rem;
+}
+
+.reset-button {
+  justify-self: end;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.reset-button::first-letter {
+  color: var(--orange);
+}
+
+.solve-copy-column,
+.solve-data-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.solve-copy-column .status-message > span {
+  color: var(--orange);
+  font-size: 0.67rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+
+.scramble-display {
+  min-height: 142px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: 6px 6px 0 rgba(19, 35, 43, 0.06);
+}
+
+.scramble-label {
+  display: block;
+  margin-bottom: 14px;
+  color: var(--ink-soft);
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.13em;
+}
+
+.scramble-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: flex-start;
+}
+
+.scramble-tokens em {
+  color: #8a8e8c;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.15rem;
+}
+
+.scramble-tokens > span,
+.correction-sequence > strong {
+  min-width: 31px;
+  padding: 6px 7px;
+  border-bottom: 2px solid transparent;
+  border-radius: 3px;
+  color: #8a8e8c;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.scramble-tokens .token-current {
+  background: var(--orange);
+  color: white;
+  transform: translateY(-2px);
+}
+
+.scramble-tokens .token-completed {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.scramble-tokens .token-pending {
+  border-color: var(--yellow);
+  background: rgba(231, 188, 61, 0.2);
+  color: var(--ink);
+}
+
+.scramble-tokens .token-error {
+  background: #b53d31;
+  color: white;
+}
+
+.correction-display {
+  border-color: rgba(181, 61, 49, 0.34);
+  background: rgba(181, 61, 49, 0.07);
+}
+
+.correction-sequence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.correction-sequence > strong {
+  background: #b53d31;
+  color: white;
+}
+
+.scramble-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.primary-action {
+  display: flex;
+  min-height: 46px;
+  padding: 11px 15px;
+  border: 0;
+  border-radius: 3px;
+  justify-content: space-between;
+  background: var(--orange);
+  color: white;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.scramble-actions form {
+  display: grid;
+  gap: 7px;
+}
+
+.scramble-actions label {
+  color: var(--ink-soft);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.scramble-actions form > div {
+  display: grid;
+  grid-template-columns: 1fr 40px;
+}
+
+.scramble-actions input {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  background: white;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.scramble-actions form button {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: white;
+  cursor: pointer;
+}
+
+.form-error,
+.session-error {
+  margin: 0;
+  color: #a93329;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.keyboard-help {
+  padding: 16px;
+}
+
+.keyboard-help > span {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--ink-soft);
+  font-size: 0.63rem;
+  font-weight: 900;
+  letter-spacing: 0.11em;
+}
+
+.keyboard-help p {
+  display: flex;
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.keyboard-help kbd {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 3px;
+  background: var(--paper);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.65rem;
+  place-items: center;
+}
+
+.keyboard-help i {
+  flex-basis: 100%;
+  margin-top: 5px;
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  font-style: normal;
+}
+
+.cube-stage {
+  position: relative;
+  display: grid;
+  min-height: 620px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(
+      circle at 50% 46%,
+      rgba(255, 255, 255, 0.95),
+      rgba(255, 255, 255, 0.5) 47%,
+      rgba(232, 226, 212, 0.72) 74%
+    ),
+    var(--paper-deep);
+  place-items: center;
+}
+
+.cube-stage::before {
+  position: absolute;
+  inset: 28px;
+  border: 1px solid rgba(19, 35, 43, 0.08);
+  content: "";
+  pointer-events: none;
+}
+
+.stage-index {
+  position: absolute;
+  z-index: 2;
+  top: 40px;
+  left: 42px;
+  color: var(--ink-soft);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.solve-cube {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 610px);
+  height: min(72vh, 610px);
+  min-height: 450px;
+}
+
+.solve-cube > twisty-player,
+.replay-cube > twisty-player {
+  width: 100%;
+  height: 100%;
+}
+
+.solve-data-column {
+  padding-top: 0;
+}
+
+.timer-display {
+  display: grid;
+  padding: 22px 0;
+  border-top: 4px solid var(--orange);
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+
+.timer-display > span,
+.timer-display > small {
+  color: var(--ink-soft);
+  font-size: 0.63rem;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+}
+
+.timer-display > strong {
+  overflow: hidden;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: clamp(2.6rem, 5vw, 5.2rem);
+  font-weight: 400;
+  letter-spacing: -0.09em;
+  line-height: 1;
+}
+
+.live-stats {
+  display: grid;
+  margin: 0;
+  gap: 0;
+}
+
+.live-stats > div {
+  display: flex;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.live-stats dt {
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+}
+
+.live-stats dd {
+  margin: 0;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.session-note {
+  margin-top: auto;
+  padding: 16px;
+  border-left: 4px solid var(--yellow);
+  background: rgba(231, 188, 61, 0.12);
+}
+
+.session-note span {
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.session-note p {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.countdown-overlay {
+  gap: 8px;
+}
+
+.countdown-overlay > span {
+  position: absolute;
+  top: 22%;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+}
+
+.countdown-overlay > strong {
+  color: var(--yellow);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(9rem, 27vw, 20rem);
+  font-weight: 400;
+}
+
+.debug-panel {
+  position: fixed;
+  z-index: 20;
+  right: 18px;
+  bottom: 18px;
+  width: min(480px, calc(100vw - 36px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: rgba(246, 242, 232, 0.96);
+  box-shadow: 0 12px 45px rgba(19, 35, 43, 0.16);
+}
+
+.debug-panel > div {
+  display: grid;
+  margin-top: 12px;
+  gap: 6px;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.debug-panel button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: white;
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.66rem;
+}
+
+/* Formal replay structure */
+.replay-header > button {
+  padding: 10px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 2px;
+  background: transparent;
+  color: white;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 850;
+}
+
+.replay-header > div {
+  display: grid;
+  justify-items: center;
+}
+
+.replay-header > div span {
+  color: var(--orange);
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+
+.replay-header > div strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+
+.replay-header > code {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.65rem;
+}
+
+.replay-visual {
+  align-content: center;
+}
+
+.replay-visual-heading {
+  position: absolute;
+  z-index: 2;
+  top: 34px;
+  left: 40px;
+  display: grid;
+  gap: 4px;
+}
+
+.replay-visual-heading span {
+  font-size: 0.63rem;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+}
+
+.replay-visual-heading small {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.62rem;
+}
+
+.replay-cube {
+  position: relative;
+  z-index: 1;
+  width: min(88%, 640px);
+  height: min(76vh, 640px);
+  min-height: 450px;
+}
+
+.replay-console {
+  display: flex;
+  min-width: 0;
+  padding: clamp(28px, 4vw, 62px);
+  flex-direction: column;
+  gap: 22px;
+  justify-content: center;
+  background: var(--ink);
+}
+
+.result-block {
+  display: grid;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  gap: 3px;
+}
+
+.result-block span,
+.result-block small {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.61rem;
+  font-weight: 850;
+  letter-spacing: 0.13em;
+}
+
+.result-block strong {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: clamp(3rem, 6vw, 6rem);
+  font-weight: 400;
+  letter-spacing: -0.08em;
+  line-height: 1;
+}
+
+.replay-meta {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.replay-meta > div {
+  display: grid;
+  gap: 5px;
+}
+
+.replay-meta span {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.61rem;
+}
+
+.replay-meta strong {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.replay-step-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.replay-step-line span {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.replay-step-line strong {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.replay-moves {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 12px 3px 18px;
+  gap: 7px;
+  scrollbar-color: var(--orange) rgba(255, 255, 255, 0.1);
+  scrollbar-width: thin;
+}
+
+.replay-moves button {
+  flex: 0 0 auto;
+  min-width: 40px;
+  padding: 8px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.44);
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.replay-moves button.is-completed {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.replay-moves button.is-current {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: white;
+  transform: translateY(-3px);
+}
+
+.replay-timeline > div {
+  display: flex;
+  margin-bottom: 9px;
+  justify-content: space-between;
+  color: rgba(255, 255, 255, 0.55);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.64rem;
+}
+
+.replay-timeline input {
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  cursor: ew-resize;
+  accent-color: var(--orange);
+}
+
+.replay-range-wrap {
+  position: relative;
+}
+
+.replay-pause-markers {
+  position: absolute;
+  z-index: 2;
+  top: 9px;
+  right: 0;
+  left: 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.replay-pause-markers span {
+  position: absolute;
+  top: 0;
+  min-width: 3px;
+  height: 100%;
+  background: var(--yellow);
+  box-shadow: 0 0 10px rgba(231, 188, 61, 0.7);
+}
+
+.replay-range-wrap input {
+  position: relative;
+  z-index: 1;
+}
+
+.replay-pause-note {
+  display: block;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 0.58rem;
+}
+
+.replay-timeline input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      to right,
+      var(--orange) 0 var(--progress),
+      rgba(255, 255, 255, 0.18) var(--progress) 100%
+    );
+}
+
+.replay-timeline input::-webkit-slider-thumb {
+  width: 19px;
+  height: 19px;
+  margin-top: -7px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  appearance: none;
+  background: var(--orange);
+  box-shadow: 0 0 0 2px white;
+}
+
+.transport {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: 1fr 1.35fr 1fr;
+}
+
+.transport button {
+  min-height: 50px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: white;
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+
+.transport .play-toggle {
+  border-color: var(--orange);
+  background: var(--orange);
+  font-size: 1.1rem;
+}
+
+.replay-speeds {
+  display: flex;
+  margin-top: 10px;
+  gap: 5px;
+}
+
+.replay-speeds button {
+  flex: 1;
+  min-height: 31px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.48);
+  cursor: pointer;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 0.63rem;
+}
+
+.replay-speeds button.is-active {
+  border-color: white;
+  color: white;
+}
+
+.replay-loading {
+  padding: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.68rem;
+  text-align: center;
+}
+
+.boot-state {
+  display: grid;
+  min-height: 100vh;
+  gap: 18px;
+  align-content: center;
+  justify-items: center;
+  background: var(--ink);
+  color: white;
+  font-size: 0.72rem;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+}
+
+.boot-cube {
+  width: 42px;
+  height: 42px;
+  border: 8px solid var(--orange);
+  animation: boot-spin 1.4s ease-in-out infinite;
+}
+
+@keyframes boot-spin {
+  50% {
+    transform: rotate(45deg) scale(0.76);
+  }
+}
+
+@media (max-width: 1100px) {
+  .solve-copy-column,
+  .solve-data-column {
+    min-height: auto;
+  }
+
+  .solve-data-column {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .session-note {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 820px) {
+  .brand small {
+    display: none;
+  }
+
+  .reset-button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .solve-copy-column {
+    grid-row: 2;
+  }
+
+  .cube-stage {
+    min-height: 480px;
+    grid-row: 1;
+  }
+
+  .solve-cube {
+    height: 480px;
+    min-height: 400px;
+  }
+
+  .solve-data-column {
+    grid-column: auto;
+    display: flex;
+  }
+
+  .replay-console {
+    padding: 30px 20px 42px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand > span:last-child {
+    display: none;
+  }
+
+  .method-tabs button {
+    min-width: 0;
+    padding-inline: 9px;
+  }
+
+  .method-tabs button small {
+    display: none;
+  }
+
+  .cube-stage {
+    min-height: 390px;
+  }
+
+  .solve-cube {
+    height: 390px;
+    min-height: 330px;
+  }
+
+  .replay-cube {
+    width: 100%;
+    height: 390px;
+    min-height: 330px;
+  }
+
+  .debug-panel > div {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
