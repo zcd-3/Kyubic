@@ -10,6 +10,7 @@ import { ReplayControls } from "./ReplayControls";
 import { ReplayCubeViewer } from "./ReplayCubeViewer";
 import { ReplayMoveList } from "./ReplayMoveList";
 import { ReplayTimeline } from "./ReplayTimeline";
+import { ReplayStepList } from "./ReplayStepList";
 import { formatTime } from "./replayUtils";
 
 export function ReplayPage({
@@ -88,12 +89,24 @@ export function ReplayPage({
           </div>
           <div className="replay-meta">
             <div>
-              <span>观察</span>
+              <span>正式观察</span>
               <strong>{formatTime(record.inspectionMs)}s</strong>
             </div>
             <div>
-              <span>估算停顿</span>
+              <span>阶段内观察</span>
               <strong>{formatTime(record.pauseDurationMs)}s</strong>
+            </div>
+            <div>
+              <span>总 Inspect</span>
+              <strong>{formatTime(record.totalInspectMs)}s</strong>
+            </div>
+            <div>
+              <span>总 Execute</span>
+              <strong>{formatTime(record.totalExecuteMs)}s</strong>
+            </div>
+            <div>
+              <span>总计</span>
+              <strong>{formatTime(record.totalSessionMs)}s</strong>
             </div>
             <div>
               <span>动作</span>
@@ -117,6 +130,11 @@ export function ReplayPage({
               <ReplayMoveList
                 record={record}
                 currentIndex={state.currentMoveIndex}
+                controller={controller}
+              />
+              <ReplayStepList
+                record={record}
+                state={state}
                 controller={controller}
               />
               <ReplayTimeline

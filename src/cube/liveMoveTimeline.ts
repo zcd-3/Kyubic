@@ -7,6 +7,14 @@ export function cubingDurationForMove(move: string): number {
   return normalizeMove(move).amount === 2 ? 1500 : 1000;
 }
 
+export function expandMoveForAnimation(move: string): string[] {
+  const normalized = normalizeMove(move);
+  if (normalized.amount !== 2) {
+    return [normalized.notation];
+  }
+  return [normalized.family, normalized.family];
+}
+
 export function moveProgressToCubingTimestamp(
   progress: number,
   moveDurations: number[],

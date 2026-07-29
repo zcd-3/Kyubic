@@ -42,6 +42,22 @@ export function ReplayTimeline({
         </output>
       </div>
       <div className="replay-range-wrap">
+        <div className="replay-step-markers" aria-hidden="true">
+          {record.steps
+            .filter((step) => !step.skipped)
+            .map((step) => (
+              <span
+                key={step.id}
+                style={{
+                  left: `${
+                    (step.startMs /
+                      Math.max(state.recordedDurationMs, 1)) *
+                    100
+                  }%`,
+                }}
+              />
+            ))}
+        </div>
         <div className="replay-pause-markers" aria-hidden="true">
           {record.pauses.map((pause) => {
             const duration = Math.max(state.recordedDurationMs, 1);

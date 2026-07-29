@@ -1,28 +1,52 @@
-import { Alg } from "cubing/alg";
+import { normalizeMove } from "../cube/moveNormalizer";
 
 export function simplifyMoves(moves: string[]): string[] {
-  if (moves.length === 0) {
-    return [];
+  const simplified: Array<{ family: string; quarterTurns: number }> = [];
+
+  for (const move of moves) {
+    const normalized = normalizeMove(move);
+    const quarterTurns =
+      normalized.amount === -1 ? 3 : normalized.amount;
+    const previous = simplified.at(-1);
+
+    if (previous?.family !== normalized.family) {
+      simplified.push({
+        family: normalized.family,
+        quarterTurns,
+      });
+      continue;
+    }
+
+    previous.quarterTurns =
+      (previous.quarterTurns + quarterTurns) % 4;
+    if (previous.quarterTurns === 0) {
+      simplified.pop();
+    }
   }
 
-  const simplified = new Alg(moves.join(" "))
-    .simplify({ cancel: true })
-    .toString()
-    .trim();
-  return simplified ? simplified.split(/\s+/) : [];
+  return simplified.map(({ family, quarterTurns }) => {
+    if (quarterTurns === 1) {
+      return family;
+    }
+    if (quarterTurns === 2) {
+      return `${family}2`;
+    }
+    return `${family}'`;
+  });
 }
 
 export function calculateCorrection(
   deviationMoves: string[],
 ): string[] {
-  if (deviationMoves.length === 0) {
-    return [];
-  }
-
-  const correction = new Alg(deviationMoves.join(" "))
-    .simplify({ cancel: true })
-    .invert()
-    .toString()
-    .trim();
-  return correction ? correction.split(/\s+/) : [];
+  return simplifyMoves(deviationMoves)
+    .reverse()
+    .map((move) => {
+      const normalized = normalizeMove(move);
+      if (normalized.amount === 2) {
+        return `${normalized.family}2`;
+      }
+      return normalized.amount === 1
+        ? `${normalized.family}'`
+        : normalized.family;
+    });
 }

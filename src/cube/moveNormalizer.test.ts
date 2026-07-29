@@ -20,8 +20,32 @@ describe("moveNormalizer", () => {
     expect(movesMatch("U", "U'")).toBe(false);
   });
 
-  it("rejects unsupported wide or slice moves", () => {
+  it("accepts M, S, and E slice moves and rejects unsupported wide moves", () => {
+    expect(normalizeMove("M")).toEqual({
+      family: "M",
+      amount: 1,
+      notation: "M",
+    });
+    expect(normalizeMove("M'")).toEqual({
+      family: "M",
+      amount: -1,
+      notation: "M'",
+    });
+    expect(normalizeMove("M2")).toEqual({
+      family: "M",
+      amount: 2,
+      notation: "M2",
+    });
+    expect(normalizeMove("S'")).toEqual({
+      family: "S",
+      amount: -1,
+      notation: "S'",
+    });
+    expect(normalizeMove("E2")).toEqual({
+      family: "E",
+      amount: 2,
+      notation: "E2",
+    });
     expect(() => normalizeMove("Rw")).toThrow("不支持的转动");
-    expect(() => normalizeMove("M")).toThrow("不支持的转动");
   });
 });

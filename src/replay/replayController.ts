@@ -1,5 +1,6 @@
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import type { SolveRecord } from "../types/records";
+import type { CfopStepId } from "../types/records";
 import {
   buildReplaySegments,
   findReplayMoveIndexByTime,
@@ -17,6 +18,7 @@ export interface ReplayState {
   currentMoveIndex: number;
   durationMs: number;
   recordedDurationMs: number;
+  currentStepIndex: number;
 }
 
 export interface ReplayController {
@@ -28,9 +30,10 @@ export interface ReplayController {
   togglePlay(): void;
   seekToTime(timeMs: number): void;
   seekToMove(index: number): void;
+  seekToStep(stepId: CfopStepId): void;
   previousMove(): void;
   nextMove(): void;
-  setSpeed(speed: PlaybackSpeed): void;
+  setSpeed(speed: PlaybackSpeed): void; 
   reset(): void;
   destroy(): void;
 }
@@ -65,6 +68,7 @@ export async function createReplayController(
     currentMoveIndex: findReplayMoveIndexByTime(segments, 0),
     durationMs,
     recordedDurationMs,
+    currentStepIndex: -1,
   };
   let frameId: number | null = null;
   let lastFrameTimeMs: number | null = null;
@@ -90,6 +94,20 @@ export async function createReplayController(
     state.currentMoveIndex = findReplayMoveIndexByTime(
       segments,
       clamped,
+    );
+    state.currentStepIndex = record.steps.findIndex(
+      (step, index) => {
+        if (step.skipped) {
+          return false;
+        }
+        const next = record.steps
+          .slice(index + 1)
+          .find((candidate) => !candidate.skipped);
+        return (
+          clamped >= step.startMs &&
+          (next ? clamped < next.startMs : clamped < durationMs)
+        );
+      },
     );
     state.finished = clamped >= durationMs;
     const cubingTimeMs = realTimeToCubingTime(clamped, segments);
@@ -176,6 +194,15 @@ export async function createReplayController(
     seekToTime(segment?.realEndMs ?? 0);
   }
 
+  function seekToStep(stepId: CfopStepId): void {
+    const step = record.steps.find((item) => item.id === stepId);
+    if (!step || step.skipped) {
+      return;
+    }
+    pause();
+    seekToTime(step.startMs);
+  }
+
   function previousMove(): void {
     const current = state.currentMoveIndex;
     const atCurrentTimestamp =
@@ -209,6 +236,7 @@ export async function createReplayController(
     },
     seekToTime,
     seekToMove,
+    seekToStep,
     previousMove,
     nextMove,
     setSpeed(speed) {

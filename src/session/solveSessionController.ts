@@ -1,6 +1,18 @@
 import type { CubeStateTracker } from "../cube/cubeStateTracker";
+import type { CubeState } from "../cube/cubeTypes";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
+import {
+  createCfopAnalyzer,
+  type CfopAnalyzer,
+} from "../cfop/cfopAnalyzer";
 import { normalizeMove } from "../cube/moveNormalizer";
+import {
+  combineDoubleTurn,
+  combineSimultaneousSliceMoves,
+  DOUBLE_TURN_COMBINE_WINDOW_MS,
+  SLICE_MOVE_COMBINE_WINDOW_MS,
+} from "../input/moveInputCombiner";
+import { BluetoothFaceMapper } from "../input/bluetoothFaceMapper";
 import { createSolveRecord } from "../records/createSolveRecord";
 import type { SolveRepository } from "../records/SolveRepository";
 import {
@@ -12,6 +24,11 @@ import {
 } from "../scramble/scrambleMatcher";
 import { parseScramble } from "../scramble/scrambleParser";
 import type { MoveInputEvent } from "../types/moves";
+import type {
+  BluetoothConnectionState,
+  ConnectedInputDevice,
+  InputMode,
+} from "../types/input";
 import type { SolveMethod, SolveRecord } from "../types/records";
 import type { SolveSession } from "../types/session";
 import {
@@ -28,6 +45,12 @@ export interface SolveSessionController {
   subscribe(listener: (state: SolveSession) => void): () => void;
   setPlayerAdapter(adapter: CubingPlayerAdapter | null): void;
   setMethod(method: SolveMethod): void;
+  setInputMode(mode: InputMode): void;
+  setBluetoothConnection(
+    connectionState: BluetoothConnectionState,
+    device?: ConnectedInputDevice | null,
+  ): void;
+  invalidateInputStream(reason: string, droppedPacketCount?: number): void;
   beginScramble(scramble: string): void;
   handleInput(event: MoveInputEvent): void;
   reset(): void;
@@ -36,6 +59,7 @@ export interface SolveSessionController {
 
 export const FINISH_ANIMATION_DELAY_MS =
   TURN_ANIMATION_DURATION_MS + FINISH_ANIMATION_BUFFER_MS;
+export const SCRAMBLE_SETTLE_DELAY_MS = 260;
 
 export function createSolveSessionController(
   tracker: CubeStateTracker,
@@ -44,9 +68,17 @@ export function createSolveSessionController(
 ): SolveSessionController {
   let state = createInitialSession();
   let playerAdapter: CubingPlayerAdapter | null = null;
-  let countdownTimer: number | null = null;
   let transitionTimer: number | null = null;
+  let pendingSolvedTimer: number | null = null;
+  let pendingSliceTimer: number | null = null;
+  let pendingSliceEvent: {
+    raw: MoveInputEvent;
+    mapped: MoveInputEvent;
+  } | null = null;
   let destroyed = false;
+  let cfopAnalyzer: CfopAnalyzer | null = null;
+  let cfopInitialState: CubeState | null = null;
+  const bluetoothFaceMapper = new BluetoothFaceMapper();
   const listeners = new Set<(next: SolveSession) => void>();
 
   function emit(): void {
@@ -55,21 +87,36 @@ export function createSolveSessionController(
   }
 
   function clearTimers(): void {
-    if (countdownTimer !== null) {
-      globalThis.clearTimeout(countdownTimer);
-      countdownTimer = null;
-    }
     if (transitionTimer !== null) {
       globalThis.clearTimeout(transitionTimer);
       transitionTimer = null;
     }
+    if (pendingSolvedTimer !== null) {
+      globalThis.clearTimeout(pendingSolvedTimer);
+      pendingSolvedTimer = null;
+    }
+    if (pendingSliceTimer !== null) {
+      globalThis.clearTimeout(pendingSliceTimer);
+      pendingSliceTimer = null;
+    }
+    pendingSliceEvent = null;
   }
 
   function reset(): void {
     clearTimers();
     tracker.reset();
+    bluetoothFaceMapper.reset();
     playerAdapter?.resetToSolved();
-    state = createInitialSession();
+    const initial = createInitialSession();
+    state = {
+      ...initial,
+      method: state.method,
+      inputMode: state.inputMode,
+      bluetoothConnectionState: state.bluetoothConnectionState,
+      connectedDevice: state.connectedDevice,
+    };
+    cfopAnalyzer = null;
+    cfopInitialState = null;
     emit();
   }
 
@@ -81,52 +128,91 @@ export function createSolveSessionController(
     emit();
   }
 
+  function setInputMode(mode: InputMode): void {
+    if (state.status !== "ready" || state.inputMode === mode) {
+      return;
+    }
+    state = {
+      ...state,
+      inputMode: mode,
+      inputStreamValid: true,
+      inputDiagnostics: [],
+    };
+    emit();
+  }
+
+  function setBluetoothConnection(
+    connectionState: BluetoothConnectionState,
+    device: ConnectedInputDevice | null = state.connectedDevice,
+  ): void {
+    state = {
+      ...state,
+      bluetoothConnectionState: connectionState,
+      connectedDevice:
+        connectionState === "connected" ? device : null,
+    };
+    emit();
+  }
+
+  function invalidateInputStream(
+    reason: string,
+    droppedPacketCount = 0,
+  ): void {
+    state = {
+      ...state,
+      inputStreamValid: false,
+      inputDiagnostics: [...state.inputDiagnostics, reason],
+      droppedPacketCount:
+        state.droppedPacketCount + droppedPacketCount,
+      errorMessage: "输入流已中断，请 Reset 后重新开始",
+    };
+    emit();
+  }
+
   function beginScramble(scramble: string): void {
+    if (
+      state.inputMode === "bluetooth" &&
+      state.bluetoothConnectionState !== "connected"
+    ) {
+      state = {
+        ...state,
+        errorMessage: "请先连接并同步蓝牙智能魔方",
+      };
+      emit();
+      return;
+    }
     clearTimers();
     const tokens = parseScramble(scramble);
     tracker.reset();
+    bluetoothFaceMapper.reset();
     playerAdapter?.resetToSolved();
+    const initial = createInitialSession();
     state = {
-      ...createInitialSession(),
+      ...initial,
       method: state.method,
+      inputMode: state.inputMode,
+      bluetoothConnectionState: state.bluetoothConnectionState,
+      connectedDevice: state.connectedDevice,
       status: "scrambling",
       scramble: tokens.map((token) => token.notation).join(" "),
       scrambleTokens: tokens,
     };
+    cfopAnalyzer = null;
+    cfopInitialState = null;
     emit();
   }
 
-  function scheduleCountdown(): void {
+  function scheduleInspectionStart(): void {
     transitionTimer = globalThis.setTimeout(() => {
       transitionTimer = null;
-      startCountdown(3);
-    }, 260);
-  }
-
-  function startCountdown(value: number): void {
-    state = {
-      ...state,
-      status: "countdown",
-      countdownValue: value,
-      pendingScrambleMove: null,
-    };
-    emit();
-
-    countdownTimer = globalThis.setTimeout(() => {
-      countdownTimer = null;
-      if (value > 1) {
-        startCountdown(value - 1);
-        return;
-      }
-
       state = {
         ...state,
         status: "inspection",
-        countdownValue: null,
+        pendingScrambleMove: null,
         inspectionStartedAt: performance.now(),
       };
       emit();
-    }, 1000);
+    }, SCRAMBLE_SETTLE_DELAY_MS);
   }
 
   function completeScrambleToken(): void {
@@ -146,8 +232,24 @@ export function createSolveSessionController(
 
     if (nextIndex >= tokens.length) {
       if (tracker.matchesScramble(state.scramble)) {
+        if (tracker.isSolved()) {
+          state = {
+            ...state,
+            status: "ready",
+            errorMessage: "打乱后的状态已经复原，请更换打乱",
+            inputDiagnostics: [
+              ...state.inputDiagnostics,
+              "initial-state-solved",
+            ],
+          };
+          emit();
+          return;
+        }
+        cfopAnalyzer = createCfopAnalyzer();
+        cfopInitialState = tracker.cloneState();
+        cfopAnalyzer.initialize(cfopInitialState);
         emit();
-        scheduleCountdown();
+        scheduleInspectionStart();
         return;
       }
 
@@ -252,13 +354,38 @@ export function createSolveSessionController(
     solveMoves: SolveSession["solveMoves"],
     durationMs: number,
   ): void {
+    if (pendingSolvedTimer !== null) {
+      globalThis.clearTimeout(pendingSolvedTimer);
+      pendingSolvedTimer = null;
+    }
     state = {
       ...state,
       status: "finished",
       durationMs,
       solveMoves,
     };
-    const record = createSolveRecord(state);
+    let analysis: ReturnType<CfopAnalyzer["finish"]> | undefined;
+    if (cfopInitialState) {
+      const rebuiltAnalyzer = createCfopAnalyzer();
+      let rebuiltState = cfopInitialState;
+      rebuiltAnalyzer.initialize(rebuiltState);
+      for (const move of solveMoves) {
+        rebuiltState = rebuiltState.applyMove(move.move);
+        rebuiltAnalyzer.update(rebuiltState, move);
+      }
+      analysis = rebuiltAnalyzer.finish();
+    } else {
+      analysis = cfopAnalyzer?.finish();
+    }
+    if (!analysis) {
+      state = {
+        ...state,
+        errorMessage: "CFOP 分析器未初始化",
+      };
+      emit();
+      return;
+    }
+    const record = createSolveRecord(state, analysis);
     emit();
     void repository.save(record);
     const pendingAnimationMs =
@@ -273,13 +400,15 @@ export function createSolveSessionController(
   }
 
   function handleTimedSolveInput(event: MoveInputEvent): void {
+    const effectiveAt = event.effectiveAt ?? event.receivedAt;
     if (state.status === "inspection") {
       const inspectionStartedAt =
-        state.inspectionStartedAt ?? event.receivedAt;
+        state.inspectionStartedAt ?? effectiveAt;
       const firstMove = {
         index: 0,
         move: event.move,
         tMs: 0,
+        hostReceivedAtMs: event.receivedAt,
         source: event.source,
         sourceTimestampMs: event.sourceTimestampMs,
         sequence: event.sequence,
@@ -288,60 +417,159 @@ export function createSolveSessionController(
         ...state,
         status: "solving",
         inspectionMs: Math.max(
-          event.receivedAt - inspectionStartedAt,
+          effectiveAt - inspectionStartedAt,
           0,
         ),
-        solveStartedAt: event.receivedAt,
+        solveStartedAt: effectiveAt,
         solveMoves: [firstMove],
       };
+      cfopAnalyzer?.update(tracker.cloneState(), firstMove);
 
-      if (tracker.isSolved()) {
-        finishSolve([firstMove], 0);
-      } else {
-        emit();
-      }
+      emit();
+      finishOrWaitForDoubleTurn(firstMove);
       return;
     }
 
-    const solveStartedAt = state.solveStartedAt ?? event.receivedAt;
+    const solveStartedAt = state.solveStartedAt ?? effectiveAt;
     const previousTime = state.solveMoves.at(-1)?.tMs ?? 0;
     const tMs = Math.max(
-      event.receivedAt - solveStartedAt,
+      effectiveAt - solveStartedAt,
       previousTime,
     );
     const move = {
       index: state.solveMoves.length,
       move: event.move,
       tMs,
+      hostReceivedAtMs: event.receivedAt,
       source: event.source,
       sourceTimestampMs: event.sourceTimestampMs,
       sequence: event.sequence,
     };
-    const solveMoves = [...state.solveMoves, move];
+    const combinedMove = combineDoubleTurn(
+      state.solveMoves.at(-1),
+      move,
+    );
+    const logicalMove = combinedMove ?? move;
+    const solveMoves = combinedMove
+      ? [...state.solveMoves.slice(0, -1), combinedMove]
+      : [...state.solveMoves, move];
+    cfopAnalyzer?.update(tracker.cloneState(), logicalMove);
 
-    if (tracker.isSolved()) {
-      finishSolve(solveMoves, tMs);
-    } else {
-      state = { ...state, solveMoves };
-      emit();
+    state = { ...state, solveMoves };
+    emit();
+    finishOrWaitForDoubleTurn(logicalMove);
+  }
+
+  function finishOrWaitForDoubleTurn(
+    lastMove: SolveSession["solveMoves"][number],
+  ): void {
+    if (!tracker.isSolved() || state.status !== "solving") {
+      return;
+    }
+    if (normalizeMove(lastMove.move).amount === 2) {
+      finishSolve(state.solveMoves, lastMove.tMs);
+      return;
+    }
+    if (pendingSolvedTimer !== null) {
+      globalThis.clearTimeout(pendingSolvedTimer);
+    }
+    pendingSolvedTimer = globalThis.setTimeout(() => {
+      pendingSolvedTimer = null;
+      if (!destroyed && state.status === "solving" && tracker.isSolved()) {
+        const completedAt = state.solveMoves.at(-1)?.tMs ?? 0;
+        finishSolve(state.solveMoves, completedAt);
+      }
+    }, DOUBLE_TURN_COMBINE_WINDOW_MS);
+  }
+
+  function eventWouldCompleteDoubleTurn(
+    event: MoveInputEvent,
+  ): boolean {
+    const previous = state.solveMoves.at(-1);
+    if (!previous || state.status !== "solving") {
+      return false;
+    }
+    const effectiveAt = event.effectiveAt ?? event.receivedAt;
+    const solveStartedAt = state.solveStartedAt ?? effectiveAt;
+    const tMs = Math.max(
+      effectiveAt - solveStartedAt,
+      previous.tMs,
+    );
+    return (
+      combineDoubleTurn(previous, {
+        index: state.solveMoves.length,
+        move: event.move,
+        tMs,
+        hostReceivedAtMs: event.receivedAt,
+        source: event.source,
+        sourceTimestampMs: event.sourceTimestampMs,
+        sequence: event.sequence,
+      }) !== null
+    );
+  }
+
+  function finishPendingSolvedState(): void {
+    if (pendingSolvedTimer !== null) {
+      globalThis.clearTimeout(pendingSolvedTimer);
+      pendingSolvedTimer = null;
+    }
+    if (state.status === "solving" && tracker.isSolved()) {
+      const completedAt = state.solveMoves.at(-1)?.tMs ?? 0;
+      finishSolve(state.solveMoves, completedAt);
     }
   }
 
-  function handleInput(event: MoveInputEvent): void {
+  function isBluetoothSliceCandidate(event: MoveInputEvent): boolean {
+    if (
+      event.source !== "bluetooth" &&
+      event.source !== "bluetooth-simulator"
+    ) {
+      return false;
+    }
+    const move = normalizeMove(event.move);
+    return "UDLRFB".includes(move.family) && move.amount !== 2;
+  }
+
+  function processInput(
+    event: MoveInputEvent,
+    animationMoves: readonly string[] = [event.move],
+  ): boolean {
     if (
       destroyed ||
+      !state.inputStreamValid ||
       transitionTimer !== null ||
       !["scrambling", "correcting", "inspection", "solving"].includes(
         state.status,
       )
     ) {
-      return;
+      return false;
+    }
+    if (
+      (state.inputMode === "bluetooth" &&
+        event.source !== "bluetooth" &&
+        event.source !== "bluetooth-simulator") ||
+      (state.inputMode === "keyboard" &&
+        event.source === "bluetooth")
+    ) {
+      return false;
+    }
+
+    if (pendingSolvedTimer !== null) {
+      if (eventWouldCompleteDoubleTurn(event)) {
+        globalThis.clearTimeout(pendingSolvedTimer);
+        pendingSolvedTimer = null;
+      } else {
+        finishPendingSolvedState();
+        return false;
+      }
     }
 
     try {
       normalizeMove(event.move);
       tracker.applyMove(event.move);
-      playerAdapter?.appendMove(event.move);
+      for (const animationMove of animationMoves) {
+        playerAdapter?.appendMove(animationMove);
+      }
 
       if (state.status === "scrambling") {
         handleScrambleInput(event);
@@ -350,6 +578,7 @@ export function createSolveSessionController(
       } else {
         handleTimedSolveInput(event);
       }
+      return true;
     } catch (error) {
       state = {
         ...state,
@@ -357,7 +586,84 @@ export function createSolveSessionController(
           error instanceof Error ? error.message : "无法处理该转动",
       };
       emit();
+      return false;
     }
+  }
+
+  function flushPendingSliceEvent(): void {
+    if (pendingSliceTimer !== null) {
+      globalThis.clearTimeout(pendingSliceTimer);
+      pendingSliceTimer = null;
+    }
+    const event = pendingSliceEvent;
+    pendingSliceEvent = null;
+    if (event) {
+      processInput(event.mapped, [event.raw.move]);
+    }
+  }
+
+  function handleInput(event: MoveInputEvent): void {
+    const mappedEvent =
+      event.source === "bluetooth" ||
+      event.source === "bluetooth-simulator"
+        ? bluetoothFaceMapper.mapEvent(event)
+        : event;
+
+    if (!isBluetoothSliceCandidate(mappedEvent)) {
+      flushPendingSliceEvent();
+      processInput(
+        mappedEvent,
+        mappedEvent === event ? [mappedEvent.move] : [event.move],
+      );
+      return;
+    }
+
+    if (pendingSliceEvent) {
+      const first = pendingSliceEvent;
+      if (pendingSliceTimer !== null) {
+        globalThis.clearTimeout(pendingSliceTimer);
+        pendingSliceTimer = null;
+      }
+      pendingSliceEvent = null;
+      const combined = combineSimultaneousSliceMoves(
+        first.mapped,
+        mappedEvent,
+      );
+      if (combined) {
+        if (
+          processInput(combined, [
+            first.raw.move,
+            event.move,
+          ])
+        ) {
+          bluetoothFaceMapper.applySliceMove(combined.move);
+        }
+        return;
+      }
+      processInput(first.mapped, [first.raw.move]);
+      if (
+        destroyed ||
+        transitionTimer !== null ||
+        !["scrambling", "correcting", "inspection", "solving"].includes(
+          state.status,
+        )
+      ) {
+        return;
+      }
+    }
+
+    pendingSliceEvent = {
+      raw: event,
+      mapped: mappedEvent,
+    };
+    pendingSliceTimer = globalThis.setTimeout(() => {
+      pendingSliceTimer = null;
+      const pending = pendingSliceEvent;
+      pendingSliceEvent = null;
+      if (pending) {
+        processInput(pending.mapped, [pending.raw.move]);
+      }
+    }, SLICE_MOVE_COMBINE_WINDOW_MS);
   }
 
   return {
@@ -371,6 +677,9 @@ export function createSolveSessionController(
       playerAdapter = adapter;
     },
     setMethod,
+    setInputMode,
+    setBluetoothConnection,
+    invalidateInputStream,
     beginScramble,
     handleInput,
     reset,

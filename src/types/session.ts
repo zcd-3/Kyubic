@@ -1,4 +1,9 @@
 import type { TimedMove } from "./moves";
+import type {
+  BluetoothConnectionState,
+  ConnectedInputDevice,
+  InputMode,
+} from "./input";
 import type { SolveMethod } from "./records";
 import type {
   PendingScrambleMove,
@@ -9,7 +14,6 @@ export type SessionStatus =
   | "ready"
   | "scrambling"
   | "correcting"
-  | "countdown"
   | "inspection"
   | "solving"
   | "finished";
@@ -17,6 +21,12 @@ export type SessionStatus =
 export interface SolveSession {
   status: SessionStatus;
   method: SolveMethod;
+  inputMode: InputMode;
+  bluetoothConnectionState: BluetoothConnectionState;
+  connectedDevice: ConnectedInputDevice | null;
+  inputStreamValid: boolean;
+  inputDiagnostics: string[];
+  droppedPacketCount: number;
   scramble: string;
   scrambleTokens: ScrambleToken[];
   scrambleIndex: number;
@@ -29,5 +39,4 @@ export interface SolveSession {
   durationMs: number;
   solveMoves: TimedMove[];
   errorMessage: string | null;
-  countdownValue: number | null;
 }

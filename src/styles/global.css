@@ -417,28 +417,6 @@ button:disabled {
   height: 100%;
 }
 
-.countdown-overlay {
-  position: absolute;
-  z-index: 4;
-  inset: 0;
-  display: grid;
-  background: rgba(19, 35, 43, 0.91);
-  color: white;
-  place-items: center;
-}
-
-.countdown-number,
-.inspection-number {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(8rem, 28vw, 20rem);
-  font-weight: 400;
-  line-height: 0.8;
-}
-
-.countdown-number {
-  color: var(--yellow);
-}
-
 .inspection-readout {
   display: grid;
   justify-items: center;
@@ -892,6 +870,355 @@ button:disabled {
   }
 }
 
+/* Phase 2 · minimal interface and CFOP analysis */
+.solve-page {
+  background: #f7f7f5;
+}
+
+.app-header {
+  min-height: 72px;
+  padding: 12px 28px;
+  gap: 18px;
+  grid-template-columns: 1fr auto auto auto;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.brand .brand-mark {
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink);
+}
+
+.minimal-select {
+  display: grid;
+  min-width: 142px;
+  gap: 4px;
+}
+
+.minimal-select > span {
+  color: var(--ink-soft);
+  font-size: 0.58rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+
+.minimal-select select {
+  min-height: 34px;
+  padding: 0 32px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.input-mode-select {
+  min-width: 160px;
+}
+
+.solve-workspace {
+  padding-top: 28px;
+}
+
+.scramble-display,
+.live-stats,
+.keyboard-help,
+.bluetooth-panel,
+.session-note {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.reset-button,
+.primary-action,
+.scramble-actions form button {
+  border-radius: 8px;
+}
+
+.bluetooth-panel {
+  display: grid;
+  padding: 15px;
+  border: 1px solid var(--line);
+  gap: 12px;
+  background: white;
+}
+
+.bluetooth-panel > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.bluetooth-panel > div > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.bluetooth-panel strong {
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bluetooth-panel small {
+  color: var(--ink-soft);
+  font-size: 0.62rem;
+}
+
+.bluetooth-panel > button {
+  min-height: 36px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  background: var(--ink);
+  color: white;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.bluetooth-panel > p {
+  margin: 0;
+  color: #a33a2c;
+  font-size: 0.65rem;
+  line-height: 1.45;
+}
+
+.connection-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #b8bbb8;
+}
+
+.connection-dot.is-connected {
+  background: var(--green);
+  box-shadow: 0 0 0 4px rgba(39, 147, 106, 0.12);
+}
+
+.connection-dot.is-connecting,
+.connection-dot.is-synchronizing,
+.connection-dot.is-requesting-device {
+  background: var(--yellow);
+}
+
+.connection-dot.is-error,
+.connection-dot.is-disconnected {
+  background: var(--orange);
+}
+
+.mac-dialog {
+  width: min(430px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  box-shadow: 0 24px 80px rgba(19, 35, 43, 0.25);
+}
+
+.mac-dialog::backdrop {
+  background: rgba(19, 35, 43, 0.54);
+  backdrop-filter: blur(3px);
+}
+
+.mac-dialog form {
+  display: grid;
+  padding: 28px;
+  gap: 12px;
+}
+
+.mac-dialog h2,
+.mac-dialog p {
+  margin: 0;
+}
+
+.mac-dialog h2 {
+  font-size: 1.3rem;
+}
+
+.mac-dialog p,
+.mac-dialog small {
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.mac-dialog label {
+  margin-top: 4px;
+  font-size: 0.67rem;
+  font-weight: 750;
+}
+
+.mac-dialog input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.06em;
+}
+
+.mac-dialog form > div {
+  display: grid;
+  margin-top: 8px;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.mac-dialog button {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  cursor: pointer;
+}
+
+.mac-dialog button[type="submit"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: white;
+}
+
+.mac-dialog .dialog-error {
+  color: #a33a2c;
+}
+
+.cfop-step-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.cfop-step-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cfop-step-heading span {
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.cfop-step-heading small {
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.58rem;
+}
+
+.cfop-step-list {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(7, minmax(74px, 1fr));
+}
+
+.cfop-step-list button {
+  display: grid;
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 8px;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.035);
+  color: white;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cfop-step-list button:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.cfop-step-list button.is-current {
+  border-color: var(--orange);
+  background: rgba(240, 90, 55, 0.16);
+}
+
+.cfop-step-list button.is-skipped {
+  opacity: 0.42;
+}
+
+.step-name,
+.step-time {
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.step-time {
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+
+.step-split,
+.step-moves {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.53rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.replay-step-markers {
+  position: absolute;
+  z-index: 3;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 14px;
+  pointer-events: none;
+}
+
+.replay-step-markers span {
+  position: absolute;
+  width: 1px;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+@media (max-width: 1100px) {
+  .app-header {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .input-mode-select {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .reset-button {
+    grid-column: 3;
+  }
+
+  .cfop-step-list {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    grid-template-columns: 1fr auto;
+  }
+
+  .method-select,
+  .input-mode-select {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .reset-button {
+    grid-column: auto;
+  }
+
+  .minimal-select {
+    min-width: 0;
+  }
+
+  .cfop-step-list {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1318,25 +1645,6 @@ button:disabled {
   color: var(--ink-soft);
   font-size: 0.72rem;
   line-height: 1.5;
-}
-
-.countdown-overlay {
-  gap: 8px;
-}
-
-.countdown-overlay > span {
-  position: absolute;
-  top: 22%;
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.2em;
-}
-
-.countdown-overlay > strong {
-  color: var(--yellow);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(9rem, 27vw, 20rem);
-  font-weight: 400;
 }
 
 .debug-panel {
@@ -1775,5 +2083,132 @@ button:disabled {
 
   .debug-panel > div {
     grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Phase 2 final cascade */
+.solve-page {
+  background: #f7f7f5;
+  background-image: none;
+}
+
+.app-header {
+  min-height: 72px;
+  padding: 12px 28px;
+  gap: 18px;
+  grid-template-columns: 1fr auto auto auto;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.brand .brand-mark {
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink);
+}
+
+.solve-workspace {
+  padding-top: 28px;
+}
+
+.status-message {
+  border-top-width: 1px;
+}
+
+.status-message h1 {
+  font-family: inherit;
+  font-size: clamp(2rem, 3.4vw, 3.4rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.cube-stage {
+  border-radius: 16px;
+  background: white;
+}
+
+.cube-stage::before {
+  display: none;
+}
+
+.timer-display {
+  border-top-width: 1px;
+  border-top-color: var(--line);
+}
+
+.timer-display > strong {
+  font-size: clamp(2.4rem, 4.4vw, 4.5rem);
+}
+
+.scramble-display,
+.keyboard-help,
+.bluetooth-panel,
+.session-note {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.reset-button,
+.primary-action,
+.scramble-actions form button {
+  border-radius: 8px;
+}
+
+.replay-page,
+.replay-workspace,
+.replay-visual {
+  background-image: none;
+}
+
+.replay-meta {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.cfop-step-list button.is-completed .step-state {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.step-state {
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 0.52rem;
+}
+
+.cfop-step-list button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1100px) {
+  .app-header {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .input-mode-select {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .reset-button {
+    grid-column: 3;
+  }
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    grid-template-columns: 1fr auto;
+  }
+
+  .method-select,
+  .input-mode-select,
+  .reset-button {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .replay-meta {
+    grid-template-columns: repeat(2, 1fr);
   }
 }

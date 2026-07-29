@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 import {
   cubingDurationForMove,
+  expandMoveForAnimation,
   LiveMoveTimeline,
   moveProgressToCubingTimestamp,
 } from "./liveMoveTimeline";
@@ -43,5 +44,13 @@ describe("LiveMoveTimeline", () => {
     expect(moveProgressToCubingTimestamp(0.5, durations)).toBe(500);
     expect(moveProgressToCubingTimestamp(1.5, durations)).toBe(1750);
     expect(moveProgressToCubingTimestamp(3, durations)).toBe(3500);
+  });
+
+  it("expands double turns only for animation", () => {
+    expect(expandMoveForAnimation("U2")).toEqual(["U", "U"]);
+    expect(expandMoveForAnimation("M2")).toEqual(["M", "M"]);
+    expect(expandMoveForAnimation("S2")).toEqual(["S", "S"]);
+    expect(expandMoveForAnimation("E2")).toEqual(["E", "E"]);
+    expect(expandMoveForAnimation("U'")).toEqual(["U'"]);
   });
 });

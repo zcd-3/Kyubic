@@ -1,6 +1,6 @@
 import type { Face, NormalizedMove } from "../types/moves";
 
-const MOVE_PATTERN = /^([UDLRFB])(2'?|')?$/;
+const MOVE_PATTERN = /^([UDLRFBMSE])(2'?|')?$/;
 
 export function normalizeMove(value: string): NormalizedMove {
   const notation = value.trim();

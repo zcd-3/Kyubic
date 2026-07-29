@@ -1,9 +1,14 @@
 import { TwistyPlayer } from "cubing/twisty";
 import {
   cubingDurationForMove,
+  expandMoveForAnimation,
   LiveMoveTimeline,
   moveProgressToCubingTimestamp,
 } from "./liveMoveTimeline";
+import {
+  installUnboundedCameraControls,
+  type UnboundedCamera,
+} from "./unboundedCameraControls";
 
 export interface CubingMoveIndexer {
   indexToMoveStartTimestamp(index: number): number;
@@ -26,20 +31,43 @@ export interface CubingPlayerAdapter {
 export function createCubingPlayerAdapter(): CubingPlayerAdapter {
   const player = new TwistyPlayer({
     puzzle: "3x3x3",
-    visualization: "3D",
     background: "none",
     controlPanel: "none",
     hintFacelets: "none",
-    experimentalDragInput: "auto",
-    experimentalMovePressInput: "none",
-    cameraLatitude: 25,
-    cameraLongitude: 30,
+    experimentalDragInput: "none",
   });
   let mountedContainer: HTMLElement | null = null;
   let liveMoves: string[] = [];
   let liveMoveDurations: number[] = [];
+  let logicalMoveRanges:
+    | Array<{ startAnimationIndex: number; animationCount: number }>
+    | null = null;
   let liveFrameId: number | null = null;
+  let removeCameraControls: (() => void) | null = null;
+  let destroyed = false;
   const liveTimeline = new LiveMoveTimeline();
+
+  async function attachCameraControls(): Promise<void> {
+    await player.experimentalCurrentThreeJSPuzzleObject();
+    if (destroyed) {
+      return;
+    }
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const vantages = await player.experimentalCurrentVantages();
+    for (const vantage of vantages) {
+      const camera = await vantage.camera();
+      if (destroyed) {
+        return;
+      }
+      removeCameraControls = installUnboundedCameraControls(
+        player,
+        camera as unknown as UnboundedCamera,
+        () => vantage.scheduleRender(),
+      );
+      return;
+    }
+    throw new Error("3D camera is not available");
+  }
 
   function cancelLiveAnimation(): void {
     if (liveFrameId !== null) {
@@ -73,9 +101,11 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     mount(container) {
       mountedContainer = container;
       container.replaceChildren(player);
+      void attachCameraControls();
     },
     setSetupAlg(alg) {
       resetLiveTimeline();
+      logicalMoveRanges = null;
       player.pause();
       player.experimentalSetupAlg = alg;
       player.alg = "";
@@ -84,13 +114,28 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     setAlg(alg) {
       resetLiveTimeline();
       player.pause();
-      player.alg = alg;
+      const logicalMoves = alg.trim().split(/\s+/).filter(Boolean);
+      const animationMoves: string[] = [];
+      logicalMoveRanges = logicalMoves.map((move) => {
+        const expanded = expandMoveForAnimation(move);
+        const range = {
+          startAnimationIndex: animationMoves.length,
+          animationCount: expanded.length,
+        };
+        animationMoves.push(...expanded);
+        return range;
+      });
+      player.alg = animationMoves.join(" ");
     },
     appendMove(move) {
       player.pause();
-      liveMoves.push(move);
-      liveMoveDurations.push(cubingDurationForMove(move));
-      liveTimeline.appendMove(performance.now());
+      const animationMoves = expandMoveForAnimation(move);
+      const nowMs = performance.now();
+      for (const animationMove of animationMoves) {
+        liveMoves.push(animationMove);
+        liveMoveDurations.push(cubingDurationForMove(animationMove));
+        liveTimeline.appendMove(nowMs);
+      }
       player.alg = liveMoves.join(" ");
       player.timestamp = moveProgressToCubingTimestamp(
         liveTimeline.getProgress(),
@@ -109,6 +154,38 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     },
     async getIndexer() {
       const indexer = await player.experimentalModel.indexer.get();
+      const ranges = logicalMoveRanges;
+      if (ranges) {
+        return {
+          indexToMoveStartTimestamp: (index) => {
+            const range = ranges[index];
+            return range
+              ? Number(
+                  indexer.indexToMoveStartTimestamp(
+                    range.startAnimationIndex,
+                  ),
+                )
+              : 0;
+          },
+          moveDuration: (index) => {
+            const range = ranges[index];
+            if (!range) {
+              return 0;
+            }
+            let duration = 0;
+            for (
+              let offset = 0;
+              offset < range.animationCount;
+              offset += 1
+            ) {
+              duration += Number(
+                indexer.moveDuration(range.startAnimationIndex + offset),
+              );
+            }
+            return duration;
+          },
+        };
+      }
       return {
         indexToMoveStartTimestamp: (index) =>
           Number(indexer.indexToMoveStartTimestamp(index)),
@@ -120,12 +197,16 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     },
     resetToSolved() {
       resetLiveTimeline();
+      logicalMoveRanges = null;
       player.pause();
       player.experimentalSetupAlg = "";
       player.alg = "";
       player.jumpToStart({ flash: false });
     },
     destroy() {
+      destroyed = true;
+      removeCameraControls?.();
+      removeCameraControls = null;
       resetLiveTimeline();
       player.pause();
       player.remove();

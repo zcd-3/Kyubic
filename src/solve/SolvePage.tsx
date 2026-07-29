@@ -5,10 +5,11 @@ import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
 import { ManualScrambleGenerator } from "../scramble/manualScrambleGenerator";
 import type { SolveSessionController } from "../session/solveSessionController";
 import type { MoveInputEvent } from "../types/moves";
-import { CountdownOverlay } from "./CountdownOverlay";
 import { DebugMovePanel } from "./DebugMovePanel";
 import { KeyboardHelp } from "./KeyboardHelp";
-import { MethodTabs } from "./MethodTabs";
+import { MethodSelect } from "./MethodSelect";
+import { InputModeSelect } from "./InputModeSelect";
+import { BluetoothConnectionPanel } from "./BluetoothConnectionPanel";
 import { ResetButton } from "./ResetButton";
 import { ScrambleDisplay } from "./ScrambleDisplay";
 import { SolveCubeViewer } from "./SolveCubeViewer";
@@ -28,6 +29,9 @@ export function SolvePage({
   useEffect(() => controller.subscribe(setSession), [controller]);
 
   useEffect(() => {
+    if (session.inputMode !== "keyboard") {
+      return;
+    }
     const input = new KeyboardMoveInput();
     const unsubscribe = input.subscribe((event) =>
       controller.handleInput(event),
@@ -37,7 +41,7 @@ export function SolvePage({
       unsubscribe();
       input.stop();
     };
-  }, [controller]);
+  }, [controller, session.inputMode]);
 
   const handleAdapter = useCallback(
     (adapter: CubingPlayerAdapter | null) => {
@@ -94,9 +98,14 @@ export function SolvePage({
             <small>REAL-TIME SOLVE LAB</small>
           </span>
         </a>
-        <MethodTabs
+        <MethodSelect
           method={session.method}
           onChange={(method) => controller.setMethod(method)}
+        />
+        <InputModeSelect
+          mode={session.inputMode}
+          disabled={session.status !== "ready"}
+          onChange={(mode) => controller.setInputMode(mode)}
         />
         <ResetButton onReset={() => controller.reset()} />
       </header>
@@ -137,13 +146,16 @@ export function SolvePage({
           {session.errorMessage && session.status !== "correcting" && (
             <p className="session-error">{session.errorMessage}</p>
           )}
-          <KeyboardHelp />
+          {session.inputMode === "keyboard" ? (
+            <KeyboardHelp />
+          ) : (
+            <BluetoothConnectionPanel controller={controller} />
+          )}
         </div>
 
         <div className="cube-stage">
           <div className="stage-index">3 × 3 × 3</div>
           <SolveCubeViewer onAdapter={handleAdapter} />
-          <CountdownOverlay value={session.countdownValue} />
         </div>
 
         <aside className="solve-data-column">
@@ -171,7 +183,9 @@ export function SolvePage({
         </aside>
       </section>
 
-      <DebugMovePanel onMove={handleMove} />
+      {session.inputMode === "keyboard" && (
+        <DebugMovePanel onMove={handleMove} />
+      )}
     </main>
   );
 }

@@ -77,17 +77,20 @@ export function App(): React.JSX.Element {
     );
   }
 
-  if (view === "replay" && currentRecord) {
-    return (
-      <ReplayPage
-        record={currentRecord}
-        onBack={() => {
-          controller.reset();
-          setView("solve");
-        }}
-      />
-    );
-  }
-
-  return <SolvePage controller={controller} />;
+  return (
+    <>
+      <div hidden={view === "replay"}>
+        <SolvePage controller={controller} />
+      </div>
+      {view === "replay" && currentRecord ? (
+        <ReplayPage
+          record={currentRecord}
+          onBack={() => {
+            controller.reset();
+            setView("solve");
+          }}
+        />
+      ) : null}
+    </>
+  );
 }

@@ -7,7 +7,6 @@ const STATUS_COPY: Record<
   ready: { eyebrow: "SESSION READY", title: "生成打乱并开始" },
   scrambling: { eyebrow: "SCRAMBLE INPUT", title: "请按顺序完成打乱" },
   correcting: { eyebrow: "CORRECTION", title: "打乱有误，请按提示抵消" },
-  countdown: { eyebrow: "GET READY", title: "准备观察" },
   inspection: { eyebrow: "INSPECTION", title: "观察中，第一转开始计时" },
   solving: { eyebrow: "SOLVING", title: "复原中" },
   finished: { eyebrow: "SOLVED", title: "复原完成" },

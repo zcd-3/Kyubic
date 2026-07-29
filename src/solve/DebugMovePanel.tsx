@@ -19,6 +19,15 @@ const MOVES = [
   "B",
   "B'",
   "B2",
+  "M",
+  "M'",
+  "M2",
+  "S",
+  "S'",
+  "S2",
+  "E",
+  "E'",
+  "E2",
 ];
 
 export function DebugMovePanel({

@@ -1,7 +1,17 @@
 import type { Face, MoveInputEvent } from "../types/moves";
 import type { MoveInputAdapter } from "./MoveInputAdapter";
 
-const FACE_KEYS = new Set(["U", "D", "L", "R", "F", "B"]);
+const FACE_KEYS = new Set([
+  "U",
+  "D",
+  "L",
+  "R",
+  "F",
+  "B",
+  "M",
+  "S",
+  "E",
+]);
 
 export class KeyboardMoveInput implements MoveInputAdapter {
   private readonly listeners = new Set<(event: MoveInputEvent) => void>();

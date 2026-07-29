@@ -1,4 +1,13 @@
-export type Face = "U" | "D" | "L" | "R" | "F" | "B";
+export type Face =
+  | "U"
+  | "D"
+  | "L"
+  | "R"
+  | "F"
+  | "B"
+  | "M"
+  | "S"
+  | "E";
 
 export interface NormalizedMove {
   family: Face;
@@ -10,6 +19,7 @@ export interface TimedMove {
   index: number;
   move: string;
   tMs: number;
+  hostReceivedAtMs?: number;
   source?: MoveInputSource;
   sourceTimestampMs?: number;
   sequence?: number;
@@ -24,6 +34,7 @@ export type MoveInputSource =
 export interface MoveInputEvent {
   move: string;
   receivedAt: number;
+  effectiveAt?: number;
   source: MoveInputSource;
   sourceTimestampMs?: number;
   sequence?: number;

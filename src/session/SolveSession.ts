@@ -4,6 +4,15 @@ export function createInitialSession(): SolveSession {
   return {
     status: "ready",
     method: "cfop",
+    inputMode: "keyboard",
+    bluetoothConnectionState:
+      typeof navigator === "undefined" || !("bluetooth" in navigator)
+        ? "unsupported"
+        : "idle",
+    connectedDevice: null,
+    inputStreamValid: true,
+    inputDiagnostics: [],
+    droppedPacketCount: 0,
     scramble: "",
     scrambleTokens: [],
     scrambleIndex: 0,
@@ -16,7 +25,6 @@ export function createInitialSession(): SolveSession {
     durationMs: 0,
     solveMoves: [],
     errorMessage: null,
-    countdownValue: null,
   };
 }
 
@@ -33,5 +41,9 @@ export function cloneSession(session: SolveSession): SolveSession {
     deviationMoves: [...session.deviationMoves],
     correctionMoves: [...session.correctionMoves],
     solveMoves: session.solveMoves.map((move) => ({ ...move })),
+    connectedDevice: session.connectedDevice
+      ? { ...session.connectedDevice }
+      : null,
+    inputDiagnostics: [...session.inputDiagnostics],
   };
 }

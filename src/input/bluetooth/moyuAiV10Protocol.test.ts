@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatMacAddress,
+  forgetRememberedMoyuMac,
+  loadRememberedMoyuMac,
+  normalizeMacAddress,
+  rememberMoyuMac,
+  validateMoyuMacAddress,
+} from "./moyuAiV10Identity";
+import {
+  createSafeRequest,
+  MoyuAiV10Cipher,
+  parseMoyuPacket,
+} from "./moyuAiV10Protocol";
+
+function writeBits(
+  bytes: Uint8Array,
+  bitOffset: number,
+  bitLength: number,
+  value: number,
+): void {
+  for (let index = 0; index < bitLength; index += 1) {
+    const absolute = bitOffset + index;
+    const shift = bitLength - index - 1;
+    const bit = (value >> shift) & 1;
+    bytes[Math.floor(absolute / 8)] |= bit << (7 - (absolute % 8));
+  }
+}
+
+describe("Moyu WeiLong V10 AI protocol", () => {
+  it("normalizes and validates a device-bound MAC", () => {
+    expect(normalizeMacAddress("aa:bb:cc:dd:61:5d")).toBe(
+      "AABBCCDD615D",
+    );
+    expect(formatMacAddress("aabbccdd615d")).toBe(
+      "AA:BB:CC:DD:61:5D",
+    );
+    expect(
+      validateMoyuMacAddress("AA:BB:CC:DD:61:5D", "WCU_MY32_615D"),
+    ).toBe("AABBCCDD615D");
+    expect(() =>
+      validateMoyuMacAddress(
+        "AA:BB:CC:DD:11:22",
+        "WCU_MY32_615D",
+      ),
+    ).toThrow(/广播名称不匹配/);
+    expect(() =>
+      validateMoyuMacAddress("AA:BB:CC:DD:EE:FF"),
+    ).toThrow(/完整的 12 位/);
+  });
+
+  it("remembers a verified MAC for the same browser device id", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+
+    expect(loadRememberedMoyuMac("device-1", storage)).toBeNull();
+    rememberMoyuMac("device-1", "A1B2C3D4615D", storage);
+    expect(loadRememberedMoyuMac("device-1", storage)).toBe(
+      "A1B2C3D4615D",
+    );
+    expect(loadRememberedMoyuMac("device-2", storage)).toBeNull();
+    forgetRememberedMoyuMac("device-1", storage);
+    expect(loadRememberedMoyuMac("device-1", storage)).toBeNull();
+  });
+
+  it("round-trips encrypted packets and limits requests to read-only opcodes", () => {
+    const cipher = new MoyuAiV10Cipher("AABBCCDD615D");
+    const plain = Uint8Array.from(
+      { length: 20 },
+      (_, index) => (index * 13) & 0xff,
+    );
+    expect(cipher.decrypt(cipher.encrypt(plain))).toEqual(plain);
+
+    const request = createSafeRequest(cipher, 0xa3);
+    expect(cipher.decrypt(request)[0]).toBe(0xa3);
+    expect(() =>
+      createSafeRequest(cipher, 0xac as 0xa1),
+    ).toThrow(/安全白名单/);
+  });
+
+  it("decodes move counters, device timing and prime moves", () => {
+    const packet = new Uint8Array(20);
+    packet[0] = 0xa5;
+    const view = new DataView(packet.buffer);
+    [120, 250, 380, 510, 640].forEach((value, index) =>
+      view.setUint16(1 + index * 2, value, false),
+    );
+    packet[11] = 42;
+    [5, 10, 1, 6, 9].forEach((value, index) =>
+      writeBits(packet, 96 + index * 5, 5, value),
+    );
+
+    expect(parseMoyuPacket(packet)).toEqual({
+      type: "move",
+      counter: 42,
+      moveTimesMs: [120, 250, 380, 510, 640],
+      moves: ["U'", "R", "F'", "D", "L'"],
+    });
+  });
+});
