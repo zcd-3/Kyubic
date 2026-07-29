@@ -9,6 +9,10 @@ import {
   installUnboundedCameraControls,
   type UnboundedCamera,
 } from "./unboundedCameraControls";
+import {
+  SCRAMBLE_ANIMATION_MAX_BACKLOG_MS,
+  TURN_ANIMATION_DURATION_MS,
+} from "../timing/animationTiming";
 
 export interface CubingMoveIndexer {
   indexToMoveStartTimestamp(index: number): number;
@@ -19,7 +23,7 @@ export interface CubingPlayerAdapter {
   mount(container: HTMLElement): void;
   setSetupAlg(alg: string): void;
   setAlg(alg: string): void;
-  appendMove(move: string): void;
+  appendMove(move: string, animationDurationMs?: number): void;
   getPendingAnimationDurationMs(): number;
   setTimestamp(timestampMs: number): void;
   getIndexer(): Promise<CubingMoveIndexer>;
@@ -43,6 +47,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     | Array<{ startAnimationIndex: number; animationCount: number }>
     | null = null;
   let liveFrameId: number | null = null;
+  let liveAlgUpdateFrameId: number | null = null;
   let removeCameraControls: (() => void) | null = null;
   let destroyed = false;
   const liveTimeline = new LiveMoveTimeline();
@@ -74,6 +79,10 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       cancelAnimationFrame(liveFrameId);
       liveFrameId = null;
     }
+    if (liveAlgUpdateFrameId !== null) {
+      cancelAnimationFrame(liveAlgUpdateFrameId);
+      liveAlgUpdateFrameId = null;
+    }
   }
 
   function resetLiveTimeline(): void {
@@ -95,6 +104,26 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     } else {
       liveFrameId = null;
     }
+  }
+
+  function scheduleLiveAlgUpdate(): void {
+    if (liveAlgUpdateFrameId !== null) {
+      return;
+    }
+    liveAlgUpdateFrameId = requestAnimationFrame(() => {
+      liveAlgUpdateFrameId = null;
+      if (destroyed) {
+        return;
+      }
+      player.alg = liveMoves.join(" ");
+      player.timestamp = moveProgressToCubingTimestamp(
+        liveTimeline.getProgress(),
+        liveMoveDurations,
+      );
+      if (liveFrameId === null) {
+        liveFrameId = requestAnimationFrame(drawLiveFrame);
+      }
+    });
   }
 
   return {
@@ -127,24 +156,24 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       });
       player.alg = animationMoves.join(" ");
     },
-    appendMove(move) {
+    appendMove(move, animationDurationMs) {
       player.pause();
       const animationMoves = expandMoveForAnimation(move);
       const nowMs = performance.now();
+      const durationPerAnimationMove =
+        (animationDurationMs ?? TURN_ANIMATION_DURATION_MS) /
+        animationMoves.length;
       for (const animationMove of animationMoves) {
         liveMoves.push(animationMove);
         liveMoveDurations.push(cubingDurationForMove(animationMove));
-        liveTimeline.appendMove(nowMs);
+        liveTimeline.appendMove(nowMs, durationPerAnimationMove);
       }
-      player.alg = liveMoves.join(" ");
-      player.timestamp = moveProgressToCubingTimestamp(
-        liveTimeline.getProgress(),
-        liveMoveDurations,
-      );
-
-      if (liveFrameId === null) {
-        liveFrameId = requestAnimationFrame(drawLiveFrame);
+      if (animationDurationMs !== undefined) {
+        liveTimeline.limitPendingDuration(
+          SCRAMBLE_ANIMATION_MAX_BACKLOG_MS,
+        );
       }
+      scheduleLiveAlgUpdate();
     },
     getPendingAnimationDurationMs() {
       return liveTimeline.getPendingDurationMs();

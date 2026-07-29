@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { KeyboardMoveInput } from "../input/keyboardMoveInput";
-import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
-import { ManualScrambleGenerator } from "../scramble/manualScrambleGenerator";
+import {
+  canConfigureSession,
+  canReplaceScramble,
+} from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { MoveInputEvent } from "../types/moves";
-import { DebugMovePanel } from "./DebugMovePanel";
-import { KeyboardHelp } from "./KeyboardHelp";
-import { MethodSelect } from "./MethodSelect";
-import { InputModeSelect } from "./InputModeSelect";
 import { BluetoothConnectionPanel } from "./BluetoothConnectionPanel";
+import { InputModeSelect } from "./InputModeSelect";
+import { ManualScrambleDialog } from "./ManualScrambleDialog";
+import { MethodSelect } from "./MethodSelect";
 import { ResetButton } from "./ResetButton";
 import { ScrambleDisplay } from "./ScrambleDisplay";
 import { SolveCubeViewer } from "./SolveCubeViewer";
@@ -18,13 +18,15 @@ import { TimerDisplay } from "./TimerDisplay";
 
 export function SolvePage({
   controller,
+  replayOpen = false,
+  suppressScramble = false,
 }: {
   controller: SolveSessionController;
+  replayOpen?: boolean;
+  suppressScramble?: boolean;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
-  const [manualScramble, setManualScramble] = useState("R U2 F' L2");
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [manualDialogOpen, setManualDialogOpen] = useState(false);
 
   useEffect(() => controller.subscribe(setSession), [controller]);
 
@@ -50,142 +52,83 @@ export function SolvePage({
     [controller],
   );
 
-  const handleRandom = async (): Promise<void> => {
-    setIsGenerating(true);
-    setFormError(null);
-    try {
-      const scramble = await new CubingScrambleGenerator().generate();
-      controller.beginScramble(scramble);
-    } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : "无法生成随机打乱",
-      );
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleManual = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ): Promise<void> => {
-    event.preventDefault();
-    setFormError(null);
-    try {
-      const scramble = await new ManualScrambleGenerator(
-        manualScramble,
-      ).generate();
-      controller.beginScramble(scramble);
-    } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : "打乱格式无效",
-      );
-    }
-  };
-
-  const handleMove = (event: MoveInputEvent): void => {
-    controller.handleInput(event);
-  };
-
-  const isReady = session.status === "ready";
+  const canConfigure = canConfigureSession(session);
+  const canReplace = canReplaceScramble(session);
 
   return (
     <main className="solve-page">
       <header className="app-header">
-        <a className="brand" href="/" onClick={(event) => event.preventDefault()}>
-          <span className="brand-mark">CP</span>
-          <span>
-            <strong>CUBE PULSE</strong>
-            <small>REAL-TIME SOLVE LAB</small>
-          </span>
-        </a>
         <MethodSelect
           method={session.method}
+          disabled={!canConfigure}
           onChange={(method) => controller.setMethod(method)}
         />
         <InputModeSelect
           mode={session.inputMode}
-          disabled={session.status !== "ready"}
+          disabled={!canConfigure}
           onChange={(mode) => controller.setInputMode(mode)}
         />
+        {session.inputMode === "bluetooth" ? (
+          <BluetoothConnectionPanel controller={controller} />
+        ) : null}
+        <button
+          className="toolbar-button"
+          type="button"
+          disabled={!canReplace}
+          onClick={() => setManualDialogOpen(true)}
+        >
+          Manual 打乱
+        </button>
+        <button
+          className="toolbar-button"
+          type="button"
+          disabled
+          aria-disabled="true"
+        >
+          连接 AI
+        </button>
         <ResetButton onReset={() => controller.reset()} />
       </header>
 
       <section className="solve-workspace">
-        <div className="solve-copy-column">
-          <StatusMessage status={session.status} />
-          <ScrambleDisplay session={session} />
-          {isReady && (
-            <div className="scramble-actions">
-              <button
-                className="primary-action"
-                type="button"
-                disabled={isGenerating}
-                onClick={() => void handleRandom()}
-              >
-                {isGenerating ? "生成中…" : "生成随机打乱"}
-                <span>↗</span>
-              </button>
-              <form onSubmit={(event) => void handleManual(event)}>
-                <label htmlFor="manual-scramble">或输入测试打乱</label>
-                <div>
-                  <input
-                    id="manual-scramble"
-                    value={manualScramble}
-                    onChange={(event) =>
-                      setManualScramble(event.target.value)
-                    }
-                  />
-                  <button type="submit" aria-label="使用此打乱">
-                    →
-                  </button>
-                </div>
-              </form>
-              {formError && <p className="form-error">{formError}</p>}
-            </div>
-          )}
-          {session.errorMessage && session.status !== "correcting" && (
-            <p className="session-error">{session.errorMessage}</p>
-          )}
-          {session.inputMode === "keyboard" ? (
-            <KeyboardHelp />
-          ) : (
-            <BluetoothConnectionPanel controller={controller} />
-          )}
-        </div>
-
+        {suppressScramble ? null : (
+          <div
+            className={
+              replayOpen ? "next-scramble-strip" : "scramble-slot"
+            }
+          >
+            <ScrambleDisplay session={session} />
+          </div>
+        )}
         <div className="cube-stage">
-          <div className="stage-index">3 × 3 × 3</div>
           <SolveCubeViewer onAdapter={handleAdapter} />
         </div>
-
-        <aside className="solve-data-column">
-          <TimerDisplay session={session} />
-          <dl className="live-stats">
-            <div>
-              <dt>打乱进度</dt>
-              <dd>
-                {session.scrambleIndex} / {session.scrambleTokens.length || 0}
-              </dd>
-            </div>
-            <div>
-              <dt>观察时间</dt>
-              <dd>{(session.inspectionMs / 1000).toFixed(2)}s</dd>
-            </div>
-            <div>
-              <dt>已记录动作</dt>
-              <dd>{session.solveMoves.length}</dd>
-            </div>
-          </dl>
-          <div className="session-note">
-            <span>LOCAL SESSION</span>
-            <p>输入、计时与记录只存在于当前页面内存。</p>
+        <TimerDisplay session={session} />
+        <StatusMessage status={session.status} />
+        {session.errorMessage && session.status !== "correcting" ? (
+          <div className="session-error" role="alert">
+            <span>{session.errorMessage}</span>
+            {session.scrambleLoadState === "error" ? (
+              <button
+                type="button"
+                onClick={() => controller.generateRandomScramble()}
+              >
+                重试
+              </button>
+            ) : null}
           </div>
-        </aside>
+        ) : null}
       </section>
 
-      {session.inputMode === "keyboard" && (
-        <DebugMovePanel onMove={handleMove} />
-      )}
+      {manualDialogOpen ? (
+        <ManualScrambleDialog
+          onCancel={() => setManualDialogOpen(false)}
+          onConfirm={(scramble) => {
+            controller.beginScramble(scramble, "manual");
+            setManualDialogOpen(false);
+          }}
+        />
+      ) : null}
     </main>
   );
 }

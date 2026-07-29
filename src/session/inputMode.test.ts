@@ -13,7 +13,7 @@ describe("solve input modes", () => {
     vi.useRealTimers();
   });
 
-  it("requires a synchronized smart cube before Bluetooth scrambling", async () => {
+  it("can prepare a Bluetooth target before the device connects", async () => {
     const tracker = await createCubeStateTracker();
     const controller = createSolveSessionController(
       tracker,
@@ -25,10 +25,10 @@ describe("solve input modes", () => {
 
     expect(controller.getState()).toMatchObject({
       status: "ready",
-      scramble: "",
+      scramble: "R",
       bluetoothConnectionState: expect.any(String),
     });
-    expect(controller.getState().errorMessage).toMatch(/连接/);
+    expect(controller.getState().errorMessage).toBeNull();
     controller.destroy();
   });
 

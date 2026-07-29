@@ -3,10 +3,11 @@ import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { DOUBLE_TURN_COMBINE_WINDOW_MS } from "../input/moveInputCombiner";
 import type { SolveRepository } from "../records/SolveRepository";
+import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
 import type { SolveRecord } from "../types/records";
+import { SCRAMBLE_TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 import {
   createSolveSessionController,
-  FINISH_ANIMATION_DELAY_MS,
   SCRAMBLE_SETTLE_DELAY_MS,
 } from "./solveSessionController";
 
@@ -18,6 +19,8 @@ const repository: SolveRepository = {
   async list() {
     return [];
   },
+  async delete() {},
+  async clear() {},
 };
 
 function createRecordingPlayer(
@@ -55,13 +58,37 @@ describe("solveSessionController finish transition", () => {
     vi.useRealTimers();
   });
 
-  it("waits for the final live animation before opening replay", async () => {
+  it("returns to ready before the saved record is published", async () => {
     const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
     const finishedRecords: SolveRecord[] = [];
+    let resolveSave: (() => void) | undefined;
+    const delayedRepository: SolveRepository = {
+      async save() {
+        await new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        });
+      },
+      async getById() {
+        return null;
+      },
+      async list() {
+        return [];
+      },
+      async delete() {},
+      async clear() {},
+    };
     const controller = createSolveSessionController(
       tracker,
-      repository,
-      (record) => finishedRecords.push(record),
+      delayedRepository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved(record) {
+          finishedRecords.push(record);
+        },
+      },
     );
 
     controller.beginScramble("R");
@@ -82,21 +109,129 @@ describe("solveSessionController finish transition", () => {
     await vi.advanceTimersByTimeAsync(
       DOUBLE_TURN_COMBINE_WINDOW_MS,
     );
-    expect(controller.getState().status).toBe("finished");
+    expect(controller.getState().status).toBe("ready");
+    expect(createdRecords).toHaveLength(1);
     expect(finishedRecords).toHaveLength(0);
 
-    await vi.advanceTimersByTimeAsync(
-      FINISH_ANIMATION_DELAY_MS - 1,
-    );
-    expect(finishedRecords).toHaveLength(0);
-
-    await vi.advanceTimersByTimeAsync(1);
+    resolveSave?.();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(finishedRecords).toHaveLength(1);
     expect(finishedRecords[0].moves[0]).toMatchObject({
       move: "R'",
       tMs: 0,
     });
+    expect(finishedRecords[0].inspectionMs).toBeGreaterThan(0);
+    expect(finishedRecords[0].steps[0].inspectMs).toBe(0);
+    expect(finishedRecords[0].totalSessionMs).toBe(
+      finishedRecords[0].durationMs,
+    );
 
+    controller.destroy();
+  });
+
+  it("loads random scrambles on startup and reset", async () => {
+    const tracker = await createCubeStateTracker();
+    const generate = vi
+      .fn<ScrambleGenerator["generate"]>()
+      .mockResolvedValueOnce("R")
+      .mockResolvedValueOnce("U");
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.getState()).toMatchObject({
+      status: "ready",
+      scrambleSource: "random",
+      scrambleLoadState: "ready",
+      scramble: "R",
+    });
+
+    controller.reset();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.getState()).toMatchObject({
+      status: "ready",
+      scrambleSource: "random",
+      scrambleLoadState: "ready",
+      scramble: "U",
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+    controller.destroy();
+  });
+
+  it("publishes high-frequency scramble progress before queuing fast animation", async () => {
+    const tracker = await createCubeStateTracker();
+    const observedIndices: number[] = [];
+    const animationDurations: Array<number | undefined> = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+    );
+    const player = createRecordingPlayer([]);
+    player.appendMove = (_move, durationMs) => {
+      observedIndices.push(controller.getState().scrambleIndex);
+      animationDurations.push(durationMs);
+    };
+    controller.setPlayerAdapter(player);
+    controller.beginScramble("R U F");
+
+    for (const [index, move] of ["R", "U", "F"].entries()) {
+      controller.handleInput({
+        move,
+        receivedAt: index,
+        source: "debug-button",
+      });
+    }
+
+    expect(controller.getState().scrambleIndex).toBe(3);
+    expect(
+      controller
+        .getState()
+        .scrambleTokens.every((token) => token.status === "completed"),
+    ).toBe(true);
+    expect(observedIndices).toEqual([1, 2, 3]);
+    expect(animationDurations).toEqual([
+      SCRAMBLE_TURN_ANIMATION_DURATION_MS,
+      SCRAMBLE_TURN_ANIMATION_DURATION_MS,
+      SCRAMBLE_TURN_ANIMATION_DURATION_MS,
+    ]);
+
+    controller.destroy();
+  });
+
+  it("does not let a stale random request overwrite manual input", async () => {
+    const tracker = await createCubeStateTracker();
+    let resolveRandom: ((value: string) => void) | undefined;
+    const generator: ScrambleGenerator = {
+      generate: () =>
+        new Promise((resolve) => {
+          resolveRandom = resolve;
+        }),
+    };
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      generator,
+    );
+
+    controller.beginScramble("U", "manual");
+    resolveRandom?.("R");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(controller.getState()).toMatchObject({
+      scrambleSource: "manual",
+      scrambleLoadState: "ready",
+      scramble: "U",
+    });
     controller.destroy();
   });
 
@@ -113,6 +248,8 @@ describe("solveSessionController finish transition", () => {
       async list() {
         return [];
       },
+      async delete() {},
+      async clear() {},
     };
     const finishedRecords: SolveRecord[] = [];
     const controller = createSolveSessionController(
@@ -182,6 +319,8 @@ describe("solveSessionController finish transition", () => {
         async list() {
           return [];
         },
+        async delete() {},
+        async clear() {},
       };
       const controller = createSolveSessionController(
         tracker,
@@ -282,6 +421,8 @@ describe("solveSessionController finish transition", () => {
         async list() {
           return [];
         },
+        async delete() {},
+        async clear() {},
       },
       () => {},
     );
@@ -317,7 +458,7 @@ describe("solveSessionController finish transition", () => {
     await vi.advanceTimersByTimeAsync(50);
 
     expect(controller.getState().scrambleIndex).toBe(2);
-    expect(controller.getState().status).toBe("scrambling");
+    expect(controller.getState().status).toBe("ready");
     expect(animatedMoves).toEqual([
       "R",
       "L'",

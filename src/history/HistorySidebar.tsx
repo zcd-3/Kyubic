@@ -1,0 +1,88 @@
+import type { SolveRecord } from "../types/records";
+import type { SessionStatus } from "../types/session";
+import { formatTime } from "../replay/replayUtils";
+
+export function HistorySidebar({
+  records,
+  status,
+  loading,
+  busy,
+  error,
+  onReplay,
+  onDelete,
+  onClear,
+}: {
+  records: SolveRecord[];
+  status: SessionStatus;
+  loading: boolean;
+  busy: boolean;
+  error: string | null;
+  onReplay(record: SolveRecord): void;
+  onDelete(record: SolveRecord): void;
+  onClear(): void;
+}): React.JSX.Element {
+  const replayAvailable =
+    status === "ready" || status === "correcting";
+
+  return (
+    <aside className="history-sidebar" aria-label="历史记录">
+      <div className="history-header">
+        <h1>历史记录</h1>
+        <button
+          type="button"
+          disabled={loading || busy || records.length === 0}
+          onClick={onClear}
+        >
+          清空
+        </button>
+      </div>
+      <div className="history-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">复原时间</th>
+              <th scope="col">模式</th>
+              <th scope="col">
+                <span className="sr-only">操作</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {records.map((record) => (
+              <tr key={record.id}>
+                <td>{formatTime(record.durationMs)}s</td>
+                <td>{record.method.toUpperCase()}</td>
+                <td>
+                  <div className="history-row-actions">
+                    <button
+                      type="button"
+                      disabled={!replayAvailable || busy}
+                      onClick={() => onReplay(record)}
+                    >
+                      回放
+                    </button>
+                    <button
+                      className="is-danger"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onDelete(record)}
+                    >
+                      删除
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!loading && records.length === 0 && !error ? (
+              <tr>
+                <td colSpan={3}>暂无记录</td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+        {loading ? <p className="history-state">加载中</p> : null}
+        {error ? <p className="history-state is-error">{error}</p> : null}
+      </div>
+    </aside>
+  );
+}

@@ -48,9 +48,9 @@ function record(): SolveRecord {
     durationMs: 700,
     pauseDurationMs: 0,
     pauseThresholdMs: 600,
-    totalInspectMs: 1000,
+    totalInspectMs: 0,
     totalExecuteMs: 700,
-    totalSessionMs: 1700,
+    totalSessionMs: 700,
     timingEstimateVersion: 1,
     pauses: [],
     moves: [
@@ -61,7 +61,7 @@ function record(): SolveRecord {
     detectedCfopCrossColor: "white",
     cfopFrameId: "white-cross",
     diagnostics: [],
-    createdAt: "2026-01-01T00:00:00.000Z",
+    completedAt: "2026-01-01T00:00:00.000Z",
   };
 }
 

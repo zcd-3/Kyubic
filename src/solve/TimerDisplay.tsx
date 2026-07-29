@@ -31,16 +31,12 @@ export function TimerDisplay({
   } else if (session.status === "solving") {
     valueMs = Math.max(nowMs - (session.solveStartedAt ?? nowMs), 0);
     label = "复原时间";
-  } else if (session.status === "finished") {
-    valueMs = session.durationMs;
-    label = "最终成绩";
   }
 
   return (
     <div className="timer-display" aria-live="off">
       <span>{label}</span>
       <strong>{(valueMs / 1000).toFixed(2)}</strong>
-      <small>SECONDS</small>
     </div>
   );
 }

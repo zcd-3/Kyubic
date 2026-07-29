@@ -59,7 +59,6 @@ describe("CFOP progress", () => {
     );
 
     const steps = createCfopSteps([move], milestones, {
-      inspectionMs: 3200,
       durationMs: 700,
       pauses: [],
     });
@@ -67,9 +66,16 @@ describe("CFOP progress", () => {
       id: "cross",
       skipped: false,
       moveCount: 1,
-      inspectMs: 3200,
+      inspectMs: 0,
       executeMs: 700,
     });
+    expect(
+      steps.reduce(
+        (total, step) =>
+          total + step.inspectMs + step.executeMs,
+        0,
+      ),
+    ).toBe(700);
     expect(steps.slice(1).every((step) => step.skipped)).toBe(true);
     expect(
       steps.slice(1).every(
@@ -83,7 +89,6 @@ describe("CFOP progress", () => {
     const progress = new CfopProgressTracker(WHITE_CROSS_FRAME);
     const milestones = progress.initialize(tracker.cloneState());
     const steps = createCfopSteps([], milestones, {
-      inspectionMs: 0,
       durationMs: 0,
       pauses: [],
     });

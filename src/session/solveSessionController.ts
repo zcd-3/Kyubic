@@ -23,22 +23,29 @@ import {
   matchScrambleInput,
 } from "../scramble/scrambleMatcher";
 import { parseScramble } from "../scramble/scrambleParser";
+import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
 import type { MoveInputEvent } from "../types/moves";
+import {
+  FINISH_ANIMATION_BUFFER_MS,
+  SCRAMBLE_TURN_ANIMATION_DURATION_MS,
+} from "../timing/animationTiming";
 import type {
   BluetoothConnectionState,
   ConnectedInputDevice,
   InputMode,
 } from "../types/input";
 import type { SolveMethod, SolveRecord } from "../types/records";
-import type { SolveSession } from "../types/session";
+import type {
+  ScrambleLoadState,
+  ScrambleSource,
+  SolveSession,
+} from "../types/session";
 import {
+  canConfigureSession,
+  canReplaceScramble,
   cloneSession,
   createInitialSession,
 } from "./SolveSession";
-import {
-  FINISH_ANIMATION_BUFFER_MS,
-  TURN_ANIMATION_DURATION_MS,
-} from "../timing/animationTiming";
 
 export interface SolveSessionController {
   getState(): SolveSession;
@@ -51,22 +58,35 @@ export interface SolveSessionController {
     device?: ConnectedInputDevice | null,
   ): void;
   invalidateInputStream(reason: string, droppedPacketCount?: number): void;
-  beginScramble(scramble: string): void;
+  beginScramble(
+    scramble: string,
+    source?: ScrambleSource,
+  ): void;
+  generateRandomScramble(): void;
   handleInput(event: MoveInputEvent): void;
   reset(): void;
   destroy(): void;
 }
 
-export const FINISH_ANIMATION_DELAY_MS =
-  TURN_ANIMATION_DURATION_MS + FINISH_ANIMATION_BUFFER_MS;
-export const SCRAMBLE_SETTLE_DELAY_MS = 260;
+export const SCRAMBLE_SETTLE_DELAY_MS =
+  SCRAMBLE_TURN_ANIMATION_DURATION_MS +
+  FINISH_ANIMATION_BUFFER_MS;
+
+export interface SolveSessionEvents {
+  onRecordCreated?(record: SolveRecord): void;
+  onRecordSaved(record: SolveRecord): void;
+  onRecordSaveFailed?(record: SolveRecord, error: Error): void;
+}
 
 export function createSolveSessionController(
   tracker: CubeStateTracker,
   repository: SolveRepository,
-  onFinish: (record: SolveRecord) => void,
+  events: SolveSessionEvents | ((record: SolveRecord) => void),
+  randomScrambleGenerator?: ScrambleGenerator,
 ): SolveSessionController {
-  let state = createInitialSession();
+  let state = createInitialSession(
+    randomScrambleGenerator ? "generating" : "ready",
+  );
   let playerAdapter: CubingPlayerAdapter | null = null;
   let transitionTimer: number | null = null;
   let pendingSolvedTimer: number | null = null;
@@ -76,6 +96,7 @@ export function createSolveSessionController(
     mapped: MoveInputEvent;
   } | null = null;
   let destroyed = false;
+  let scrambleRequestId = 0;
   let cfopAnalyzer: CfopAnalyzer | null = null;
   let cfopInitialState: CubeState | null = null;
   const bluetoothFaceMapper = new BluetoothFaceMapper();
@@ -102,12 +123,43 @@ export function createSolveSessionController(
     pendingSliceEvent = null;
   }
 
-  function reset(): void {
+  function notifyRecordSaved(record: SolveRecord): void {
+    if (typeof events === "function") {
+      events(record);
+      return;
+    }
+    events.onRecordSaved(record);
+  }
+
+  function notifyRecordCreated(record: SolveRecord): void {
+    if (typeof events !== "function") {
+      events.onRecordCreated?.(record);
+    }
+  }
+
+  function notifyRecordSaveFailed(
+    record: SolveRecord,
+    error: Error,
+  ): void {
+    if (typeof events !== "function" && events.onRecordSaveFailed) {
+      events.onRecordSaveFailed(record, error);
+      return;
+    }
+    state = {
+      ...state,
+      errorMessage: "记录保存失败，请重试",
+    };
+    emit();
+  }
+
+  function resetRuntime(
+    scrambleLoadState: ScrambleLoadState,
+  ): void {
     clearTimers();
     tracker.reset();
     bluetoothFaceMapper.reset();
     playerAdapter?.resetToSolved();
-    const initial = createInitialSession();
+    const initial = createInitialSession(scrambleLoadState);
     state = {
       ...initial,
       method: state.method,
@@ -117,11 +169,21 @@ export function createSolveSessionController(
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
+  }
+
+  function reset(): void {
+    scrambleRequestId += 1;
+    resetRuntime(
+      randomScrambleGenerator ? "generating" : "ready",
+    );
     emit();
+    if (randomScrambleGenerator) {
+      generateRandomScramble();
+    }
   }
 
   function setMethod(method: SolveMethod): void {
-    if (state.status !== "ready") {
+    if (!canConfigureSession(state)) {
       return;
     }
     state = { ...state, method };
@@ -129,7 +191,7 @@ export function createSolveSessionController(
   }
 
   function setInputMode(mode: InputMode): void {
-    if (state.status !== "ready" || state.inputMode === mode) {
+    if (!canConfigureSession(state) || state.inputMode === mode) {
       return;
     }
     state = {
@@ -169,37 +231,93 @@ export function createSolveSessionController(
     emit();
   }
 
-  function beginScramble(scramble: string): void {
-    if (
-      state.inputMode === "bluetooth" &&
-      state.bluetoothConnectionState !== "connected"
-    ) {
-      state = {
-        ...state,
-        errorMessage: "请先连接并同步蓝牙智能魔方",
-      };
-      emit();
+  function applyScramble(
+    scramble: string,
+    source: ScrambleSource,
+  ): void {
+    if (source === "manual" && !canReplaceScramble(state)) {
       return;
     }
+
     clearTimers();
     const tokens = parseScramble(scramble);
     tracker.reset();
     bluetoothFaceMapper.reset();
     playerAdapter?.resetToSolved();
-    const initial = createInitialSession();
+    const initial = createInitialSession("ready");
     state = {
       ...initial,
       method: state.method,
       inputMode: state.inputMode,
       bluetoothConnectionState: state.bluetoothConnectionState,
       connectedDevice: state.connectedDevice,
-      status: "scrambling",
+      status: "ready",
+      scrambleSource: source,
       scramble: tokens.map((token) => token.notation).join(" "),
       scrambleTokens: tokens,
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
     emit();
+  }
+
+  function beginScramble(
+    scramble: string,
+    source: ScrambleSource = "manual",
+  ): void {
+    scrambleRequestId += 1;
+    try {
+      applyScramble(scramble, source);
+    } catch (error) {
+      state = {
+        ...state,
+        scrambleLoadState: "error",
+        errorMessage:
+          error instanceof Error ? error.message : "打乱格式无效",
+      };
+      emit();
+    }
+  }
+
+  function generateRandomScramble(): void {
+    if (
+      !randomScrambleGenerator ||
+      !canReplaceScramble(state)
+    ) {
+      return;
+    }
+
+    const requestId = ++scrambleRequestId;
+    resetRuntime("generating");
+    state = {
+      ...state,
+      scrambleSource: "random",
+      errorMessage: null,
+    };
+    emit();
+
+    void randomScrambleGenerator
+      .generate()
+      .then((scramble) => {
+        if (destroyed || requestId !== scrambleRequestId) {
+          return;
+        }
+        applyScramble(scramble, "random");
+      })
+      .catch((error: unknown) => {
+        if (destroyed || requestId !== scrambleRequestId) {
+          return;
+        }
+        state = {
+          ...state,
+          scrambleLoadState: "error",
+          errorMessage:
+            error instanceof Error
+              ? error.message
+              : "无法生成随机打乱",
+        };
+        emit();
+      });
   }
 
   function scheduleInspectionStart(): void {
@@ -236,6 +354,7 @@ export function createSolveSessionController(
           state = {
             ...state,
             status: "ready",
+            scrambleLoadState: "error",
             errorMessage: "打乱后的状态已经复原，请更换打乱",
             inputDiagnostics: [
               ...state.inputDiagnostics,
@@ -337,7 +456,7 @@ export function createSolveSessionController(
       );
       state = {
         ...state,
-        status: "scrambling",
+        status: "ready",
         scrambleTokens: tokens,
         deviationMoves: [],
         correctionMoves: [],
@@ -360,7 +479,6 @@ export function createSolveSessionController(
     }
     state = {
       ...state,
-      status: "finished",
       durationMs,
       solveMoves,
     };
@@ -386,17 +504,32 @@ export function createSolveSessionController(
       return;
     }
     const record = createSolveRecord(state, analysis);
+    notifyRecordCreated(record);
+    scrambleRequestId += 1;
+    resetRuntime(
+      randomScrambleGenerator ? "generating" : "ready",
+    );
     emit();
-    void repository.save(record);
-    const pendingAnimationMs =
-      playerAdapter?.getPendingAnimationDurationMs() ??
-      TURN_ANIMATION_DURATION_MS;
-    transitionTimer = globalThis.setTimeout(() => {
-      transitionTimer = null;
-      if (!destroyed && state.status === "finished") {
-        onFinish(record);
-      }
-    }, Math.ceil(pendingAnimationMs) + FINISH_ANIMATION_BUFFER_MS);
+    if (randomScrambleGenerator) {
+      generateRandomScramble();
+    }
+    void repository
+      .save(record)
+      .then(() => {
+        if (!destroyed) {
+          notifyRecordSaved(record);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!destroyed) {
+          notifyRecordSaveFailed(
+            record,
+            error instanceof Error
+              ? error
+              : new Error("记录保存失败"),
+          );
+        }
+      });
   }
 
   function handleTimedSolveInput(event: MoveInputEvent): void {
@@ -538,9 +671,12 @@ export function createSolveSessionController(
       destroyed ||
       !state.inputStreamValid ||
       transitionTimer !== null ||
-      !["scrambling", "correcting", "inspection", "solving"].includes(
+      !["ready", "correcting", "inspection", "solving"].includes(
         state.status,
-      )
+      ) ||
+      (state.status === "ready" &&
+        (state.scrambleLoadState !== "ready" ||
+          state.scrambleTokens.length === 0))
     ) {
       return false;
     }
@@ -565,17 +701,29 @@ export function createSolveSessionController(
     }
 
     try {
+      const statusAtInput = state.status;
       normalizeMove(event.move);
       tracker.applyMove(event.move);
-      for (const animationMove of animationMoves) {
-        playerAdapter?.appendMove(animationMove);
-      }
+      const isScramblePhase =
+        statusAtInput === "ready" ||
+        statusAtInput === "correcting";
 
-      if (state.status === "scrambling") {
-        handleScrambleInput(event);
-      } else if (state.status === "correcting") {
-        handleCorrectionInput(event);
+      if (isScramblePhase) {
+        if (statusAtInput === "ready") {
+          handleScrambleInput(event);
+        } else {
+          handleCorrectionInput(event);
+        }
+        for (const animationMove of animationMoves) {
+          playerAdapter?.appendMove(
+            animationMove,
+            SCRAMBLE_TURN_ANIMATION_DURATION_MS,
+          );
+        }
       } else {
+        for (const animationMove of animationMoves) {
+          playerAdapter?.appendMove(animationMove);
+        }
         handleTimedSolveInput(event);
       }
       return true;
@@ -644,9 +792,11 @@ export function createSolveSessionController(
       if (
         destroyed ||
         transitionTimer !== null ||
-        !["scrambling", "correcting", "inspection", "solving"].includes(
+        !["ready", "correcting", "inspection", "solving"].includes(
           state.status,
-        )
+        ) ||
+        (state.status === "ready" &&
+          state.scrambleLoadState !== "ready")
       ) {
         return;
       }
@@ -666,7 +816,7 @@ export function createSolveSessionController(
     }, SLICE_MOVE_COMBINE_WINDOW_MS);
   }
 
-  return {
+  const controller: SolveSessionController = {
     getState: () => cloneSession(state),
     subscribe(listener) {
       listeners.add(listener);
@@ -681,13 +831,21 @@ export function createSolveSessionController(
     setBluetoothConnection,
     invalidateInputStream,
     beginScramble,
+    generateRandomScramble,
     handleInput,
     reset,
     destroy() {
       clearTimers();
+      scrambleRequestId += 1;
       destroyed = true;
       listeners.clear();
       playerAdapter = null;
     },
   };
+
+  if (randomScrambleGenerator) {
+    generateRandomScramble();
+  }
+
+  return controller;
 }

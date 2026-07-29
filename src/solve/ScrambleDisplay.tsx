@@ -8,38 +8,47 @@ export function ScrambleDisplay({
   if (session.status === "correcting") {
     const tooLong = session.correctionMoves.length > 5;
     return (
-      <section className="scramble-display correction-display">
-        <span className="scramble-label">CORRECTION REQUIRED</span>
-        {tooLong ? (
-          <p>{session.errorMessage}</p>
-        ) : (
-          <div className="correction-sequence">
-            {session.correctionMoves.map((move, index) => (
-              <strong key={`${move}-${index}`}>{move}</strong>
+      <div
+        className="scramble-display correction-sequence"
+        aria-label="抵消序列"
+        aria-live="polite"
+      >
+        {tooLong
+          ? <span>{session.errorMessage}</span>
+          : session.correctionMoves.map((move, index) => (
+              <span key={`${move}-${index}`}>{move}</span>
             ))}
-          </div>
-        )}
-      </section>
+      </div>
     );
   }
 
-  return (
-    <section className="scramble-display">
-      <span className="scramble-label">TARGET SCRAMBLE</span>
-      <div className="scramble-tokens">
-        {session.scrambleTokens.length === 0 ? (
-          <em>等待生成打乱</em>
-        ) : (
-          session.scrambleTokens.map((token, index) => (
-            <span
-              key={`${token.notation}-${index}`}
-              className={`token-${token.status}`}
-            >
-              {token.notation}
-            </span>
-          ))
-        )}
+  if (session.scrambleLoadState === "generating") {
+    return (
+      <div className="scramble-state" aria-live="polite">
+        正在生成打乱
       </div>
-    </section>
+    );
+  }
+
+  if (
+    session.status === "inspection" ||
+    session.status === "solving" ||
+    (session.scrambleTokens.length > 0 &&
+      session.scrambleIndex >= session.scrambleTokens.length)
+  ) {
+    return <div className="scramble-state" aria-hidden="true" />;
+  }
+
+  return (
+    <div className="scramble-display" aria-label="目标打乱">
+      {session.scrambleTokens.map((token, index) => (
+        <span
+          key={`${token.notation}-${index}`}
+          className={`token-${token.status}`}
+        >
+          {token.notation}
+        </span>
+      ))}
+    </div>
   );
 }

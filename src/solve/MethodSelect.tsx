@@ -2,11 +2,13 @@ import type { SolveMethod } from "../types/records";
 
 interface MethodSelectProps {
   method: SolveMethod;
+  disabled: boolean;
   onChange(method: SolveMethod): void;
 }
 
 export function MethodSelect({
   method,
+  disabled,
   onChange,
 }: MethodSelectProps): React.JSX.Element {
   return (
@@ -15,6 +17,7 @@ export function MethodSelect({
       <select
         aria-label="复原方法"
         value={method}
+        disabled={disabled}
         onChange={(event) =>
           onChange(event.target.value as SolveMethod)
         }

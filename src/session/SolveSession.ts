@@ -1,8 +1,15 @@
-import type { SolveSession } from "../types/session";
+import type {
+  ScrambleLoadState,
+  SolveSession,
+} from "../types/session";
 
-export function createInitialSession(): SolveSession {
+export function createInitialSession(
+  scrambleLoadState: ScrambleLoadState = "generating",
+): SolveSession {
   return {
     status: "ready",
+    scrambleSource: "random",
+    scrambleLoadState,
     method: "cfop",
     inputMode: "keyboard",
     bluetoothConnectionState:
@@ -26,6 +33,22 @@ export function createInitialSession(): SolveSession {
     solveMoves: [],
     errorMessage: null,
   };
+}
+
+export function canConfigureSession(session: SolveSession): boolean {
+  return (
+    canReplaceScramble(session) &&
+    session.scrambleLoadState !== "generating" &&
+    session.scrambleLoadState !== "error"
+  );
+}
+
+export function canReplaceScramble(session: SolveSession): boolean {
+  return (
+    session.status === "ready" &&
+    session.scrambleIndex === 0 &&
+    session.deviationMoves.length === 0
+  );
 }
 
 export function cloneSession(session: SolveSession): SolveSession {

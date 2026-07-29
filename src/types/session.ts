@@ -12,14 +12,21 @@ import type {
 
 export type SessionStatus =
   | "ready"
-  | "scrambling"
   | "correcting"
   | "inspection"
-  | "solving"
-  | "finished";
+  | "solving";
+
+export type ScrambleSource = "random" | "manual";
+
+export type ScrambleLoadState =
+  | "generating"
+  | "ready"
+  | "error";
 
 export interface SolveSession {
   status: SessionStatus;
+  scrambleSource: ScrambleSource;
+  scrambleLoadState: ScrambleLoadState;
   method: SolveMethod;
   inputMode: InputMode;
   bluetoothConnectionState: BluetoothConnectionState;

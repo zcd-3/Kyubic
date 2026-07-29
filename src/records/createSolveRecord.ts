@@ -15,7 +15,6 @@ export function createSolveRecord(
     session.solveMoves,
     analysis.milestones,
     {
-      inspectionMs: session.inspectionMs,
       durationMs,
       pauses: timing.pauses,
     },
@@ -70,6 +69,6 @@ export function createSolveRecord(
       ...analysis.diagnostics,
       ...session.inputDiagnostics,
     ],
-    createdAt: new Date().toISOString(),
+    completedAt: new Date().toISOString(),
   };
 }

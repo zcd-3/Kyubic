@@ -50,9 +50,13 @@ export function BluetoothConnectionPanel({
       if (
         wasConnected.current &&
         ["disconnected", "error"].includes(next.connectionState) &&
-        ["scrambling", "correcting", "inspection", "solving"].includes(
-          controller.getState().status,
-        )
+        (() => {
+          const session = controller.getState();
+          return (
+            session.status !== "ready" ||
+            session.scrambleIndex > 0
+          );
+        })()
       ) {
         controller.invalidateInputStream(
           next.error ?? "蓝牙连接在记录过程中断开",

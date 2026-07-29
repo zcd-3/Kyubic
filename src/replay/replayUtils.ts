@@ -138,3 +138,13 @@ export function findMoveIndexByTime(
 export function formatTime(valueMs: number): string {
   return (valueMs / 1000).toFixed(2);
 }
+
+export function formatTps(
+  moveCount: number,
+  durationMs: number,
+): string {
+  if (moveCount <= 0 || durationMs <= 0) {
+    return "—";
+  }
+  return (moveCount / (durationMs / 1000)).toFixed(2);
+}

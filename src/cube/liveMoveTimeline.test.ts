@@ -34,6 +34,30 @@ describe("LiveMoveTimeline", () => {
     expect(timeline.advance(1000 + TURN_ANIMATION_DURATION_MS)).toBe(2);
   });
 
+  it("supports faster per-move durations without changing logical progress", () => {
+    const timeline = new LiveMoveTimeline();
+    timeline.appendMove(0, 90);
+    timeline.appendMove(0, 45);
+
+    expect(timeline.getPendingDurationMs()).toBe(135);
+    expect(timeline.advance(90)).toBe(1);
+    expect(timeline.getPendingDurationMs()).toBe(45);
+    expect(timeline.advance(135)).toBe(2);
+  });
+
+  it("drops stale visual backlog without delaying logical input", () => {
+    const timeline = new LiveMoveTimeline();
+    timeline.appendMove(0, 90);
+    timeline.appendMove(0, 90);
+    timeline.appendMove(0, 90);
+
+    timeline.limitPendingDuration(90);
+
+    expect(timeline.getProgress()).toBe(2);
+    expect(timeline.getPendingDurationMs()).toBe(90);
+    expect(timeline.advance(90)).toBe(3);
+  });
+
   it("maps every input to one visual slot while respecting cubing durations", () => {
     const durations = [
       cubingDurationForMove("U"),

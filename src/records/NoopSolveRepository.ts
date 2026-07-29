@@ -13,4 +13,12 @@ export class NoopSolveRepository implements SolveRepository {
   async list(): Promise<SolveRecord[]> {
     return [];
   }
+
+  async delete(_id: string): Promise<void> {
+    return;
+  }
+
+  async clear(): Promise<void> {
+    return;
+  }
 }

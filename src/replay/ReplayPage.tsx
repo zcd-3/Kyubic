@@ -13,12 +13,22 @@ import { ReplayTimeline } from "./ReplayTimeline";
 import { ReplayStepList } from "./ReplayStepList";
 import { formatTime } from "./replayUtils";
 
+function formatCompletedAt(value: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(value));
+}
+
 export function ReplayPage({
   record,
-  onBack,
 }: {
   record: SolveRecord;
-  onBack(): void;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -60,81 +70,48 @@ export function ReplayPage({
   }, []);
 
   return (
-    <main className="replay-page">
+    <section
+      className="replay-window"
+      role="dialog"
+      aria-modal="false"
+      aria-label="复盘"
+    >
       <header className="replay-header">
-        <button type="button" onClick={onBack}>
-          ← 返回实时复原
-        </button>
-        <div>
-          <span>SESSION REPLAY</span>
-          <strong>本次复原</strong>
-        </div>
-        <code>{record.id.slice(0, 8).toUpperCase()}</code>
+        <dl>
+          <div>
+            <dt>完成时间</dt>
+            <dd>{formatCompletedAt(record.completedAt)}</dd>
+          </div>
+          <div>
+            <dt>观察时间</dt>
+            <dd>{formatTime(record.inspectionMs)}s</dd>
+          </div>
+          <div>
+            <dt>复原时间</dt>
+            <dd>{formatTime(record.durationMs)}s</dd>
+          </div>
+          <div>
+            <dt>模式</dt>
+            <dd>{record.method.toUpperCase()}</dd>
+          </div>
+          <div>
+            <dt>输入</dt>
+            <dd>
+              {record.input.mode === "bluetooth" ? "蓝牙" : "键盘"}
+            </dd>
+          </div>
+        </dl>
       </header>
 
-      <section className="replay-workspace">
-        <article className="replay-visual">
-          <div className="replay-visual-heading">
-            <span>PLAYBACK VIEW</span>
-            <small>鼠标拖动可改变观察角度</small>
-          </div>
-          <ReplayCubeViewer onAdapter={handleAdapter} />
-        </article>
-
-        <aside className="replay-console">
-          <div className="result-block">
-            <span>SOLVE TIME · 复原总时长</span>
-            <strong>{formatTime(record.durationMs)}</strong>
-            <small>SECONDS</small>
-          </div>
-          <div className="replay-meta">
-            <div>
-              <span>正式观察</span>
-              <strong>{formatTime(record.inspectionMs)}s</strong>
-            </div>
-            <div>
-              <span>阶段内观察</span>
-              <strong>{formatTime(record.pauseDurationMs)}s</strong>
-            </div>
-            <div>
-              <span>总 Inspect</span>
-              <strong>{formatTime(record.totalInspectMs)}s</strong>
-            </div>
-            <div>
-              <span>总 Execute</span>
-              <strong>{formatTime(record.totalExecuteMs)}s</strong>
-            </div>
-            <div>
-              <span>总计</span>
-              <strong>{formatTime(record.totalSessionMs)}s</strong>
-            </div>
-            <div>
-              <span>动作</span>
-              <strong>{record.moves.length}</strong>
-            </div>
-            <div>
-              <span>方法</span>
-              <strong>{record.method.toUpperCase()}</strong>
-            </div>
-          </div>
-
-          {state && controller ? (
-            <>
-              <div className="replay-step-line">
-                <span>完整复原</span>
-                <strong>
-                  {Math.max(state.currentMoveIndex + 1, 0)} /{" "}
-                  {record.moves.length}
-                </strong>
-              </div>
+      <div className="replay-content">
+        <div className="replay-scramble">{record.scramble}</div>
+        <ReplayCubeViewer onAdapter={handleAdapter} />
+        {state && controller ? (
+          <>
+            <div className="replay-transport">
               <ReplayMoveList
                 record={record}
                 currentIndex={state.currentMoveIndex}
-                controller={controller}
-              />
-              <ReplayStepList
-                record={record}
-                state={state}
                 controller={controller}
               />
               <ReplayTimeline
@@ -143,12 +120,21 @@ export function ReplayPage({
                 record={record}
               />
               <ReplayControls state={state} controller={controller} />
-            </>
-          ) : (
-            <div className="replay-loading">正在构建真实时间轴…</div>
-          )}
-        </aside>
-      </section>
-    </main>
+            </div>
+            <ReplayStepList
+              record={record}
+              state={state}
+              controller={controller}
+            />
+            <section
+              className="replay-text-output"
+              aria-label="复盘文本"
+            />
+          </>
+        ) : (
+          <div className="replay-loading">正在构建回放</div>
+        )}
+      </div>
+    </section>
   );
 }

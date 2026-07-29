@@ -39,11 +39,16 @@ export class LiveMoveTimeline {
   private progress = 0;
   private target = 0;
   private lastTimestampMs: number | null = null;
+  private turnDurationsMs: number[] = [];
 
-  public appendMove(nowMs: number): void {
+  public appendMove(
+    nowMs: number,
+    durationMs = TURN_ANIMATION_DURATION_MS,
+  ): void {
     if (!this.hasPending()) {
       this.lastTimestampMs = nowMs;
     }
+    this.turnDurationsMs.push(Math.max(durationMs, 1));
     this.target += 1;
   }
 
@@ -53,12 +58,24 @@ export class LiveMoveTimeline {
       return this.progress;
     }
 
-    const elapsedMs = Math.max(nowMs - this.lastTimestampMs, 0);
+    let elapsedMs = Math.max(nowMs - this.lastTimestampMs, 0);
     this.lastTimestampMs = nowMs;
-    this.progress = Math.min(
-      this.progress + elapsedMs / TURN_ANIMATION_DURATION_MS,
-      this.target,
-    );
+
+    while (elapsedMs > 0 && this.progress < this.target) {
+      const moveIndex = Math.floor(this.progress);
+      const fraction = this.progress - moveIndex;
+      const durationMs =
+        this.turnDurationsMs[moveIndex] ??
+        TURN_ANIMATION_DURATION_MS;
+      const remainingMs = (1 - fraction) * durationMs;
+      if (elapsedMs >= remainingMs) {
+        this.progress = moveIndex + 1;
+        elapsedMs -= remainingMs;
+      } else {
+        this.progress += elapsedMs / durationMs;
+        elapsedMs = 0;
+      }
+    }
     return this.progress;
   }
 
@@ -71,15 +88,46 @@ export class LiveMoveTimeline {
   }
 
   public getPendingDurationMs(): number {
+    if (!this.hasPending()) {
+      return 0;
+    }
+    const moveIndex = Math.floor(this.progress);
+    const fraction = this.progress - moveIndex;
+    const currentDurationMs =
+      this.turnDurationsMs[moveIndex] ??
+      TURN_ANIMATION_DURATION_MS;
     return (
-      Math.max(this.target - this.progress, 0) *
-      TURN_ANIMATION_DURATION_MS
+      (1 - fraction) * currentDurationMs +
+      this.turnDurationsMs
+        .slice(moveIndex + 1)
+        .reduce((total, durationMs) => total + durationMs, 0)
     );
+  }
+
+  public limitPendingDuration(maxDurationMs: number): void {
+    let excessMs =
+      this.getPendingDurationMs() - Math.max(maxDurationMs, 0);
+    while (excessMs > 0 && this.progress < this.target) {
+      const moveIndex = Math.floor(this.progress);
+      const fraction = this.progress - moveIndex;
+      const durationMs =
+        this.turnDurationsMs[moveIndex] ??
+        TURN_ANIMATION_DURATION_MS;
+      const remainingMs = (1 - fraction) * durationMs;
+      if (excessMs >= remainingMs) {
+        this.progress = moveIndex + 1;
+        excessMs -= remainingMs;
+      } else {
+        this.progress += excessMs / durationMs;
+        excessMs = 0;
+      }
+    }
   }
 
   public reset(): void {
     this.progress = 0;
     this.target = 0;
     this.lastTimestampMs = null;
+    this.turnDurationsMs = [];
   }
 }

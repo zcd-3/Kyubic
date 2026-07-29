@@ -53,12 +53,15 @@ export interface SolveRecord {
   };
   scramble: string;
   solutionAlg: string;
+  /** Time from completing the scramble to the first solving turn. */
   inspectionMs: number;
   durationMs: number;
   pauseDurationMs: number;
   pauseThresholdMs: number;
+  /** In-solve recognition/pause time only; excludes inspectionMs. */
   totalInspectMs: number;
   totalExecuteMs: number;
+  /** Sum of stage inspect and execute time; equals durationMs. */
   totalSessionMs: number;
   timingEstimateVersion: 1;
   pauses: SolvePause[];
@@ -67,5 +70,5 @@ export interface SolveRecord {
   detectedCfopCrossColor: CfopCrossColor;
   cfopFrameId: string;
   diagnostics: string[];
-  createdAt: string;
+  completedAt: string;
 }

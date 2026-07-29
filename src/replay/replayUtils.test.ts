@@ -4,6 +4,7 @@ import {
   buildReplaySegments,
   findMoveIndexByTime,
   findReplayMoveIndexByTime,
+  formatTps,
   realTimeToCubingTime,
 } from "./replayUtils";
 
@@ -71,5 +72,11 @@ describe("replayUtils", () => {
     expect(findMoveIndexByTime(moves, -1)).toBe(-1);
     expect(findMoveIndexByTime(moves, 499)).toBe(0);
     expect(findMoveIndexByTime(moves, 500)).toBe(1);
+  });
+
+  it("formats TPS from total time and handles empty stages", () => {
+    expect(formatTps(10, 2000)).toBe("5.00");
+    expect(formatTps(0, 2000)).toBe("—");
+    expect(formatTps(10, 0)).toBe("—");
   });
 });

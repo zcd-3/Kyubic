@@ -21,7 +21,7 @@ export class KeyboardMoveInput implements MoveInputAdapter {
     if (
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLButtonElement
+      target instanceof HTMLSelectElement
     ) {
       return;
     }

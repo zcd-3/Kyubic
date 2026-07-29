@@ -18,7 +18,6 @@ export const CFOP_STEP_LABELS: Record<CfopStepId, string> = {
 };
 
 export interface CfopStepTimingInput {
-  inspectionMs: number;
   durationMs: number;
   pauses: readonly SolvePause[];
 }
@@ -104,11 +103,6 @@ export function createCfopSteps(
     );
   }
 
-  const firstActive = steps.find((step) => !step.skipped);
-  if (firstActive) {
-    firstActive.inspectMs += timing.inspectionMs;
-  }
-
   // Preserve full move coverage even if the final state emitted several
   // simultaneous milestones.
   const lastActive = [...steps].reverse().find((step) => !step.skipped);
@@ -124,4 +118,3 @@ export function createCfopSteps(
 
   return steps;
 }
-

@@ -3,7 +3,7 @@ import type {
   ReplayController,
   ReplayState,
 } from "./replayController";
-import { formatTime } from "./replayUtils";
+import { formatTime, formatTps } from "./replayUtils";
 
 export function ReplayStepList({
   record,
@@ -15,62 +15,94 @@ export function ReplayStepList({
   controller: ReplayController;
 }): React.JSX.Element {
   return (
-    <section className="cfop-step-panel">
-      <div className="cfop-step-heading">
-        <span>CFOP 阶段</span>
-        <small>
-          自动判定
-          {record.detectedCfopCrossColor === "white" ? "白底" : "黄底"}
-        </small>
-      </div>
-      <div className="cfop-step-list">
-        {record.steps.map((step, index) => {
-          const active = state.currentStepIndex === index;
-          const completed =
-            !step.skipped && !active && state.currentTimeMs >= step.endMs;
-          const statusLabel = step.skipped
-            ? "跳过"
-            : active
-              ? "当前"
-              : completed
-                ? "完成"
-                : "等待";
-          return (
-            <button
-              type="button"
-              key={step.id}
-              className={[
-                active ? "is-current" : "",
-                completed ? "is-completed" : "",
-                step.skipped ? "is-skipped" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              disabled={step.skipped}
-              aria-label={`${step.label}，${statusLabel}`}
-              onClick={() => {
-                if (step.id === "full-solve") {
-                  controller.pause();
-                  controller.seekToTime(step.startMs);
-                } else {
-                  controller.seekToStep(step.id);
-                }
-              }}
-            >
-              <span className="step-name">{step.label}</span>
-              <span className="step-time">
-                {step.skipped ? "跳过" : `${formatTime(step.durationMs)}s`}
-              </span>
-              <span className="step-split">
-                I {formatTime(step.inspectMs)} · E{" "}
-                {formatTime(step.executeMs)}
-              </span>
-              <span className="step-moves">{step.moveCount} moves</span>
-              <span className="step-state">{statusLabel}</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    <div className="cfop-table-wrap">
+      <table className="cfop-table">
+        <thead>
+          <tr>
+            <th scope="col">阶段</th>
+            <th scope="col">时间</th>
+            <th scope="col">Inspect</th>
+            <th scope="col">Execute</th>
+            <th scope="col">步数</th>
+            <th scope="col">TPS</th>
+            <th scope="col">状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="is-summary">
+            <th scope="row">总计</th>
+            <td>{formatTime(record.durationMs)}s</td>
+            <td>{formatTime(record.totalInspectMs)}s</td>
+            <td>{formatTime(record.totalExecuteMs)}s</td>
+            <td>{record.moves.length}</td>
+            <td>
+              {formatTps(record.moves.length, record.durationMs)}
+            </td>
+            <td>—</td>
+          </tr>
+          {record.steps.map((step, index) => {
+            const active = state.currentStepIndex === index;
+            const completed =
+              !step.skipped &&
+              !active &&
+              state.currentTimeMs >= step.endMs;
+            const statusLabel = step.skipped
+              ? "跳过"
+              : active
+                ? "当前"
+                : completed
+                  ? "完成"
+                  : "等待";
+            return (
+              <tr
+                key={step.id}
+                className={[
+                  active ? "is-current" : "",
+                  completed ? "is-completed" : "",
+                  step.skipped ? "is-skipped" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <th scope="row">
+                  <button
+                    type="button"
+                    disabled={step.skipped}
+                    onClick={() => {
+                      if (step.id === "full-solve") {
+                        controller.pause();
+                        controller.seekToTime(step.startMs);
+                      } else {
+                        controller.seekToStep(step.id);
+                      }
+                    }}
+                  >
+                    {step.label}
+                  </button>
+                </th>
+                <td>
+                  {step.skipped
+                    ? "—"
+                    : `${formatTime(step.durationMs)}s`}
+                </td>
+                <td>
+                  {step.skipped
+                    ? "—"
+                    : `${formatTime(step.inspectMs)}s`}
+                </td>
+                <td>
+                  {step.skipped
+                    ? "—"
+                    : `${formatTime(step.executeMs)}s`}
+                </td>
+                <td>{step.moveCount}</td>
+                <td>{formatTps(step.moveCount, step.durationMs)}</td>
+                <td>{statusLabel}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
