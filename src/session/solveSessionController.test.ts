@@ -130,6 +130,84 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it("pauses move handling while a settings draft is open", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+    );
+    controller.beginScramble("R");
+    controller.setInputSuspended(true);
+    controller.handleInput({
+      move: "R",
+      receivedAt: 0,
+      source: "debug-button",
+    });
+    expect(controller.getState().scrambleIndex).toBe(0);
+
+    controller.setInputSuspended(false);
+    controller.handleInput({
+      move: "R",
+      receivedAt: 1,
+      source: "debug-button",
+    });
+    expect(controller.getState().scrambleIndex).toBe(1);
+    controller.destroy();
+  });
+
+  it("saves BLD as one all step with observation included in result", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+    );
+
+    controller.setMethod("bld");
+    controller.setRecordGroup(3);
+    controller.beginScramble("R");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.getState().bld?.solveCode).not.toBeNull();
+
+    controller.handleInput({
+      move: "R",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(1500);
+    controller.handleInput({
+      move: "R'",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(DOUBLE_TURN_COMBINE_WINDOW_MS);
+
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0]).toMatchObject({
+      method: "bld",
+      group: 3,
+      inspectionMs: 1500,
+      durationMs: 0,
+      resultTimeMs: 1500,
+      steps: [{ id: "all", label: "All" }],
+      bld: {
+        scrambleFilter: "manual",
+      },
+    });
+    expect(createdRecords[0].bld?.solveCode).toBeDefined();
+
+    controller.destroy();
+  });
+
   it("finishes when the solved state has a whole-cube orientation", async () => {
     const tracker = await createCubeStateTracker();
     const createdRecords: SolveRecord[] = [];

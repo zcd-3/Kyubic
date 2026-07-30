@@ -6,7 +6,11 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV1 } from "../settings/appSettings";
+import type { AppSettingsV2 } from "../settings/appSettings";
+import {
+  BLD_FILTER_LABELS,
+  type BldScrambleFilter,
+} from "../bld/bldTypes";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { BluetoothConnectionPanel } from "./BluetoothConnectionPanel";
 import { DnfButton } from "./DnfButton";
@@ -27,8 +31,8 @@ export function SolvePage({
   suppressScramble = false,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV1;
-  onSaveSettings(settings: AppSettingsV1): Promise<void>;
+  settings: AppSettingsV2;
+  onSaveSettings(settings: AppSettingsV2): Promise<void>;
   replayOpen?: boolean;
   suppressScramble?: boolean;
 }): React.JSX.Element {
@@ -37,6 +41,11 @@ export function SolvePage({
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
   useEffect(() => controller.subscribe(setSession), [controller]);
+
+  useEffect(
+    () => () => controller.setInputSuspended(false),
+    [controller],
+  );
 
   useEffect(() => {
     if (session.inputMode !== "keyboard") {
@@ -92,7 +101,11 @@ export function SolvePage({
           type="button"
           aria-label="打开设置"
           title="设置"
-          onClick={() => setSettingsDialogOpen(true)}
+          onClick={() => {
+            controller.setInputSuspended(true);
+            setManualDialogOpen(false);
+            setSettingsDialogOpen(true);
+          }}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -124,6 +137,51 @@ export function SolvePage({
             }
           >
             <ScrambleDisplay session={session} />
+            {session.method === "bld" &&
+            session.status === "ready" &&
+            session.scrambleLoadState === "ready" ? (
+              <div className="bld-generator-panel">
+                <label>
+                  <span>筛选</span>
+                  <select
+                    value={session.bldFilter}
+                    disabled={!canReplace}
+                    onChange={(event) =>
+                      controller.setBldFilter(
+                        event.currentTarget.value as BldScrambleFilter,
+                      )
+                    }
+                  >
+                    {Object.entries(BLD_FILTER_LABELS).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={!canReplace}
+                  onClick={() => controller.reset()}
+                >
+                  Next
+                </button>
+                {session.bld?.solveCode ? (
+                  <dl className="bld-solving-code">
+                    <div>
+                      <dt>棱编码</dt>
+                      <dd>{session.bld.solveCode.display.edges}</dd>
+                    </div>
+                    <div>
+                      <dt>角编码</dt>
+                      <dd>{session.bld.solveCode.display.corners}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
         <div className="cube-stage">
@@ -162,10 +220,14 @@ export function SolvePage({
       {settingsDialogOpen ? (
         <SettingsDialog
           settings={settings}
-          onCancel={() => setSettingsDialogOpen(false)}
+          onCancel={() => {
+            setSettingsDialogOpen(false);
+            controller.setInputSuspended(false);
+          }}
           onSave={async (nextSettings) => {
             await onSaveSettings(nextSettings);
             setSettingsDialogOpen(false);
+            controller.setInputSuspended(false);
           }}
         />
       ) : null}

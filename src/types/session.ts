@@ -9,6 +9,12 @@ import type {
   PendingScrambleMove,
   ScrambleToken,
 } from "./scramble";
+import type {
+  BldRecordScrambleFilter,
+  BldScrambleFilter,
+  BldSettingsV1,
+  BldSolveCode,
+} from "../bld/bldTypes";
 
 export type SessionStatus =
   | "ready"
@@ -23,11 +29,19 @@ export type ScrambleLoadState =
   | "ready"
   | "error";
 
+export interface BldSessionState {
+  settings: BldSettingsV1;
+  solveCode: BldSolveCode | null;
+  scrambleFilter: BldRecordScrambleFilter;
+}
+
 export interface SolveSession {
   status: SessionStatus;
   scrambleSource: ScrambleSource;
   scrambleLoadState: ScrambleLoadState;
   method: SolveMethod;
+  bldFilter: BldScrambleFilter;
+  bld: BldSessionState | null;
   inputMode: InputMode;
   bluetoothConnectionState: BluetoothConnectionState;
   connectedDevice: ConnectedInputDevice | null;

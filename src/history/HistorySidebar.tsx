@@ -1,4 +1,7 @@
-import type { SolveRecord } from "../types/records";
+import type {
+  SolveGroup,
+  SolveRecord,
+} from "../types/records";
 import type { SessionStatus } from "../types/session";
 import { isDnf } from "../records/solveResult";
 import { formatTime } from "../replay/replayUtils";
@@ -12,6 +15,8 @@ export function HistorySidebar({
   onReplay,
   onDelete,
   onClear,
+  group,
+  onGroupChange,
 }: {
   records: SolveRecord[];
   status: SessionStatus;
@@ -21,6 +26,8 @@ export function HistorySidebar({
   onReplay(record: SolveRecord): void;
   onDelete(record: SolveRecord): void;
   onClear(): void;
+  group: SolveGroup;
+  onGroupChange(group: SolveGroup): void;
 }): React.JSX.Element {
   const replayAvailable =
     status === "ready" || status === "correcting";
@@ -29,13 +36,34 @@ export function HistorySidebar({
     <aside className="history-sidebar" aria-label="历史记录">
       <div className="history-header">
         <h1>历史记录</h1>
-        <button
-          type="button"
-          disabled={loading || busy || records.length === 0}
-          onClick={onClear}
-        >
-          清空
-        </button>
+        <div className="history-header-actions">
+          <label className="history-group-select">
+            <span>组别</span>
+            <select
+              aria-label="历史分组"
+              value={group}
+              disabled={busy}
+              onChange={(event) =>
+                onGroupChange(
+                  Number(event.currentTarget.value) as SolveGroup,
+                )
+              }
+            >
+              {([1, 2, 3, 4, 5] as const).map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={loading || busy || records.length === 0}
+            onClick={onClear}
+          >
+            清空
+          </button>
+        </div>
       </div>
       <div className="history-table-wrap">
         <table>
@@ -54,7 +82,9 @@ export function HistorySidebar({
                 <td>
                   {isDnf(record)
                     ? "DNF"
-                    : `${formatTime(record.durationMs)}s`}
+                    : `${formatTime(
+                        record.resultTimeMs ?? record.durationMs,
+                      )}s`}
                 </td>
                 <td>{record.method.toUpperCase()}</td>
                 <td>

@@ -8,10 +8,10 @@ import type {
   AnalysisSlotId,
 } from "../analysis/analysisTypes";
 import type { DeepSeekComparisonInput } from "../ai/deepSeekTypes";
-import type { SolveRecord } from "../types/records";
+import type { CfopSolveRecord } from "../types/records";
 
 export function selectAiComparisonKind(
-  record: Pick<SolveRecord, "steps">,
+  record: Pick<CfopSolveRecord, "steps">,
 ): AnalysisKind {
   const f2lOne = record.steps.find((step) => step.id === "f2l-1");
   return f2lOne?.skipped ? "xcross" : "cross";
@@ -35,7 +35,7 @@ function isAnalysisSlotId(value: string | undefined): value is AnalysisSlotId {
 }
 
 function chooseRecommendedCandidate(
-  record: Pick<SolveRecord, "detectedCfopCrossColor" | "steps">,
+  record: Pick<CfopSolveRecord, "detectedCfopCrossColor" | "steps">,
   kind: AnalysisKind,
   candidates: readonly AnalysisCandidate[],
 ): AnalysisCandidate {
@@ -71,7 +71,7 @@ function chooseRecommendedCandidate(
 
 export function createAiComparisonPlan(
   record: Pick<
-    SolveRecord,
+    CfopSolveRecord,
     "detectedCfopCrossColor" | "moves" | "scramble" | "steps"
   >,
   kind: AnalysisKind,

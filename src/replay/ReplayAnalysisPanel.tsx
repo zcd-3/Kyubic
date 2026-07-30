@@ -9,8 +9,8 @@ import { requestDeepSeekComparison } from "../ai/deepSeekClient";
 import { isDnf } from "../records/solveResult";
 import type {
   AiReplayAnalysis,
+  CfopSolveRecord,
   CfopCrossColor,
-  SolveRecord,
 } from "../types/records";
 import {
   createAiComparisonPlan,
@@ -46,7 +46,7 @@ export function ReplayAnalysisPanel({
   aiEnabled,
   onSaveAiAnalysis,
 }: {
-  record: SolveRecord;
+  record: CfopSolveRecord;
   crossColors: readonly CfopCrossColor[];
   aiEnabled: boolean;
   onSaveAiAnalysis(analysis: AiReplayAnalysis): Promise<void>;

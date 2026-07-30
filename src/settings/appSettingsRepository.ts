@@ -1,8 +1,9 @@
 import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
+  LEGACY_APP_SETTINGS_STORAGE_KEY,
   normalizeAppSettings,
-  type AppSettingsV1,
+  type AppSettingsV2,
 } from "./appSettings";
 
 export interface SettingsStorage {
@@ -16,21 +17,25 @@ export class AppSettingsRepository {
       typeof localStorage === "undefined" ? null : localStorage,
   ) {}
 
-  load(): AppSettingsV1 {
+  load(): AppSettingsV2 {
     if (!this.storage) {
       return structuredClone(DEFAULT_APP_SETTINGS);
     }
     try {
       const raw = this.storage.getItem(APP_SETTINGS_STORAGE_KEY);
-      return raw
-        ? normalizeAppSettings(JSON.parse(raw) as unknown)
+      if (raw) {
+        return normalizeAppSettings(JSON.parse(raw) as unknown);
+      }
+      const legacy = this.storage.getItem(LEGACY_APP_SETTINGS_STORAGE_KEY);
+      return legacy
+        ? normalizeAppSettings(JSON.parse(legacy) as unknown)
         : structuredClone(DEFAULT_APP_SETTINGS);
     } catch {
       return structuredClone(DEFAULT_APP_SETTINGS);
     }
   }
 
-  save(settings: AppSettingsV1): AppSettingsV1 {
+  save(settings: AppSettingsV2): AppSettingsV2 {
     const normalized = normalizeAppSettings(settings);
     if (!this.storage) {
       throw new Error("当前浏览器无法保存设置");

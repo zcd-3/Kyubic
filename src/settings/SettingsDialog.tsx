@@ -1,10 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import type { CfopCrossColor } from "../types/records";
-import type { AppSettingsV1 } from "./appSettings";
+import {
+  CORNER_BUFFER_STICKERS,
+  CUBE_COLORS,
+  EDGE_BUFFER_STICKERS,
+  type CornerBufferSticker,
+  type CubeColor,
+  type EdgeBufferSticker,
+} from "../bld/bldTypes";
+import { validFrontColors } from "../orientation/fixedOrientation";
+import type { AppSettingsV2 } from "./appSettings";
 
 const COLOR_LABELS: Record<CfopCrossColor, string> = {
   white: "白色",
   yellow: "黄色",
+};
+
+const CUBE_COLOR_LABELS: Record<CubeColor, string> = {
+  white: "白色",
+  yellow: "黄色",
+  green: "绿色",
+  blue: "蓝色",
+  red: "红色",
+  orange: "橙色",
 };
 
 export function SettingsDialog({
@@ -12,9 +30,9 @@ export function SettingsDialog({
   onCancel,
   onSave,
 }: {
-  settings: AppSettingsV1;
+  settings: AppSettingsV2;
   onCancel(): void;
-  onSave(settings: AppSettingsV1): Promise<void>;
+  onSave(settings: AppSettingsV2): Promise<void>;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
@@ -23,10 +41,30 @@ export function SettingsDialog({
   const [aiEnabled, setAiEnabled] = useState(
     settings.ai.enabled,
   );
+  const [edgeBuffer, setEdgeBuffer] = useState<EdgeBufferSticker>(
+    settings.methods.bld.edgeBuffer,
+  );
+  const [cornerBuffer, setCornerBuffer] =
+    useState<CornerBufferSticker>(
+      settings.methods.bld.cornerBuffer,
+    );
+  const [upColor, setUpColor] = useState<CubeColor>(
+    settings.methods.bld.orientation.up,
+  );
+  const [frontColor, setFrontColor] = useState<CubeColor>(
+    settings.methods.bld.orientation.front,
+  );
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
   const [saving, setSaving] = useState(false);
+  const changed =
+    aiEnabled !== settings.ai.enabled ||
+    colors.join(",") !== settings.methods.cfop.crossColors.join(",") ||
+    edgeBuffer !== settings.methods.bld.edgeBuffer ||
+    cornerBuffer !== settings.methods.bld.cornerBuffer ||
+    upColor !== settings.methods.bld.orientation.up ||
+    frontColor !== settings.methods.bld.orientation.front;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -62,6 +100,9 @@ export function SettingsDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (!changed) {
+            return;
+          }
           if (colors.length === 0) {
             setValidationMessage("CFOP 至少选择一种底色");
             return;
@@ -69,13 +110,23 @@ export function SettingsDialog({
           setSaving(true);
           setValidationMessage(null);
           void onSave({
-              version: 1,
+              version: 2,
               ai: {
                 enabled: aiEnabled,
               },
               methods: {
                 cfop: {
                   crossColors: [...colors],
+                },
+                bld: {
+                  version: 1,
+                  codeScheme: "chichu",
+                  edgeBuffer,
+                  cornerBuffer,
+                  orientation: {
+                    up: upColor,
+                    front: frontColor,
+                  },
                 },
               },
             })
@@ -127,9 +178,84 @@ export function SettingsDialog({
           <button type="button" className="settings-disabled-row" disabled>
             Roux（暂未支持）
           </button>
-          <button type="button" className="settings-disabled-row" disabled>
-            盲拧（暂未支持）
-          </button>
+          <div className="settings-method settings-bld">
+            <strong>盲拧</strong>
+            <label>
+              <span>编码</span>
+              <select value="chichu" disabled>
+                <option value="chichu">彳亍编码</option>
+              </select>
+            </label>
+            <label>
+              <span>棱缓冲块</span>
+              <select
+                value={edgeBuffer}
+                onChange={(event) =>
+                  setEdgeBuffer(
+                    event.currentTarget.value as EdgeBufferSticker,
+                  )
+                }
+              >
+                {EDGE_BUFFER_STICKERS.map((sticker) => (
+                  <option key={sticker} value={sticker}>
+                    {sticker}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>角缓冲块</span>
+              <select
+                value={cornerBuffer}
+                onChange={(event) =>
+                  setCornerBuffer(
+                    event.currentTarget.value as CornerBufferSticker,
+                  )
+                }
+              >
+                {CORNER_BUFFER_STICKERS.map((sticker) => (
+                  <option key={sticker} value={sticker}>
+                    {sticker}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>朝上颜色</span>
+              <select
+                value={upColor}
+                onChange={(event) => {
+                  const nextUp = event.currentTarget.value as CubeColor;
+                  const fronts = validFrontColors(nextUp);
+                  setUpColor(nextUp);
+                  if (!fronts.includes(frontColor)) {
+                    setFrontColor(fronts[0]);
+                  }
+                }}
+              >
+                {CUBE_COLORS.map((color) => (
+                  <option key={color} value={color}>
+                    {CUBE_COLOR_LABELS[color]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>朝前颜色</span>
+              <select
+                value={frontColor}
+                onChange={(event) =>
+                  setFrontColor(event.currentTarget.value as CubeColor)
+                }
+              >
+                {validFrontColors(upColor).map((color) => (
+                  <option key={color} value={color}>
+                    {CUBE_COLOR_LABELS[color]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </section>
 
         <section>
@@ -151,7 +277,11 @@ export function SettingsDialog({
           <button type="button" disabled={saving} onClick={onCancel}>
             取消
           </button>
-          <button type="submit" className="is-primary" disabled={saving}>
+          <button
+            type="submit"
+            className="is-primary"
+            disabled={saving || !changed}
+          >
             {saving ? "保存中…" : "保存"}
           </button>
         </footer>

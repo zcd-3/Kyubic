@@ -60,4 +60,19 @@ describe("BluetoothFaceMapper", () => {
     mapper.reset();
     expect(mapper.mapEvent(event("D2")).move).toBe("D2");
   });
+
+  it("restores the configured fixed-orientation mapping on reset", () => {
+    const mapper = new BluetoothFaceMapper({
+      U: "D",
+      D: "U",
+      L: "R",
+      R: "L",
+      F: "B",
+      B: "F",
+    });
+    expect(mapper.mapEvent(event("D")).move).toBe("U");
+    mapper.applySliceMove("M");
+    mapper.reset();
+    expect(mapper.mapEvent(event("B'")).move).toBe("F'");
+  });
 });

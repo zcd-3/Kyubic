@@ -74,6 +74,12 @@ function normalizeRecord(value: unknown): SolveRecord | null {
 }
 
 function normalizeTimingSemantics(record: SolveRecord): SolveRecord {
+  if (record.method === "bld" && record.resultTimeMs === undefined) {
+    record = {
+      ...record,
+      resultTimeMs: record.inspectionMs + record.durationMs,
+    };
+  }
   const firstActiveIndex = record.steps.findIndex(
     (step) => !step.skipped,
   );

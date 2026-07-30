@@ -78,7 +78,7 @@ export function ReplayStepList({
                       if (step.id === "full-solve") {
                         controller.pause();
                         controller.seekToTime(step.startMs);
-                      } else {
+                      } else if (step.id !== "all") {
                         controller.seekToStep(step.id);
                       }
                     }}

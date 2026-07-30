@@ -1,6 +1,7 @@
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import type { SolveRecord } from "../types/records";
 import type { CfopStepId } from "../types/records";
+import { resolveFixedOrientation } from "../orientation/fixedOrientation";
 import {
   buildReplaySegments,
   findReplayMoveIndexByTime,
@@ -46,6 +47,11 @@ export async function createReplayController(
   adapter: CubingPlayerAdapter,
   record: SolveRecord,
 ): Promise<ReplayController> {
+  adapter.setPuzzleOrientation?.(
+    record.bld
+      ? resolveFixedOrientation(record.bld.settings.orientation).rotationAlg
+      : "",
+  );
   adapter.setSetupAlg(record.scramble);
   adapter.setAlg(record.solutionAlg);
   adapter.pause();

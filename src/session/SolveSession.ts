@@ -11,6 +11,8 @@ export function createInitialSession(
     scrambleSource: "random",
     scrambleLoadState,
     method: "cfop",
+    bldFilter: "none",
+    bld: null,
     inputMode: "keyboard",
     bluetoothConnectionState:
       typeof navigator === "undefined" || !("bluetooth" in navigator)
@@ -68,5 +70,14 @@ export function cloneSession(session: SolveSession): SolveSession {
       ? { ...session.connectedDevice }
       : null,
     inputDiagnostics: [...session.inputDiagnostics],
+    bld: session.bld
+      ? {
+          settings: structuredClone(session.bld.settings),
+          solveCode: session.bld.solveCode
+            ? structuredClone(session.bld.solveCode)
+            : null,
+          scrambleFilter: session.bld.scrambleFilter,
+        }
+      : null,
   };
 }

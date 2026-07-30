@@ -39,7 +39,7 @@ describe("app settings", () => {
         },
       }),
     ).toEqual({
-      version: 1,
+      version: 2,
       ai: {
         enabled: false,
       },
@@ -47,6 +47,7 @@ describe("app settings", () => {
         cfop: {
           crossColors: ["white", "yellow"],
         },
+        bld: DEFAULT_APP_SETTINGS.methods.bld,
       },
     });
   });
@@ -72,16 +73,60 @@ describe("app settings", () => {
     const repository = new AppSettingsRepository(storage);
 
     repository.save({
-      version: 1,
+      version: 2,
       ai: {
         enabled: true,
       },
-      methods: { cfop: { crossColors: ["yellow"] } },
+      methods: {
+        cfop: { crossColors: ["yellow"] },
+        bld: DEFAULT_APP_SETTINGS.methods.bld,
+      },
     });
 
     expect(repository.load().methods.cfop.crossColors).toEqual([
       "yellow",
     ]);
     expect(repository.load().ai.enabled).toBe(true);
+  });
+
+  it("migrates V1 settings and supplies default BLD settings", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(
+      "cube-pulse.settings.v1",
+      JSON.stringify({
+        version: 1,
+        ai: { enabled: true },
+        methods: { cfop: { crossColors: ["yellow"] } },
+      }),
+    );
+
+    const loaded = new AppSettingsRepository(storage).load();
+    expect(loaded).toEqual({
+      version: 2,
+      ai: { enabled: true },
+      methods: {
+        cfop: { crossColors: ["yellow"] },
+        bld: DEFAULT_APP_SETTINGS.methods.bld,
+      },
+    });
+  });
+
+  it("repairs an invalid fixed orientation", () => {
+    const normalized = normalizeAppSettings({
+      version: 2,
+      methods: {
+        cfop: { crossColors: ["white"] },
+        bld: {
+          edgeBuffer: "FU",
+          cornerBuffer: "FRU",
+          orientation: { up: "yellow", front: "white" },
+        },
+      },
+    });
+
+    expect(normalized.methods.bld.edgeBuffer).toBe("FU");
+    expect(normalized.methods.bld.cornerBuffer).toBe("FRU");
+    expect(normalized.methods.bld.orientation.up).toBe("yellow");
+    expect(normalized.methods.bld.orientation.front).not.toBe("white");
   });
 });

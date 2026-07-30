@@ -4,8 +4,14 @@ import type {
   AnalysisCandidate,
   AnalysisKind,
 } from "../analysis/analysisTypes";
+import type {
+  BldRecordScrambleFilter,
+  BldSettingsV1,
+  BldSolveCode,
+} from "../bld/bldTypes";
 
 export type SolveMethod = "cfop" | "roux" | "bld";
+export type SolveGroup = 1 | 2 | 3 | 4 | 5;
 export type CfopCrossColor = "white" | "yellow";
 export type SolveOutcome = "completed" | "dnf";
 export type SolveStepCompletion =
@@ -22,7 +28,7 @@ export type CfopStepId =
   | "pll";
 
 export interface SolveStep {
-  id: CfopStepId | "full-solve";
+  id: CfopStepId | "full-solve" | "all";
   label: string;
   startMoveIndex: number;
   endMoveIndex: number;
@@ -61,8 +67,16 @@ export interface AiReplayAnalysis {
   recommendedCandidate?: AnalysisCandidate;
 }
 
+export interface BldRecordSnapshot {
+  version: 1;
+  settings: BldSettingsV1;
+  solveCode: BldSolveCode;
+  scrambleFilter: BldRecordScrambleFilter;
+}
+
 export interface SolveRecord {
   id: string;
+  group?: SolveGroup;
   method: SolveMethod;
   outcome?: SolveOutcome;
   analysisVersion: 2;
@@ -78,6 +92,8 @@ export interface SolveRecord {
   solutionAlg: string;
   /** Time from completing the scramble to the first solving turn. */
   inspectionMs: number;
+  /** Displayed result. BLD includes inspection; CFOP equals durationMs. */
+  resultTimeMs?: number;
   durationMs: number;
   pauseDurationMs: number;
   pauseThresholdMs: number;
@@ -90,10 +106,27 @@ export interface SolveRecord {
   pauses: SolvePause[];
   moves: TimedMove[];
   steps: SolveStep[];
-  detectedCfopCrossColor: CfopCrossColor;
+  detectedCfopCrossColor?: CfopCrossColor;
   cfopCandidateCrossColors?: CfopCrossColor[];
-  cfopFrameId: string;
+  cfopFrameId?: string;
+  bld?: BldRecordSnapshot;
   aiAnalysis?: AiReplayAnalysis;
   diagnostics: string[];
   completedAt: string;
+}
+
+export type CfopSolveRecord = SolveRecord & {
+  method: "cfop";
+  detectedCfopCrossColor: CfopCrossColor;
+  cfopFrameId: string;
+};
+
+export function isCfopSolveRecord(
+  record: SolveRecord,
+): record is CfopSolveRecord {
+  return (
+    record.method === "cfop" &&
+    record.detectedCfopCrossColor !== undefined &&
+    record.cfopFrameId !== undefined
+  );
 }

@@ -4,7 +4,8 @@ import type {
   AiReplayAnalysis,
   SolveRecord,
 } from "../types/records";
-import type { AppSettingsV1 } from "../settings/appSettings";
+import { isCfopSolveRecord } from "../types/records";
+import type { AppSettingsV2 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -35,13 +36,15 @@ export function ReplayPage({
   record,
   settings,
   onSaveAiAnalysis,
+  offsetForBldGenerator = false,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV1;
+  settings: AppSettingsV2;
   onSaveAiAnalysis(
     recordId: string,
     analysis: AiReplayAnalysis,
   ): Promise<void>;
+  offsetForBldGenerator?: boolean;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -84,13 +87,31 @@ export function ReplayPage({
 
   return (
     <section
-      className="replay-window"
+      className={[
+        "replay-window",
+        offsetForBldGenerator ? "has-bld-generator-offset" : "",
+      ].filter(Boolean).join(" ")}
       role="dialog"
       aria-modal="false"
       aria-label="复盘"
     >
       <header className="replay-header">
-        <dl>
+        {record.method === "bld" ? (
+          <dl>
+            <div>
+              <dt>总时间</dt>
+              <dd>
+                {isDnf(record)
+                  ? "DNF"
+                  : `${formatTime(
+                      record.resultTimeMs ??
+                        record.inspectionMs + record.durationMs,
+                    )}s`}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <dl>
           <div>
             <dt>完成时间</dt>
             <dd>{formatCompletedAt(record.completedAt)}</dd>
@@ -117,11 +138,24 @@ export function ReplayPage({
               {record.input.mode === "bluetooth" ? "蓝牙" : "键盘"}
             </dd>
           </div>
-        </dl>
+          </dl>
+        )}
       </header>
 
       <div className="replay-content">
         <div className="replay-scramble">{record.scramble}</div>
+        {record.method === "bld" && record.bld ? (
+          <dl className="bld-solving-code replay-bld-code">
+            <div>
+              <dt>棱编码</dt>
+              <dd>{record.bld.solveCode.display.edges}</dd>
+            </div>
+            <div>
+              <dt>角编码</dt>
+              <dd>{record.bld.solveCode.display.corners}</dd>
+            </div>
+          </dl>
+        ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />
         {state && controller ? (
           <>
@@ -138,12 +172,14 @@ export function ReplayPage({
               />
               <ReplayControls state={state} controller={controller} />
             </div>
-            <ReplayStepList
-              record={record}
-              state={state}
-              controller={controller}
-            />
-            {record.method === "cfop" ? (
+            {isCfopSolveRecord(record) ? (
+              <ReplayStepList
+                record={record}
+                state={state}
+                controller={controller}
+              />
+            ) : null}
+            {isCfopSolveRecord(record) ? (
               <ReplayAnalysisPanel
                 record={record}
                 crossColors={Array.from(

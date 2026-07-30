@@ -21,6 +21,7 @@ export interface CubingMoveIndexer {
 
 export interface CubingPlayerAdapter {
   mount(container: HTMLElement): void;
+  setPuzzleOrientation?(alg: string): void;
   setSetupAlg(alg: string): void;
   setAlg(alg: string): void;
   appendMove(move: string, animationDurationMs?: number): void;
@@ -50,7 +51,12 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
   let liveAlgUpdateFrameId: number | null = null;
   let removeCameraControls: (() => void) | null = null;
   let destroyed = false;
+  let orientationAlg = "";
   const liveTimeline = new LiveMoveTimeline();
+
+  function orientedSetup(alg: string): string {
+    return [orientationAlg, alg].filter(Boolean).join(" ");
+  }
 
   async function attachCameraControls(): Promise<void> {
     await player.experimentalCurrentThreeJSPuzzleObject();
@@ -132,11 +138,20 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       container.replaceChildren(player);
       void attachCameraControls();
     },
+    setPuzzleOrientation(alg) {
+      orientationAlg = alg.trim();
+      resetLiveTimeline();
+      logicalMoveRanges = null;
+      player.pause();
+      player.experimentalSetupAlg = orientationAlg;
+      player.alg = "";
+      player.jumpToStart({ flash: false });
+    },
     setSetupAlg(alg) {
       resetLiveTimeline();
       logicalMoveRanges = null;
       player.pause();
-      player.experimentalSetupAlg = alg;
+      player.experimentalSetupAlg = orientedSetup(alg);
       player.alg = "";
       player.jumpToStart({ flash: false });
     },
@@ -228,7 +243,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       resetLiveTimeline();
       logicalMoveRanges = null;
       player.pause();
-      player.experimentalSetupAlg = "";
+      player.experimentalSetupAlg = orientationAlg;
       player.alg = "";
       player.jumpToStart({ flash: false });
     },

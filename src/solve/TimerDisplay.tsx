@@ -29,8 +29,10 @@ export function TimerDisplay({
     valueMs = Math.max(nowMs - (session.inspectionStartedAt ?? nowMs), 0);
     label = "观察时间";
   } else if (session.status === "solving") {
-    valueMs = Math.max(nowMs - (session.solveStartedAt ?? nowMs), 0);
-    label = "复原时间";
+    valueMs =
+      Math.max(nowMs - (session.solveStartedAt ?? nowMs), 0) +
+      (session.method === "bld" ? session.inspectionMs : 0);
+    label = session.method === "bld" ? "总时间" : "复原时间";
   }
 
   return (

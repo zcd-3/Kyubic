@@ -5,9 +5,10 @@ import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import type { SolveRepository } from "../records/SolveRepository";
 import { ReplayPage } from "../replay/ReplayPage";
 import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
+import { BldScrambleClient } from "../bld/bldScrambleClient";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV1,
+  type AppSettingsV2,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -17,9 +18,12 @@ import {
 import { SolvePage } from "../solve/SolvePage";
 import type {
   AiReplayAnalysis,
+  SolveGroup,
+  SolveMethod,
   SolveRecord,
 } from "../types/records";
 import type { SessionStatus } from "../types/session";
+import { getSolveGroup } from "../records/solveResult";
 
 function mergeRecords(
   current: SolveRecord[],
@@ -40,7 +44,7 @@ export function App(): React.JSX.Element {
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV1>(() =>
+  const [settings, setSettings] = useState<AppSettingsV2>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -52,6 +56,10 @@ export function App(): React.JSX.Element {
   const [autoReplayPending, setAutoReplayPending] = useState(false);
   const [sessionStatus, setSessionStatus] =
     useState<SessionStatus>("ready");
+  const [sessionMethod, setSessionMethod] =
+    useState<SolveMethod>("cfop");
+  const [historyGroup, setHistoryGroup] =
+    useState<SolveGroup>(1);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -130,11 +138,15 @@ export function App(): React.JSX.Element {
           new CubingScrambleGenerator(),
           {
             cfopCrossColors: settings.methods.cfop.crossColors,
+            bldSettings: settings.methods.bld,
+            bldScrambleGenerator: new BldScrambleClient(),
+            recordGroup: 1,
           },
         );
         unsubscribeSession = createdController.subscribe((session) => {
           currentStatus = session.status;
           setSessionStatus(session.status);
+          setSessionMethod(session.method);
           if (session.status === "inspection") {
             setSelectedRecord(null);
           }
@@ -202,20 +214,43 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const groupRecords = records.filter(
+    (record) => getSolveGroup(record) === historyGroup,
+  );
+
   const clearRecords = async (): Promise<void> => {
-    if (!repositoryRef.current || historyBusy || records.length === 0) {
+    if (
+      !repositoryRef.current ||
+      historyBusy ||
+      groupRecords.length === 0
+    ) {
       return;
     }
-    if (!window.confirm("清空全部历史记录？此操作无法撤销。")) {
+    if (
+      !window.confirm(
+        `清空第 ${historyGroup} 组的全部历史记录？此操作无法撤销。`,
+      )
+    ) {
       return;
     }
     setHistoryBusy(true);
     setHistoryError(null);
     try {
-      await repositoryRef.current.clear();
-      setRecords([]);
-      setSelectedRecord(null);
-      setPendingSave(null);
+      await Promise.all(
+        groupRecords.map((record) =>
+          repositoryRef.current!.delete(record.id),
+        ),
+      );
+      const clearedIds = new Set(groupRecords.map((record) => record.id));
+      setRecords((current) =>
+        current.filter((record) => !clearedIds.has(record.id)),
+      );
+      setSelectedRecord((current) =>
+        current && clearedIds.has(current.id) ? null : current,
+      );
+      setPendingSave((current) =>
+        current && clearedIds.has(current.id) ? null : current,
+      );
       setAutoReplayPending(false);
     } catch (error) {
       setHistoryError(
@@ -227,14 +262,18 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV1,
+    nextSettings: AppSettingsV2,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
       throw new Error("无法保存设置");
     }
     controller?.setCfopCrossColors(saved.methods.cfop.crossColors);
+    controller?.setBldSettings(saved.methods.bld);
     setSettings(saved);
+    setSelectedRecord(null);
+    setAutoReplayPending(false);
+    controller?.reset();
   };
 
   const saveAiAnalysis = async (
@@ -277,7 +316,7 @@ export function App(): React.JSX.Element {
   return (
     <div className="app-shell">
       <HistorySidebar
-        records={records}
+        records={groupRecords}
         status={sessionStatus}
         loading={historyLoading}
         busy={historyBusy}
@@ -285,6 +324,14 @@ export function App(): React.JSX.Element {
         onReplay={setSelectedRecord}
         onDelete={(record) => void deleteRecord(record)}
         onClear={() => void clearRecords()}
+        group={historyGroup}
+        onGroupChange={(group) => {
+          setHistoryGroup(group);
+          controller.setRecordGroup(group);
+          setSelectedRecord((current) =>
+            current && getSolveGroup(current) !== group ? null : current,
+          );
+        }}
       />
       <div className="main-shell">
         <SolvePage
@@ -299,6 +346,7 @@ export function App(): React.JSX.Element {
             record={selectedRecord}
             settings={settings}
             onSaveAiAnalysis={saveAiAnalysis}
+            offsetForBldGenerator={sessionMethod === "bld"}
           />
         ) : null}
         {pendingSave ? (

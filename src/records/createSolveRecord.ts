@@ -65,6 +65,7 @@ export function createSolveRecord(
     scramble: session.scramble,
     solutionAlg: session.solveMoves.map((item) => item.move).join(" "),
     inspectionMs: session.inspectionMs,
+    resultTimeMs: durationMs,
     durationMs,
     pauseDurationMs: timing.pauseDurationMs,
     pauseThresholdMs: timing.pauseThresholdMs,

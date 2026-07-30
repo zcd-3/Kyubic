@@ -36,11 +36,32 @@ function notationFor(
 }
 
 export class BluetoothFaceMapper {
-  private deviceFaceToWorldFace: Record<OuterFace, OuterFace> =
-    this.identityMapping();
+  private initialMapping: Record<OuterFace, OuterFace>;
+  private deviceFaceToWorldFace: Record<OuterFace, OuterFace>;
+
+  constructor(
+    initialMapping: Readonly<Record<OuterFace, OuterFace>> = {
+      U: "U",
+      D: "D",
+      L: "L",
+      R: "R",
+      F: "F",
+      B: "B",
+    },
+  ) {
+    this.initialMapping = { ...initialMapping };
+    this.deviceFaceToWorldFace = { ...initialMapping };
+  }
 
   reset(): void {
-    this.deviceFaceToWorldFace = this.identityMapping();
+    this.deviceFaceToWorldFace = { ...this.initialMapping };
+  }
+
+  setInitialMapping(
+    mapping: Readonly<Record<OuterFace, OuterFace>>,
+  ): void {
+    this.initialMapping = { ...mapping };
+    this.reset();
   }
 
   mapEvent(event: MoveInputEvent): MoveInputEvent {
@@ -73,17 +94,6 @@ export class BluetoothFaceMapper {
     return { ...this.deviceFaceToWorldFace };
   }
 
-  private identityMapping(): Record<OuterFace, OuterFace> {
-    return {
-      U: "U",
-      D: "D",
-      L: "L",
-      R: "R",
-      F: "F",
-      B: "B",
-    };
-  }
-
   private rotateWorldPositions(
     cycle: readonly OuterFace[],
   ): void {
@@ -99,4 +109,3 @@ export class BluetoothFaceMapper {
     }
   }
 }
-

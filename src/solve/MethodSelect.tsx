@@ -26,9 +26,7 @@ export function MethodSelect({
         <option value="roux" disabled>
           Roux（暂未支持）
         </option>
-        <option value="bld" disabled>
-          盲拧（暂未支持）
-        </option>
+        <option value="bld">盲拧</option>
       </select>
     </label>
   );
