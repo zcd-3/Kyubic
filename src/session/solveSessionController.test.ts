@@ -130,6 +130,177 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it("finishes when the solved state has a whole-cube orientation", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+    );
+
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 0,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+
+    controller.handleInput({
+      move: "L'",
+      receivedAt: 4000,
+      source: "debug-button",
+    });
+    controller.handleInput({
+      move: "M'",
+      receivedAt: 4300,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(
+      DOUBLE_TURN_COMBINE_WINDOW_MS,
+    );
+
+    expect(controller.getState().status).toBe("ready");
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0].solutionAlg).toBe("L' M'");
+    expect(createdRecords[0].steps).toHaveLength(7);
+    expect(
+      createdRecords[0].diagnostics,
+    ).not.toContain("cfop-milestones-recovered-at-finish");
+
+    controller.destroy();
+  });
+
+  it("marks an active solve DNF and saves its partial replay", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+      undefined,
+      { cfopCrossColors: ["yellow"] },
+    );
+
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    controller.handleInput({
+      move: "U",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(1200);
+
+    controller.markDnf();
+
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0]).toMatchObject({
+      outcome: "dnf",
+      solutionAlg: "U",
+      durationMs: 1200,
+      detectedCfopCrossColor: "yellow",
+      cfopCandidateCrossColors: ["yellow"],
+    });
+    expect(createdRecords[0].steps).toHaveLength(7);
+    expect(
+      createdRecords[0].steps.some(
+        (step) => step.completion === "incomplete",
+      ),
+    ).toBe(true);
+    expect(controller.getState().status).toBe("ready");
+
+    controller.destroy();
+  });
+
+  it("allows DNF during inspection before the first solve move", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+    );
+
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 0,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(800);
+
+    controller.markDnf();
+
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0]).toMatchObject({
+      outcome: "dnf",
+      solutionAlg: "",
+      durationMs: 0,
+    });
+    expect(createdRecords[0].inspectionMs).toBe(800);
+    expect(controller.getState().status).toBe("ready");
+
+    controller.destroy();
+  });
+
+  it("keeps an already solved cube as a completed result when DNF is pressed", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+    );
+
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 0,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    controller.handleInput({
+      move: "R'",
+      receivedAt: 1000,
+      source: "debug-button",
+    });
+
+    controller.markDnf();
+
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0].outcome).toBe("completed");
+    expect(controller.getState().status).toBe("ready");
+
+    controller.destroy();
+  });
+
   it("loads random scrambles on startup and reset", async () => {
     const tracker = await createCubeStateTracker();
     const generate = vi

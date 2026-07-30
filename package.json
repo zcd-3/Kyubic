@@ -6,15 +6,18 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
     "aes-js": "^3.1.2",
+    "cube-solver": "2.4.1",
     "cubing": "^0.57.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@types/node": "22.15.30",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@types/web-bluetooth": "^0.0.21",

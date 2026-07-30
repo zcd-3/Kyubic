@@ -24,19 +24,18 @@ export function radiansForDrag(deltaPixels: number, surfaceSize: number): number
   return (deltaPixels / Math.max(surfaceSize, 1)) * Math.PI;
 }
 
-function applyOrbit(
+function applyOrbitDelta(
   camera: UnboundedCamera,
-  initialPosition: Vector3Like,
-  worldUp: Vector3Like,
   yawRadians: number,
   pitchRadians: number,
 ): void {
+  const position = camera.position.clone();
+  const up = camera.up.clone().normalize();
   const yawRotation = camera.quaternion
     .clone()
     .identity()
-    .setFromAxisAngle(worldUp, yawRadians);
-  const position = initialPosition.clone().applyQuaternion(yawRotation);
-  const up = worldUp.clone();
+    .setFromAxisAngle(up, yawRadians);
+  position.applyQuaternion(yawRotation);
 
   const pitchAxis = position
     .clone()
@@ -64,10 +63,6 @@ export function installUnboundedCameraControls(
   let activePointerId: number | null = null;
   let lastClientX = 0;
   let lastClientY = 0;
-  let yawRadians = 0;
-  let pitchRadians = 0;
-  const initialPosition = camera.position.clone();
-  const worldUp = camera.up.clone().normalize();
   const previousTouchAction = surface.style.touchAction;
   const previousCursor = surface.style.cursor;
 
@@ -104,14 +99,10 @@ export function installUnboundedCameraControls(
     lastClientY = event.clientY;
     const rect = surface.getBoundingClientRect();
     const surfaceSize = Math.min(rect.width, rect.height);
-    yawRadians -= radiansForDrag(deltaX, surfaceSize);
-    pitchRadians += radiansForDrag(deltaY, surfaceSize);
-    applyOrbit(
+    applyOrbitDelta(
       camera,
-      initialPosition,
-      worldUp,
-      yawRadians,
-      pitchRadians,
+      -radiansForDrag(deltaX, surfaceSize),
+      radiansForDrag(deltaY, surfaceSize),
     );
     scheduleRender();
     event.preventDefault();

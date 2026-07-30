@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import {
+  APP_SETTINGS_STORAGE_KEY,
+  DEFAULT_APP_SETTINGS,
+  normalizeAppSettings,
+} from "./appSettings";
+import {
+  AppSettingsRepository,
+  type SettingsStorage,
+} from "./appSettingsRepository";
+
+class MemoryStorage implements SettingsStorage {
+  readonly values = new Map<string, string>();
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+}
+
+describe("app settings", () => {
+  it("uses both CFOP colors by default", () => {
+    const repository = new AppSettingsRepository(new MemoryStorage());
+
+    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
+  });
+
+  it("filters unknown and duplicate colors into stable order", () => {
+    expect(
+      normalizeAppSettings({
+        version: 1,
+        methods: {
+          cfop: {
+            crossColors: ["yellow", "white", "yellow", "red"],
+          },
+        },
+      }),
+    ).toEqual({
+      version: 1,
+      ai: {
+        enabled: false,
+      },
+      methods: {
+        cfop: {
+          crossColors: ["white", "yellow"],
+        },
+      },
+    });
+  });
+
+  it("falls back when persisted JSON is invalid or colors are empty", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(APP_SETTINGS_STORAGE_KEY, "{broken");
+    const repository = new AppSettingsRepository(storage);
+    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
+
+    storage.values.set(
+      APP_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        methods: { cfop: { crossColors: [] } },
+      }),
+    );
+    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
+  });
+
+  it("persists normalized settings", () => {
+    const storage = new MemoryStorage();
+    const repository = new AppSettingsRepository(storage);
+
+    repository.save({
+      version: 1,
+      ai: {
+        enabled: true,
+      },
+      methods: { cfop: { crossColors: ["yellow"] } },
+    });
+
+    expect(repository.load().methods.cfop.crossColors).toEqual([
+      "yellow",
+    ]);
+    expect(repository.load().ai.enabled).toBe(true);
+  });
+});

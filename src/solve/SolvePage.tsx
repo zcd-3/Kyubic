@@ -6,7 +6,10 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
+import type { AppSettingsV1 } from "../settings/appSettings";
+import { SettingsDialog } from "../settings/SettingsDialog";
 import { BluetoothConnectionPanel } from "./BluetoothConnectionPanel";
+import { DnfButton } from "./DnfButton";
 import { InputModeSelect } from "./InputModeSelect";
 import { ManualScrambleDialog } from "./ManualScrambleDialog";
 import { MethodSelect } from "./MethodSelect";
@@ -18,15 +21,20 @@ import { TimerDisplay } from "./TimerDisplay";
 
 export function SolvePage({
   controller,
+  settings,
+  onSaveSettings,
   replayOpen = false,
   suppressScramble = false,
 }: {
   controller: SolveSessionController;
+  settings: AppSettingsV1;
+  onSaveSettings(settings: AppSettingsV1): Promise<void>;
   replayOpen?: boolean;
   suppressScramble?: boolean;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
   useEffect(() => controller.subscribe(setSession), [controller]);
 
@@ -80,12 +88,30 @@ export function SolvePage({
           Manual 打乱
         </button>
         <button
-          className="toolbar-button"
+          className="toolbar-button settings-button"
           type="button"
-          disabled
-          aria-disabled="true"
+          aria-label="打开设置"
+          title="设置"
+          onClick={() => setSettingsDialogOpen(true)}
         >
-          连接 AI
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9.6 2.5h4.8l.6 2.3c.5.2 1 .5 1.5.9l2.3-.7 2.4 4.1-1.7 1.7v1.8l1.7 1.7-2.4 4.1-2.3-.7c-.5.4-1 .7-1.5.9l-.6 2.3H9.6L9 18.6c-.5-.2-1-.5-1.5-.9l-2.3.7-2.4-4.1 1.7-1.7v-1.8L2.8 9.1 5.2 5l2.3.7c.5-.4 1-.7 1.5-.9l.6-2.3Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <circle
+              cx="12"
+              cy="11.7"
+              r="3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+          </svg>
+          <span>设置</span>
         </button>
         <ResetButton onReset={() => controller.reset()} />
       </header>
@@ -104,6 +130,10 @@ export function SolvePage({
           <SolveCubeViewer onAdapter={handleAdapter} />
         </div>
         <TimerDisplay session={session} />
+        {session.status === "inspection" ||
+        session.status === "solving" ? (
+          <DnfButton onDnf={() => controller.markDnf()} />
+        ) : null}
         <StatusMessage status={session.status} />
         {session.errorMessage && session.status !== "correcting" ? (
           <div className="session-error" role="alert">
@@ -126,6 +156,16 @@ export function SolvePage({
           onConfirm={(scramble) => {
             controller.beginScramble(scramble, "manual");
             setManualDialogOpen(false);
+          }}
+        />
+      ) : null}
+      {settingsDialogOpen ? (
+        <SettingsDialog
+          settings={settings}
+          onCancel={() => setSettingsDialogOpen(false)}
+          onSave={async (nextSettings) => {
+            await onSaveSettings(nextSettings);
+            setSettingsDialogOpen(false);
           }}
         />
       ) : null}

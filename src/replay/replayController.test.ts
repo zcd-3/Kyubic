@@ -31,7 +31,7 @@ function step(id: CfopStepId, index: number): SolveStep {
   };
 }
 
-function record(): SolveRecord {
+function record(secondMoveTimeMs = 700): SolveRecord {
   return {
     id: "test",
     method: "cfop",
@@ -55,7 +55,7 @@ function record(): SolveRecord {
     pauses: [],
     moves: [
       { index: 0, move: "R'", tMs: 0 },
-      { index: 1, move: "U", tMs: 700 },
+      { index: 1, move: "U", tMs: secondMoveTimeMs },
     ],
     steps: ids.map(step),
     detectedCfopCrossColor: "white",
@@ -104,5 +104,74 @@ describe("ReplayController CFOP steps", () => {
     expect(controller.getState().currentTimeMs).toBe(100);
     expect(controller.getState().playing).toBe(false);
     controller.destroy();
+  });
+
+  it("animates next and previous move buttons instead of jumping", async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((callback: FrameRequestCallback) => {
+        callbacks.push(callback);
+        return callbacks.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const nowSpy = vi.spyOn(performance, "now").mockReturnValue(0);
+    const player = adapter();
+    const controller = await createReplayController(player, record(180));
+    const nextTarget = controller.segments[0].realEndMs;
+    const nextDuration = Math.min(
+      Math.max(nextTarget * 0.45, 180),
+      480,
+    );
+
+    controller.nextMove();
+    expect(controller.getState().playing).toBe(true);
+    expect(controller.getState().currentTimeMs).toBe(0);
+
+    callbacks.shift()?.(nextDuration / 2);
+    expect(controller.getState().currentTimeMs).toBeGreaterThan(0);
+    expect(controller.getState().currentTimeMs).toBeLessThan(nextTarget);
+    callbacks.shift()?.(nextDuration);
+    expect(controller.getState().currentTimeMs).toBe(nextTarget);
+    expect(controller.getState().playing).toBe(false);
+
+    const laterBoundary = controller.segments[1].realEndMs;
+    controller.seekToTime(laterBoundary);
+    const previousTarget = controller.segments[0].realEndMs;
+    const previousDistance = laterBoundary - previousTarget;
+    const previousDuration = Math.min(
+      Math.max(previousDistance * 0.45, 180),
+      480,
+    );
+    nowSpy.mockReturnValue(nextDuration);
+    controller.previousMove();
+    callbacks.shift()?.(nextDuration + previousDuration / 2);
+    expect(controller.getState().currentTimeMs).toBeGreaterThan(
+      previousTarget,
+    );
+    expect(controller.getState().currentTimeMs).toBeLessThan(
+      laterBoundary,
+    );
+    callbacks.shift()?.(nextDuration + previousDuration);
+    expect(controller.getState().currentTimeMs).toBe(previousTarget);
+    expect(controller.getState().currentMoveIndex).toBe(1);
+    expect(controller.getState().playing).toBe(false);
+
+    const returnToStartDuration = Math.min(
+      Math.max(previousTarget * 0.45, 180),
+      480,
+    );
+    nowSpy.mockReturnValue(nextDuration + previousDuration);
+    controller.previousMove();
+    callbacks.shift()?.(
+      nextDuration + previousDuration + returnToStartDuration,
+    );
+    expect(controller.getState().currentTimeMs).toBe(0);
+    expect(controller.getState().playing).toBe(false);
+
+    controller.destroy();
+    nowSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

@@ -1,4 +1,5 @@
 import type { CubeState } from "../cube/cubeTypes";
+import type { KPuzzle } from "cubing/kpuzzle";
 import type {
   CfopFrame,
   CfopStateSnapshot,
@@ -10,9 +11,65 @@ interface OrbitPatternData {
   orientation: readonly number[];
 }
 
+const orientationCorrections = new WeakMap<
+  KPuzzle,
+  ReadonlyMap<string, string>
+>();
+
+function centerKey(cubeState: CubeState): string {
+  return orbitData(cubeState, "CENTERS").pieces.join(",");
+}
+
+function invertRotationMoves(moves: readonly string[]): string {
+  return [...moves]
+    .reverse()
+    .map((move) => `${move}'`)
+    .join(" ");
+}
+
+function buildOrientationCorrections(
+  kpuzzle: KPuzzle,
+): ReadonlyMap<string, string> {
+  const corrections = new Map<string, string>();
+  const queue: Array<{
+    state: CubeState;
+    moves: string[];
+  }> = [{ state: kpuzzle.defaultPattern(), moves: [] }];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) {
+      break;
+    }
+    const key = centerKey(current.state);
+    if (corrections.has(key)) {
+      continue;
+    }
+    corrections.set(key, invertRotationMoves(current.moves));
+    for (const move of ["x", "y", "z"]) {
+      queue.push({
+        state: current.state.applyMove(move),
+        moves: [...current.moves, move],
+      });
+    }
+  }
+
+  return corrections;
+}
+
+function normalizePuzzleOrientation(cubeState: CubeState): CubeState {
+  let corrections = orientationCorrections.get(cubeState.kpuzzle);
+  if (!corrections) {
+    corrections = buildOrientationCorrections(cubeState.kpuzzle);
+    orientationCorrections.set(cubeState.kpuzzle, corrections);
+  }
+  const correction = corrections.get(centerKey(cubeState));
+  return correction ? cubeState.applyAlg(correction) : cubeState;
+}
+
 function orbitData(
   cubeState: CubeState,
-  orbit: PieceTarget["orbit"],
+  orbit: PieceTarget["orbit"] | "CENTERS",
 ): OrbitPatternData {
   return cubeState.patternData[orbit] as OrbitPatternData;
 }
@@ -32,15 +89,16 @@ export function inspectCfopState(
   cubeState: CubeState,
   frame: CfopFrame,
 ): CfopStateSnapshot {
+  const orientedState = normalizePuzzleOrientation(cubeState);
   const crossComplete = frame.crossEdges.every((target) =>
-    targetSolved(cubeState, target),
+    targetSolved(orientedState, target),
   );
   const solvedF2LSlots = crossComplete
     ? frame.f2lSlots
         .filter(
           (candidate) =>
-            targetSolved(cubeState, candidate.corner) &&
-            targetSolved(cubeState, candidate.edge),
+            targetSolved(orientedState, candidate.corner) &&
+            targetSolved(orientedState, candidate.edge),
         )
         .map((candidate) => candidate.id)
     : [];
@@ -50,11 +108,11 @@ export function inspectCfopState(
   const ollComplete =
     f2lComplete &&
     frame.lastLayerEdges.every((target) => {
-      const data = orbitData(cubeState, target.orbit);
+      const data = orbitData(orientedState, target.orbit);
       return data.orientation[target.position] === 0;
     }) &&
     frame.lastLayerCorners.every((target) => {
-      const data = orbitData(cubeState, target.orbit);
+      const data = orbitData(orientedState, target.orbit);
       return data.orientation[target.position] === 0;
     });
 
@@ -62,10 +120,9 @@ export function inspectCfopState(
     crossComplete,
     solvedF2LSlots,
     ollComplete,
-    solved: cubeState.experimentalIsSolved({
+    solved: orientedState.experimentalIsSolved({
       ignorePuzzleOrientation: true,
       ignoreCenterOrientation: true,
     }),
   };
 }
-

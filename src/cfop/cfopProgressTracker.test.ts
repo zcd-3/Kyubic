@@ -4,9 +4,22 @@ import type { TimedMove } from "../types/moves";
 import { createCfopSteps } from "./createCfopSteps";
 import { WHITE_CROSS_FRAME, YELLOW_CROSS_FRAME } from "./cfopFrame";
 import { CfopProgressTracker } from "./cfopProgressTracker";
+import { createCfopAnalyzer } from "./cfopAnalyzer";
 import { inspectCfopState } from "./cfopStateInspector";
 
 describe("CFOP progress", () => {
+  it("tracks only the configured CFOP cross colors", async () => {
+    const tracker = await createCubeStateTracker();
+    tracker.applyMove("R");
+    const analyzer = createCfopAnalyzer(["yellow"]);
+    analyzer.initialize(tracker.cloneState());
+
+    expect(analyzer.finish().color).toBe("yellow");
+    expect(() => createCfopAnalyzer([])).toThrow(
+      "CFOP 至少需要一种底色",
+    );
+  });
+
   it("recognizes both supported cross colors on a solved cube", async () => {
     const tracker = await createCubeStateTracker();
 
@@ -98,6 +111,36 @@ describe("CFOP progress", () => {
     expect(
       steps.every(
         (step) => step.skippedReason === "initial-state-complete",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps seven stages for a DNF with an incomplete current stage", () => {
+    const move: TimedMove = {
+      index: 0,
+      move: "U",
+      tMs: 0,
+      source: "keyboard",
+    };
+    const steps = createCfopSteps([move], [], {
+      durationMs: 1200,
+      pauses: [],
+      outcome: "dnf",
+    });
+
+    expect(steps).toHaveLength(7);
+    expect(steps[0]).toMatchObject({
+      id: "cross",
+      completion: "incomplete",
+      durationMs: 1200,
+      moveCount: 1,
+      skipped: false,
+    });
+    expect(
+      steps.slice(1).every(
+        (step) =>
+          step.completion === "not-reached" &&
+          step.skippedReason === "dnf-not-reached",
       ),
     ).toBe(true);
   });

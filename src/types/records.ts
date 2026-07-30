@@ -1,8 +1,17 @@
 import type { TimedMove } from "./moves";
 import type { InputMode } from "./input";
+import type {
+  AnalysisCandidate,
+  AnalysisKind,
+} from "../analysis/analysisTypes";
 
 export type SolveMethod = "cfop" | "roux" | "bld";
 export type CfopCrossColor = "white" | "yellow";
+export type SolveOutcome = "completed" | "dnf";
+export type SolveStepCompletion =
+  | "completed"
+  | "incomplete"
+  | "not-reached";
 export type CfopStepId =
   | "cross"
   | "f2l-1"
@@ -26,7 +35,9 @@ export interface SolveStep {
   skipped: boolean;
   skippedReason?:
     | "initial-state-complete"
-    | "same-move-completion";
+    | "same-move-completion"
+    | "dnf-not-reached";
+  completion?: SolveStepCompletion;
   slotId?: string;
 }
 
@@ -39,9 +50,21 @@ export interface SolvePause {
   rawGapMs: number;
 }
 
+export interface AiReplayAnalysis {
+  version: 1;
+  summary: string;
+  generatedAt: string;
+  provider?: "deepseek";
+  model?: string;
+  comparisonKind?: AnalysisKind;
+  playerCandidate?: AnalysisCandidate;
+  recommendedCandidate?: AnalysisCandidate;
+}
+
 export interface SolveRecord {
   id: string;
   method: SolveMethod;
+  outcome?: SolveOutcome;
   analysisVersion: 2;
   input: {
     mode: InputMode;
@@ -68,7 +91,9 @@ export interface SolveRecord {
   moves: TimedMove[];
   steps: SolveStep[];
   detectedCfopCrossColor: CfopCrossColor;
+  cfopCandidateCrossColors?: CfopCrossColor[];
   cfopFrameId: string;
+  aiAnalysis?: AiReplayAnalysis;
   diagnostics: string[];
   completedAt: string;
 }

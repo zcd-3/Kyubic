@@ -6,11 +6,19 @@ import type { SolveRepository } from "../records/SolveRepository";
 import { ReplayPage } from "../replay/ReplayPage";
 import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
 import {
+  DEFAULT_APP_SETTINGS,
+  type AppSettingsV1,
+} from "../settings/appSettings";
+import { AppSettingsRepository } from "../settings/appSettingsRepository";
+import {
   createSolveSessionController,
   type SolveSessionController,
 } from "../session/solveSessionController";
 import { SolvePage } from "../solve/SolvePage";
-import type { SolveRecord } from "../types/records";
+import type {
+  AiReplayAnalysis,
+  SolveRecord,
+} from "../types/records";
 import type { SessionStatus } from "../types/session";
 
 function mergeRecords(
@@ -28,6 +36,14 @@ function mergeRecords(
 }
 
 export function App(): React.JSX.Element {
+  const settingsRepositoryRef = useRef<AppSettingsRepository | null>(null);
+  if (!settingsRepositoryRef.current) {
+    settingsRepositoryRef.current = new AppSettingsRepository();
+  }
+  const [settings, setSettings] = useState<AppSettingsV1>(() =>
+    settingsRepositoryRef.current?.load() ??
+    structuredClone(DEFAULT_APP_SETTINGS),
+  );
   const [records, setRecords] = useState<SolveRecord[]>([]);
   const [selectedRecord, setSelectedRecord] =
     useState<SolveRecord | null>(null);
@@ -112,6 +128,9 @@ export function App(): React.JSX.Element {
             },
           },
           new CubingScrambleGenerator(),
+          {
+            cfopCrossColors: settings.methods.cfop.crossColors,
+          },
         );
         unsubscribeSession = createdController.subscribe((session) => {
           currentStatus = session.status;
@@ -207,6 +226,37 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const saveSettings = async (
+    nextSettings: AppSettingsV1,
+  ): Promise<void> => {
+    const saved = settingsRepositoryRef.current?.save(nextSettings);
+    if (!saved) {
+      throw new Error("无法保存设置");
+    }
+    controller?.setCfopCrossColors(saved.methods.cfop.crossColors);
+    setSettings(saved);
+  };
+
+  const saveAiAnalysis = async (
+    recordId: string,
+    analysis: AiReplayAnalysis,
+  ): Promise<void> => {
+    const saveAnalysis = repositoryRef.current?.saveAiAnalysis;
+    if (!saveAnalysis) {
+      throw new Error("当前记录仓库不支持 AI 分析持久化");
+    }
+    setHistoryError(null);
+    const updated = await saveAnalysis.call(
+      repositoryRef.current,
+      recordId,
+      analysis,
+    );
+    setRecords((current) => mergeRecords(current, [updated]));
+    setSelectedRecord((current) =>
+      current?.id === updated.id ? updated : current,
+    );
+  };
+
   if (loadError) {
     return (
       <main className="boot-state is-error">
@@ -239,11 +289,17 @@ export function App(): React.JSX.Element {
       <div className="main-shell">
         <SolvePage
           controller={controller}
+          settings={settings}
+          onSaveSettings={saveSettings}
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
         />
         {selectedRecord ? (
-          <ReplayPage record={selectedRecord} />
+          <ReplayPage
+            record={selectedRecord}
+            settings={settings}
+            onSaveAiAnalysis={saveAiAnalysis}
+          />
         ) : null}
         {pendingSave ? (
           <div className="save-error-bar" role="alert">

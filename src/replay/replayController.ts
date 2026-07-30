@@ -39,6 +39,8 @@ export interface ReplayController {
 }
 
 const UI_FRAME_INTERVAL_MS = 1000 / 30;
+const STEP_ANIMATION_MIN_MS = 180;
+const STEP_ANIMATION_MAX_MS = 480;
 
 export async function createReplayController(
   adapter: CubingPlayerAdapter,
@@ -131,6 +133,61 @@ export async function createReplayController(
     }
   }
 
+  function animateToTime(timeMs: number): void {
+    if (destroyed) {
+      return;
+    }
+    stopFrame();
+    adapter.pause();
+    lastFrameTimeMs = null;
+    const fromTimeMs = state.currentTimeMs;
+    const targetTimeMs = Math.min(Math.max(timeMs, 0), durationMs);
+    const distance = Math.abs(targetTimeMs - fromTimeMs);
+    if (distance <= 0.5) {
+      state.playing = false;
+      applyTime(targetTimeMs, true);
+      return;
+    }
+    const animationDurationMs = Math.min(
+      Math.max(distance * 0.45, STEP_ANIMATION_MIN_MS),
+      STEP_ANIMATION_MAX_MS,
+    );
+    const startedAt = performance.now();
+
+    const animateFrame = (nowMs: number): void => {
+      if (destroyed || !state.playing) {
+        return;
+      }
+      const linearProgress = Math.min(
+        Math.max((nowMs - startedAt) / animationDurationMs, 0),
+        1,
+      );
+      const easedProgress =
+        linearProgress < 0.5
+          ? 2 * linearProgress * linearProgress
+          : 1 -
+            Math.pow(-2 * linearProgress + 2, 2) / 2;
+      const finished = linearProgress >= 1;
+      applyTime(
+        fromTimeMs +
+          (targetTimeMs - fromTimeMs) * easedProgress,
+        true,
+      );
+      if (finished) {
+        frameId = null;
+        state.playing = false;
+        emit();
+        return;
+      }
+      frameId = requestAnimationFrame(animateFrame);
+    };
+
+    state.playing = true;
+    state.finished = false;
+    emit();
+    frameId = requestAnimationFrame(animateFrame);
+  }
+
   function frame(nowMs: number): void {
     if (destroyed || !state.playing) {
       return;
@@ -204,15 +261,21 @@ export async function createReplayController(
   }
 
   function previousMove(): void {
-    const current = state.currentMoveIndex;
-    const atCurrentTimestamp =
-      current >= 0 &&
-      Math.abs(record.moves[current].tMs - state.currentTimeMs) <= 1;
-    seekToMove(atCurrentTimestamp ? current - 1 : current);
+    const previousBoundary = [...segments]
+      .reverse()
+      .find(
+        (segment) =>
+          segment.realEndMs < state.currentTimeMs - 1,
+      );
+    animateToTime(previousBoundary?.realEndMs ?? 0);
   }
 
   function nextMove(): void {
-    seekToMove(state.currentMoveIndex + 1);
+    const nextBoundary = segments.find(
+      (segment) =>
+        segment.realEndMs > state.currentTimeMs + 1,
+    );
+    animateToTime(nextBoundary?.realEndMs ?? state.currentTimeMs);
   }
 
   applyTime(0, false);

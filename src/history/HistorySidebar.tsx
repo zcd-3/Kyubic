@@ -1,5 +1,6 @@
 import type { SolveRecord } from "../types/records";
 import type { SessionStatus } from "../types/session";
+import { isDnf } from "../records/solveResult";
 import { formatTime } from "../replay/replayUtils";
 
 export function HistorySidebar({
@@ -50,7 +51,11 @@ export function HistorySidebar({
           <tbody>
             {records.map((record) => (
               <tr key={record.id}>
-                <td>{formatTime(record.durationMs)}s</td>
+                <td>
+                  {isDnf(record)
+                    ? "DNF"
+                    : `${formatTime(record.durationMs)}s`}
+                </td>
                 <td>{record.method.toUpperCase()}</td>
                 <td>
                   <div className="history-row-actions">

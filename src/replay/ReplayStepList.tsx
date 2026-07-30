@@ -4,6 +4,7 @@ import type {
   ReplayState,
 } from "./replayController";
 import { formatTime, formatTps } from "./replayUtils";
+import { isDnf } from "../records/solveResult";
 
 export function ReplayStepList({
   record,
@@ -31,7 +32,9 @@ export function ReplayStepList({
         <tbody>
           <tr className="is-summary">
             <th scope="row">总计</th>
-            <td>{formatTime(record.durationMs)}s</td>
+            <td>
+              {isDnf(record) ? "DNF" : `${formatTime(record.durationMs)}s`}
+            </td>
             <td>{formatTime(record.totalInspectMs)}s</td>
             <td>{formatTime(record.totalExecuteMs)}s</td>
             <td>{record.moves.length}</td>
@@ -44,12 +47,15 @@ export function ReplayStepList({
             const active = state.currentStepIndex === index;
             const completed =
               !step.skipped &&
+              step.completion !== "incomplete" &&
               !active &&
               state.currentTimeMs >= step.endMs;
             const statusLabel = step.skipped
               ? "跳过"
               : active
                 ? "当前"
+                : step.completion === "incomplete"
+                  ? "等待"
                 : completed
                   ? "完成"
                   : "等待";

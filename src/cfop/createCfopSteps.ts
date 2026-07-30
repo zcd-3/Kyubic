@@ -1,6 +1,7 @@
 import type { TimedMove } from "../types/moves";
 import type {
   CfopStepId,
+  SolveOutcome,
   SolvePause,
   SolveStep,
 } from "../types/records";
@@ -20,6 +21,7 @@ export const CFOP_STEP_LABELS: Record<CfopStepId, string> = {
 export interface CfopStepTimingInput {
   durationMs: number;
   pauses: readonly SolvePause[];
+  outcome?: SolveOutcome;
 }
 
 export function createCfopSteps(
@@ -28,14 +30,58 @@ export function createCfopSteps(
   timing: CfopStepTimingInput,
 ): SolveStep[] {
   const byId = new Map(milestones.map((item) => [item.stepId, item]));
+  const outcome = timing.outcome ?? "completed";
   let previousEndMs = 0;
   let previousMilestone: CfopMilestone | null = null;
   let lastOwnedMoveIndex = -1;
+  let dnfIncompleteAssigned = false;
 
   const steps = CFOP_STEP_ORDER.map((stepId) => {
     const milestone = byId.get(stepId);
     if (!milestone) {
-      throw new Error(`缺少 CFOP milestone: ${stepId}`);
+      const completedFallback = outcome === "completed";
+      const incomplete = !completedFallback && !dnfIncompleteAssigned;
+      const ownsRemainingMoves =
+        (completedFallback && !dnfIncompleteAssigned) || incomplete;
+      const startMoveIndex = lastOwnedMoveIndex + 1;
+      const endMoveIndex = ownsRemainingMoves
+        ? moves.length - 1
+        : lastOwnedMoveIndex;
+      const step: SolveStep = {
+        id: stepId,
+        label: CFOP_STEP_LABELS[stepId],
+        startMoveIndex,
+        endMoveIndex,
+        startMs: ownsRemainingMoves ? previousEndMs : timing.durationMs,
+        endMs: timing.durationMs,
+        durationMs: ownsRemainingMoves
+          ? Math.max(timing.durationMs - previousEndMs, 0)
+          : 0,
+        inspectMs: 0,
+        executeMs: ownsRemainingMoves
+          ? Math.max(timing.durationMs - previousEndMs, 0)
+          : 0,
+        moveCount: ownsRemainingMoves
+          ? Math.max(endMoveIndex - startMoveIndex + 1, 0)
+          : 0,
+        skipped: !ownsRemainingMoves,
+        skippedReason: ownsRemainingMoves
+          ? undefined
+          : completedFallback
+            ? "same-move-completion"
+            : "dnf-not-reached",
+        completion: completedFallback
+          ? "completed"
+          : incomplete
+            ? "incomplete"
+            : "not-reached",
+      };
+      if (ownsRemainingMoves) {
+        dnfIncompleteAssigned = true;
+        lastOwnedMoveIndex = endMoveIndex;
+        previousEndMs = timing.durationMs;
+      }
+      return step;
     }
     const initialSkip =
       milestone.completionSource === "initial-state";
@@ -75,6 +121,7 @@ export function createCfopSteps(
         : sameMoveSkip
           ? "same-move-completion"
           : undefined,
+      completion: "completed",
       slotId: milestone.newSlotId,
     };
 

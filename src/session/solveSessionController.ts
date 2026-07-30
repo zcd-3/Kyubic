@@ -34,7 +34,12 @@ import type {
   ConnectedInputDevice,
   InputMode,
 } from "../types/input";
-import type { SolveMethod, SolveRecord } from "../types/records";
+import type {
+  CfopCrossColor,
+  SolveMethod,
+  SolveOutcome,
+  SolveRecord,
+} from "../types/records";
 import type {
   ScrambleLoadState,
   ScrambleSource,
@@ -52,6 +57,7 @@ export interface SolveSessionController {
   subscribe(listener: (state: SolveSession) => void): () => void;
   setPlayerAdapter(adapter: CubingPlayerAdapter | null): void;
   setMethod(method: SolveMethod): void;
+  setCfopCrossColors(colors: readonly CfopCrossColor[]): void;
   setInputMode(mode: InputMode): void;
   setBluetoothConnection(
     connectionState: BluetoothConnectionState,
@@ -64,6 +70,7 @@ export interface SolveSessionController {
   ): void;
   generateRandomScramble(): void;
   handleInput(event: MoveInputEvent): void;
+  markDnf(): void;
   reset(): void;
   destroy(): void;
 }
@@ -78,11 +85,16 @@ export interface SolveSessionEvents {
   onRecordSaveFailed?(record: SolveRecord, error: Error): void;
 }
 
+export interface SolveSessionControllerOptions {
+  cfopCrossColors?: readonly CfopCrossColor[];
+}
+
 export function createSolveSessionController(
   tracker: CubeStateTracker,
   repository: SolveRepository,
   events: SolveSessionEvents | ((record: SolveRecord) => void),
   randomScrambleGenerator?: ScrambleGenerator,
+  options: SolveSessionControllerOptions = {},
 ): SolveSessionController {
   let state = createInitialSession(
     randomScrambleGenerator ? "generating" : "ready",
@@ -99,6 +111,11 @@ export function createSolveSessionController(
   let scrambleRequestId = 0;
   let cfopAnalyzer: CfopAnalyzer | null = null;
   let cfopInitialState: CubeState | null = null;
+  let pendingCfopCrossColors: CfopCrossColor[] = [
+    ...(options.cfopCrossColors ?? ["white", "yellow"]),
+  ];
+  let activeCfopCrossColors: CfopCrossColor[] | null = null;
+  let finishOutcome: SolveOutcome | null = null;
   const bluetoothFaceMapper = new BluetoothFaceMapper();
   const listeners = new Set<(next: SolveSession) => void>();
 
@@ -169,6 +186,8 @@ export function createSolveSessionController(
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
+    activeCfopCrossColors = null;
+    finishOutcome = null;
   }
 
   function reset(): void {
@@ -188,6 +207,19 @@ export function createSolveSessionController(
     }
     state = { ...state, method };
     emit();
+  }
+
+  function setCfopCrossColors(
+    colors: readonly CfopCrossColor[],
+  ): void {
+    const normalized = [...new Set(colors)].filter(
+      (color): color is CfopCrossColor =>
+        color === "white" || color === "yellow",
+    );
+    if (normalized.length === 0) {
+      throw new Error("CFOP 至少需要一种底色");
+    }
+    pendingCfopCrossColors = normalized;
   }
 
   function setInputMode(mode: InputMode): void {
@@ -258,6 +290,8 @@ export function createSolveSessionController(
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
+    activeCfopCrossColors = null;
+    finishOutcome = null;
     emit();
   }
 
@@ -364,9 +398,12 @@ export function createSolveSessionController(
           emit();
           return;
         }
-        cfopAnalyzer = createCfopAnalyzer();
-        cfopInitialState = tracker.cloneState();
-        cfopAnalyzer.initialize(cfopInitialState);
+        if (state.method === "cfop") {
+          activeCfopCrossColors = [...pendingCfopCrossColors];
+          cfopAnalyzer = createCfopAnalyzer(activeCfopCrossColors);
+          cfopInitialState = tracker.cloneState();
+          cfopAnalyzer.initialize(cfopInitialState);
+        }
         emit();
         scheduleInspectionStart();
         return;
@@ -470,9 +507,14 @@ export function createSolveSessionController(
   }
 
   function finishSolve(
+    outcome: SolveOutcome,
     solveMoves: SolveSession["solveMoves"],
     durationMs: number,
   ): void {
+    if (finishOutcome !== null && finishOutcome !== outcome) {
+      return;
+    }
+    finishOutcome = outcome;
     if (pendingSolvedTimer !== null) {
       globalThis.clearTimeout(pendingSolvedTimer);
       pendingSolvedTimer = null;
@@ -483,8 +525,10 @@ export function createSolveSessionController(
       solveMoves,
     };
     let analysis: ReturnType<CfopAnalyzer["finish"]> | undefined;
-    if (cfopInitialState) {
-      const rebuiltAnalyzer = createCfopAnalyzer();
+    if (state.method === "cfop" && cfopInitialState) {
+      const rebuiltAnalyzer = createCfopAnalyzer(
+        activeCfopCrossColors ?? pendingCfopCrossColors,
+      );
       let rebuiltState = cfopInitialState;
       rebuiltAnalyzer.initialize(rebuiltState);
       for (const move of solveMoves) {
@@ -492,7 +536,7 @@ export function createSolveSessionController(
         rebuiltAnalyzer.update(rebuiltState, move);
       }
       analysis = rebuiltAnalyzer.finish();
-    } else {
+    } else if (state.method === "cfop") {
       analysis = cfopAnalyzer?.finish();
     }
     if (!analysis) {
@@ -503,7 +547,12 @@ export function createSolveSessionController(
       emit();
       return;
     }
-    const record = createSolveRecord(state, analysis);
+    const record = createSolveRecord(
+      state,
+      analysis,
+      outcome,
+      activeCfopCrossColors ?? pendingCfopCrossColors,
+    );
     notifyRecordCreated(record);
     scrambleRequestId += 1;
     resetRuntime(
@@ -556,7 +605,9 @@ export function createSolveSessionController(
         solveStartedAt: effectiveAt,
         solveMoves: [firstMove],
       };
-      cfopAnalyzer?.update(tracker.cloneState(), firstMove);
+      if (state.method === "cfop") {
+        cfopAnalyzer?.update(tracker.cloneState(), firstMove);
+      }
 
       emit();
       finishOrWaitForDoubleTurn(firstMove);
@@ -586,7 +637,9 @@ export function createSolveSessionController(
     const solveMoves = combinedMove
       ? [...state.solveMoves.slice(0, -1), combinedMove]
       : [...state.solveMoves, move];
-    cfopAnalyzer?.update(tracker.cloneState(), logicalMove);
+    if (state.method === "cfop") {
+      cfopAnalyzer?.update(tracker.cloneState(), logicalMove);
+    }
 
     state = { ...state, solveMoves };
     emit();
@@ -596,11 +649,15 @@ export function createSolveSessionController(
   function finishOrWaitForDoubleTurn(
     lastMove: SolveSession["solveMoves"][number],
   ): void {
-    if (!tracker.isSolved() || state.status !== "solving") {
+    if (
+      finishOutcome !== null ||
+      !tracker.isSolved() ||
+      state.status !== "solving"
+    ) {
       return;
     }
     if (normalizeMove(lastMove.move).amount === 2) {
-      finishSolve(state.solveMoves, lastMove.tMs);
+      finishSolve("completed", state.solveMoves, lastMove.tMs);
       return;
     }
     if (pendingSolvedTimer !== null) {
@@ -610,7 +667,7 @@ export function createSolveSessionController(
       pendingSolvedTimer = null;
       if (!destroyed && state.status === "solving" && tracker.isSolved()) {
         const completedAt = state.solveMoves.at(-1)?.tMs ?? 0;
-        finishSolve(state.solveMoves, completedAt);
+        finishSolve("completed", state.solveMoves, completedAt);
       }
     }, DOUBLE_TURN_COMBINE_WINDOW_MS);
   }
@@ -648,7 +705,7 @@ export function createSolveSessionController(
     }
     if (state.status === "solving" && tracker.isSolved()) {
       const completedAt = state.solveMoves.at(-1)?.tMs ?? 0;
-      finishSolve(state.solveMoves, completedAt);
+      finishSolve("completed", state.solveMoves, completedAt);
     }
   }
 
@@ -816,6 +873,52 @@ export function createSolveSessionController(
     }, SLICE_MOVE_COMBINE_WINDOW_MS);
   }
 
+  function markDnf(): void {
+    if (
+      destroyed ||
+      (state.status !== "inspection" &&
+        state.status !== "solving") ||
+      finishOutcome !== null
+    ) {
+      return;
+    }
+    finishOutcome = "dnf";
+    if (state.status === "inspection") {
+      const now = performance.now();
+      state = {
+        ...state,
+        inspectionMs: Math.max(
+          now - (state.inspectionStartedAt ?? now),
+          0,
+        ),
+      };
+      finishSolve("dnf", [], 0);
+      return;
+    }
+    if (pendingSolvedTimer !== null) {
+      globalThis.clearTimeout(pendingSolvedTimer);
+      pendingSolvedTimer = null;
+    }
+    flushPendingSliceEvent();
+    if (state.status !== "solving") {
+      return;
+    }
+    if (tracker.isSolved()) {
+      finishOutcome = null;
+      finishSolve(
+        "completed",
+        state.solveMoves,
+        state.solveMoves.at(-1)?.tMs ?? 0,
+      );
+      return;
+    }
+    const elapsedMs = Math.max(
+      performance.now() - (state.solveStartedAt ?? performance.now()),
+      state.solveMoves.at(-1)?.tMs ?? 0,
+    );
+    finishSolve("dnf", state.solveMoves, elapsedMs);
+  }
+
   const controller: SolveSessionController = {
     getState: () => cloneSession(state),
     subscribe(listener) {
@@ -827,12 +930,14 @@ export function createSolveSessionController(
       playerAdapter = adapter;
     },
     setMethod,
+    setCfopCrossColors,
     setInputMode,
     setBluetoothConnection,
     invalidateInputStream,
     beginScramble,
     generateRandomScramble,
     handleInput,
+    markDnf,
     reset,
     destroy() {
       clearTimers();

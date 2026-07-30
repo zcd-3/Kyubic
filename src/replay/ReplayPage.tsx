@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
-import type { SolveRecord } from "../types/records";
+import type {
+  AiReplayAnalysis,
+  SolveRecord,
+} from "../types/records";
+import type { AppSettingsV1 } from "../settings/appSettings";
+import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
   type ReplayController,
   type ReplayState,
 } from "./replayController";
 import { ReplayControls } from "./ReplayControls";
+import { ReplayAnalysisPanel } from "./ReplayAnalysisPanel";
 import { ReplayCubeViewer } from "./ReplayCubeViewer";
 import { ReplayMoveList } from "./ReplayMoveList";
 import { ReplayTimeline } from "./ReplayTimeline";
@@ -27,8 +33,15 @@ function formatCompletedAt(value: string): string {
 
 export function ReplayPage({
   record,
+  settings,
+  onSaveAiAnalysis,
 }: {
   record: SolveRecord;
+  settings: AppSettingsV1;
+  onSaveAiAnalysis(
+    recordId: string,
+    analysis: AiReplayAnalysis,
+  ): Promise<void>;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -51,7 +64,7 @@ export function ReplayPage({
         setState(nextController.getState());
       });
     },
-    [record],
+    [record.id],
   );
 
   useEffect(() => {
@@ -88,7 +101,11 @@ export function ReplayPage({
           </div>
           <div>
             <dt>复原时间</dt>
-            <dd>{formatTime(record.durationMs)}s</dd>
+            <dd>
+              {isDnf(record)
+                ? "DNF"
+                : `${formatTime(record.durationMs)}s`}
+            </dd>
           </div>
           <div>
             <dt>模式</dt>
@@ -126,10 +143,24 @@ export function ReplayPage({
               state={state}
               controller={controller}
             />
-            <section
-              className="replay-text-output"
-              aria-label="复盘文本"
-            />
+            {record.method === "cfop" ? (
+              <ReplayAnalysisPanel
+                record={record}
+                crossColors={Array.from(
+                  new Set([
+                    record.detectedCfopCrossColor,
+                    ...(
+                      record.cfopCandidateCrossColors ??
+                      settings.methods.cfop.crossColors
+                    ),
+                  ]),
+                )}
+                aiEnabled={settings.ai.enabled}
+                onSaveAiAnalysis={(analysis) =>
+                  onSaveAiAnalysis(record.id, analysis)
+                }
+              />
+            ) : null}
           </>
         ) : (
           <div className="replay-loading">正在构建回放</div>

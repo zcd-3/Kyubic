@@ -39,6 +39,86 @@ function record(
 }
 
 describe("LocalSolveRepository", () => {
+  it("updates only the AI analysis on an existing record", async () => {
+    const factory = new IDBFactory();
+    const repository = new LocalSolveRepository(
+      factory,
+      "ai-analysis-records",
+    );
+    const original = record("ai", "2026-07-29T01:00:00.000Z");
+    await repository.save(original);
+
+    const updated = await repository.saveAiAnalysis("ai", {
+      version: 1,
+      summary: "Cross 规划清晰。",
+      generatedAt: "2026-07-29T02:00:00.000Z",
+      provider: "deepseek",
+      model: "deepseek-v4-flash",
+      comparisonKind: "cross",
+      playerCandidate: {
+        id: "player",
+        kind: "cross",
+        crossColor: "white",
+        setupAlg: "x2 R",
+        solutionAlg: "R'",
+        moveCount: 1,
+      },
+      recommendedCandidate: {
+        id: "recommended",
+        kind: "cross",
+        crossColor: "white",
+        setupAlg: "x2 R",
+        solutionAlg: "R'",
+        moveCount: 1,
+      },
+    });
+
+    expect(updated).toEqual({
+      ...original,
+      aiAnalysis: {
+        version: 1,
+        summary: "Cross 规划清晰。",
+        generatedAt: "2026-07-29T02:00:00.000Z",
+        provider: "deepseek",
+        model: "deepseek-v4-flash",
+        comparisonKind: "cross",
+        playerCandidate: {
+          id: "player",
+          kind: "cross",
+          crossColor: "white",
+          setupAlg: "x2 R",
+          solutionAlg: "R'",
+          moveCount: 1,
+        },
+        recommendedCandidate: {
+          id: "recommended",
+          kind: "cross",
+          crossColor: "white",
+          setupAlg: "x2 R",
+          solutionAlg: "R'",
+          moveCount: 1,
+        },
+      },
+    });
+    expect(await repository.getById("ai")).toEqual(updated);
+  });
+
+  it("does not create a partial record for a missing AI target", async () => {
+    const repository = new LocalSolveRepository(
+      new IDBFactory(),
+      "missing-ai-record",
+    );
+
+    await expect(
+      repository.saveAiAnalysis("missing", {
+        version: 1,
+        summary: "不会保存",
+        generatedAt: "2026-07-29T02:00:00.000Z",
+      }),
+    ).rejects.toThrow("找不到需要更新的历史记录");
+    expect(await repository.list()).toEqual([]);
+  });
+
   it("persists full records and restores them from a new instance", async () => {
     const factory = new IDBFactory();
     const databaseName = "restore-records";
