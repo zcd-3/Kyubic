@@ -17,6 +17,7 @@ import { createSolveRecord } from "../records/createSolveRecord";
 import { createBldSolveRecord } from "../records/createBldSolveRecord";
 import type { SolveRepository } from "../records/SolveRepository";
 import { encodeBldScramble } from "../bld/bldEncoder";
+import { analyzeBldProgress } from "../bld/bldProgressAnalyzer";
 import type {
   BldScrambleFilter,
   BldScrambleGenerator,
@@ -105,6 +106,8 @@ export interface SolveSessionControllerOptions {
   bldSettings?: BldSettingsV1;
   bldScrambleGenerator?: BldScrambleGenerator;
   recordGroup?: SolveGroup;
+  initialMethod?: SolveMethod;
+  initialInputMode?: InputMode;
 }
 
 export function createSolveSessionController(
@@ -117,6 +120,11 @@ export function createSolveSessionController(
   let state = createInitialSession(
     randomScrambleGenerator ? "generating" : "ready",
   );
+  state = {
+    ...state,
+    method: options.initialMethod ?? state.method,
+    inputMode: options.initialInputMode ?? state.inputMode,
+  };
   let playerAdapter: CubingPlayerAdapter | null = null;
   let transitionTimer: number | null = null;
   let pendingSolvedTimer: number | null = null;
@@ -129,6 +137,7 @@ export function createSolveSessionController(
   let scrambleRequestId = 0;
   let cfopAnalyzer: CfopAnalyzer | null = null;
   let cfopInitialState: CubeState | null = null;
+  let bldInitialState: CubeState | null = null;
   let pendingCfopCrossColors: CfopCrossColor[] = [
     ...(options.cfopCrossColors ?? ["white", "yellow"]),
   ];
@@ -225,6 +234,7 @@ export function createSolveSessionController(
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
+    bldInitialState = null;
     activeCfopCrossColors = null;
     finishOutcome = null;
   }
@@ -247,7 +257,7 @@ export function createSolveSessionController(
   }
 
   function setMethod(method: SolveMethod): void {
-    if (!canConfigureSession(state)) {
+    if (destroyed || state.method === method) {
       return;
     }
     state = { ...state, method };
@@ -381,6 +391,7 @@ export function createSolveSessionController(
     };
     cfopAnalyzer = null;
     cfopInitialState = null;
+    bldInitialState = null;
     activeCfopCrossColors = null;
     finishOutcome = null;
     emit();
@@ -528,6 +539,8 @@ export function createSolveSessionController(
           cfopAnalyzer = createCfopAnalyzer(activeCfopCrossColors);
           cfopInitialState = tracker.cloneState();
           cfopAnalyzer.initialize(cfopInitialState);
+        } else if (state.method === "bld") {
+          bldInitialState = tracker.cloneState();
         }
         emit();
         scheduleInspectionStart();
@@ -672,9 +685,28 @@ export function createSolveSessionController(
       emit();
       return;
     }
+    const bldAnalysis =
+      state.method === "bld" && bldInitialState
+        ? analyzeBldProgress({
+            initialState: bldInitialState,
+            solvedState: tracker.cloneSolvedState(),
+            moves: solveMoves,
+            durationMs,
+            outcome,
+            settings: state.bld?.settings ?? pendingBldSettings,
+          })
+        : undefined;
+    if (state.method === "bld" && !bldAnalysis) {
+      state = {
+        ...state,
+        errorMessage: "BLD 分析器未初始化",
+      };
+      emit();
+      return;
+    }
     const record =
       state.method === "bld"
-        ? createBldSolveRecord(state, outcome)
+        ? createBldSolveRecord(state, bldAnalysis!, outcome)
         : createSolveRecord(
             state,
             analysis!,
@@ -975,16 +1007,7 @@ export function createSolveSessionController(
         mappedEvent,
       );
       if (combined) {
-        if (
-          processInput(combined, [
-            state.method === "bld"
-              ? first.mapped.move
-              : first.raw.move,
-            state.method === "bld"
-              ? mappedEvent.move
-              : event.move,
-          ])
-        ) {
+        if (processInput(combined, [combined.move])) {
           bluetoothFaceMapper.applySliceMove(combined.move);
         }
         return;
@@ -1107,6 +1130,10 @@ export function createSolveSessionController(
       playerAdapter = null;
     },
   };
+
+  if (options.initialMethod || options.initialInputMode) {
+    resetRuntime(state.scrambleLoadState);
+  }
 
   if (randomScrambleGenerator) {
     generateRandomScramble();

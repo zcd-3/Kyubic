@@ -4,6 +4,7 @@ import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { DOUBLE_TURN_COMBINE_WINDOW_MS } from "../input/moveInputCombiner";
 import type { SolveRepository } from "../records/SolveRepository";
 import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
+import { calculateCorrection } from "../scramble/correctionCalculator";
 import type { SolveRecord } from "../types/records";
 import { SCRAMBLE_TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 import {
@@ -56,6 +57,72 @@ describe("solveSessionController finish transition", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("starts with persisted method and input mode without connecting Bluetooth", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      undefined,
+      {
+        initialMethod: "bld",
+        initialInputMode: "bluetooth",
+      },
+    );
+
+    expect(controller.getState()).toMatchObject({
+      method: "bld",
+      inputMode: "bluetooth",
+      connectedDevice: null,
+    });
+
+    controller.destroy();
+  });
+
+  it("resets an active session when the solve method changes", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+    );
+
+    controller.beginScramble("R U");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 0,
+      source: "debug-button",
+    });
+    controller.handleInput({
+      move: "U",
+      receivedAt: 100,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    controller.handleInput({
+      move: "R'",
+      receivedAt: 1000,
+      source: "debug-button",
+    });
+    expect(controller.getState().status).toBe("solving");
+
+    controller.setMethod("bld");
+
+    expect(controller.getState()).toMatchObject({
+      method: "bld",
+      status: "ready",
+      scramble: "",
+      scrambleIndex: 0,
+      inspectionMs: 0,
+      durationMs: 0,
+      solveMoves: [],
+      bld: null,
+    });
+    expect(tracker.isSolved()).toBe(true);
+
+    controller.destroy();
   });
 
   it("returns to ready before the saved record is published", async () => {
@@ -156,7 +223,7 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
-  it("saves BLD as one all step with observation included in result", async () => {
+  it("saves dynamic BLD steps with observation included in result", async () => {
     const tracker = await createCubeStateTracker();
     const createdRecords: SolveRecord[] = [];
     const controller = createSolveSessionController(
@@ -172,38 +239,122 @@ describe("solveSessionController finish transition", () => {
 
     controller.setMethod("bld");
     controller.setRecordGroup(3);
-    controller.beginScramble("R");
+    const solveMoves =
+      "R U' R U R U R U' R' U' R2".split(" ");
+    const scrambleMoves = calculateCorrection(solveMoves);
+    controller.beginScramble(scrambleMoves.join(" "));
     await Promise.resolve();
     await Promise.resolve();
     expect(controller.getState().bld?.solveCode).not.toBeNull();
 
-    controller.handleInput({
-      move: "R",
-      receivedAt: performance.now(),
-      source: "debug-button",
-    });
+    for (const move of scrambleMoves) {
+      controller.handleInput({
+        move,
+        receivedAt: performance.now(),
+        source: "debug-button",
+      });
+    }
     await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
     await vi.advanceTimersByTimeAsync(1500);
-    controller.handleInput({
-      move: "R'",
-      receivedAt: performance.now(),
-      source: "debug-button",
-    });
-    await vi.advanceTimersByTimeAsync(DOUBLE_TURN_COMBINE_WINDOW_MS);
+    for (const move of solveMoves) {
+      controller.handleInput({
+        move,
+        receivedAt: performance.now(),
+        source: "debug-button",
+      });
+      await vi.advanceTimersByTimeAsync(50);
+    }
 
     expect(createdRecords).toHaveLength(1);
     expect(createdRecords[0]).toMatchObject({
       method: "bld",
       group: 3,
       inspectionMs: 1500,
-      durationMs: 0,
-      resultTimeMs: 1500,
-      steps: [{ id: "all", label: "All" }],
+      steps: [
+        {
+          id: "bld-1",
+          kind: "bld-edge-cycle",
+          completion: "completed",
+        },
+      ],
       bld: {
+        version: 2,
         scrambleFilter: "manual",
+        progress: {
+          version: 1,
+          units: [
+            {
+              source: "player",
+              stepId: "bld-1",
+            },
+          ],
+        },
       },
     });
+    expect(createdRecords[0].resultTimeMs).toBe(
+      createdRecords[0].inspectionMs + createdRecords[0].durationMs,
+    );
     expect(createdRecords[0].bld?.solveCode).toBeDefined();
+
+    controller.destroy();
+  });
+
+  it("persists one BLD error tail and inferred DNF code", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+    );
+
+    controller.setMethod("bld");
+    controller.beginScramble("R");
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.handleInput({
+      move: "R",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    controller.handleInput({
+      move: "U",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    controller.markDnf();
+
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0]).toMatchObject({
+      method: "bld",
+      outcome: "dnf",
+      steps: [
+        {
+          id: "bld-error",
+          kind: "bld-error",
+          label: "错误",
+          completion: "incomplete",
+        },
+      ],
+      bld: {
+        version: 2,
+        progress: {
+          errorStepId: "bld-error",
+        },
+      },
+    });
+    expect(
+      createdRecords[0].bld?.progress.units.every(
+        (unit) => unit.source === "inferred",
+      ),
+    ).toBe(true);
 
     controller.destroy();
   });
@@ -542,12 +693,12 @@ describe("solveSessionController finish transition", () => {
   it.each([
     ["M", "R", "L'", "R'", "L", "M'"],
     ["M'", "R'", "L", "R", "L'", "M"],
-    ["S", "F", "B'", "F'", "B", "S'"],
-    ["S'", "F'", "B", "F", "B'", "S"],
+    ["S", "F'", "B", "F", "B'", "S'"],
+    ["S'", "F", "B'", "F'", "B", "S"],
     ["E", "U", "D'", "U'", "D", "E'"],
     ["E'", "U'", "D", "U", "D'", "E"],
   ])(
-    "infers Bluetooth %s before cube-state and records its inverse",
+    "records and animates inferred Bluetooth %s as a slice move",
     async (
       scramble,
       scrambleFirst,
@@ -616,10 +767,8 @@ describe("solveSessionController finish transition", () => {
       expect(savedRecords[0].moves).toHaveLength(1);
       expect(savedRecords[0].moves[0].move).toBe(expectedRecord);
       expect(animatedMoves).toEqual([
-        scrambleFirst,
-        scrambleSecond,
-        solveFirst,
-        solveSecond,
+        scramble,
+        expectedRecord,
       ]);
 
       controller.destroy();
@@ -709,10 +858,8 @@ describe("solveSessionController finish transition", () => {
     expect(controller.getState().scrambleIndex).toBe(2);
     expect(controller.getState().status).toBe("ready");
     expect(animatedMoves).toEqual([
-      "R",
-      "L'",
-      "R",
-      "L'",
+      "M",
+      "M",
       "D",
     ]);
 
@@ -743,16 +890,12 @@ describe("solveSessionController finish transition", () => {
     expect(savedRecords).toHaveLength(1);
     expect(savedRecords[0].solutionAlg).toBe("U' M2");
     expect(animatedMoves).toEqual([
-      "R",
-      "L'",
-      "R",
-      "L'",
+      "M",
+      "M",
       "D",
       "D'",
-      "R",
-      "L'",
-      "R",
-      "L'",
+      "M",
+      "M",
     ]);
 
     controller.destroy();

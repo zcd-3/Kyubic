@@ -43,6 +43,7 @@ describe("app settings", () => {
       ai: {
         enabled: false,
       },
+      display: DEFAULT_APP_SETTINGS.display,
       methods: {
         cfop: {
           crossColors: ["white", "yellow"],
@@ -77,6 +78,9 @@ describe("app settings", () => {
       ai: {
         enabled: true,
       },
+      display: {
+        bldRecommendedCodeCloseTime: "never",
+      },
       methods: {
         cfop: { crossColors: ["yellow"] },
         bld: DEFAULT_APP_SETTINGS.methods.bld,
@@ -87,6 +91,9 @@ describe("app settings", () => {
       "yellow",
     ]);
     expect(repository.load().ai.enabled).toBe(true);
+    expect(
+      repository.load().display.bldRecommendedCodeCloseTime,
+    ).toBe("never");
   });
 
   it("migrates V1 settings and supplies default BLD settings", () => {
@@ -104,6 +111,7 @@ describe("app settings", () => {
     expect(loaded).toEqual({
       version: 2,
       ai: { enabled: true },
+      display: DEFAULT_APP_SETTINGS.display,
       methods: {
         cfop: { crossColors: ["yellow"] },
         bld: DEFAULT_APP_SETTINGS.methods.bld,
@@ -128,5 +136,20 @@ describe("app settings", () => {
     expect(normalized.methods.bld.cornerBuffer).toBe("FRU");
     expect(normalized.methods.bld.orientation.up).toBe("yellow");
     expect(normalized.methods.bld.orientation.front).not.toBe("white");
+  });
+
+  it("defaults an unknown recommended-code close time", () => {
+    const normalized = normalizeAppSettings({
+      version: 2,
+      display: { bldRecommendedCodeCloseTime: "unknown" },
+      methods: {
+        cfop: { crossColors: ["white"] },
+        bld: DEFAULT_APP_SETTINGS.methods.bld,
+      },
+    });
+
+    expect(normalized.display.bldRecommendedCodeCloseTime).toBe(
+      "scramble-complete",
+    );
   });
 });

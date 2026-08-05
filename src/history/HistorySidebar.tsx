@@ -5,6 +5,18 @@ import type {
 import type { SessionStatus } from "../types/session";
 import { isDnf } from "../records/solveResult";
 import { formatTime } from "../replay/replayUtils";
+import {
+  calculateBestAverage,
+  calculateCurrentAverage,
+  type BestAverage,
+} from "./historyAverages";
+
+function formatBestAverage(average: BestAverage): string {
+  if (average === null) {
+    return "-";
+  }
+  return average === "dnf" ? "DNF" : `${formatTime(average)}s`;
+}
 
 export function HistorySidebar({
   records,
@@ -31,6 +43,10 @@ export function HistorySidebar({
 }): React.JSX.Element {
   const replayAvailable =
     status === "ready" || status === "correcting";
+  const currentAo5 = calculateCurrentAverage(records, 5);
+  const currentAo12 = calculateCurrentAverage(records, 12);
+  const bestAo5 = calculateBestAverage(records, 5);
+  const bestAo12 = calculateBestAverage(records, 12);
 
   return (
     <aside className="history-sidebar" aria-label="历史记录">
@@ -65,6 +81,27 @@ export function HistorySidebar({
           </button>
         </div>
       </div>
+      <table className="history-best-table" aria-label="Current Best">
+        <thead>
+          <tr>
+            <th scope="col">指标</th>
+            <th scope="col">Current</th>
+            <th scope="col">Best</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Ao5</th>
+            <td>{formatBestAverage(currentAo5)}</td>
+            <td>{formatBestAverage(bestAo5)}</td>
+          </tr>
+          <tr>
+            <th scope="row">Ao12</th>
+            <td>{formatBestAverage(currentAo12)}</td>
+            <td>{formatBestAverage(bestAo12)}</td>
+          </tr>
+        </tbody>
+      </table>
       <div className="history-table-wrap">
         <table>
           <thead>

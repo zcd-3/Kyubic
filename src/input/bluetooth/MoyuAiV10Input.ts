@@ -15,7 +15,6 @@ import {
   type MoyuPacket,
 } from "./moyuAiV10Protocol";
 import {
-  forgetRememberedMoyuMac,
   isMoyuAiV10Name,
   loadRememberedMoyuMac,
   rememberMoyuMac,
@@ -177,7 +176,11 @@ export class MoyuAiV10Input implements MoveInputAdapter {
         this.handleDisconnect,
       );
       const name = device.name ?? "WCU_MY32";
-      const rememberedMac = loadRememberedMoyuMac(device.id);
+      const rememberedMac = loadRememberedMoyuMac(
+        device.id,
+        undefined,
+        name,
+      );
       this.update({
         connectionState: rememberedMac ? "connecting" : "awaiting-mac",
         selectedDeviceName: name,
@@ -210,6 +213,14 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     this.clock.reset();
     this.sequence = 0;
     this.update({ connectionState: "connecting", error: null });
+    this.device.removeEventListener(
+      "gattserverdisconnected",
+      this.handleDisconnect,
+    );
+    this.device.addEventListener(
+      "gattserverdisconnected",
+      this.handleDisconnect,
+    );
 
     try {
       const server = await this.device.gatt.connect();
@@ -237,7 +248,12 @@ export class MoyuAiV10Input implements MoveInputAdapter {
       await this.writeRequest(0xa4);
       await statusPromise;
       if (rememberOnSuccess) {
-        rememberMoyuMac(this.device.id, normalizedMac);
+        rememberMoyuMac(
+          this.device.id,
+          normalizedMac,
+          undefined,
+          this.device.name,
+        );
       }
       this.update({
         connectionState: "connected",
@@ -252,11 +268,8 @@ export class MoyuAiV10Input implements MoveInputAdapter {
       const connectionError =
         error instanceof Error ? error : new Error("蓝牙连接失败");
       this.connectionReject?.(connectionError);
-      if (!rememberOnSuccess && this.device) {
-        forgetRememberedMoyuMac(this.device.id);
-      }
       const message = connectionError.message;
-      this.disconnect();
+      this.cleanupFailedConnection();
       this.update({
         connectionState: "error",
         device: null,
@@ -308,6 +321,21 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     );
     this.notifyCharacteristic = null;
     this.writeCharacteristic = null;
+  }
+
+  private cleanupFailedConnection(): void {
+    const device = this.device;
+    this.cleanupCharacteristics();
+    device?.removeEventListener(
+      "gattserverdisconnected",
+      this.handleDisconnect,
+    );
+    if (device?.gatt?.connected) {
+      device.gatt.disconnect();
+    }
+    this.cipher = null;
+    this.lastCounter = null;
+    this.clock.reset();
   }
 
   private waitForSolvedStatus(): Promise<void> {

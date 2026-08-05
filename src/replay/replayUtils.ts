@@ -1,4 +1,5 @@
 import type { TimedMove } from "../types/moves";
+import type { SolveRecord } from "../types/records";
 import { TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 
 export interface ReplaySegment {
@@ -15,6 +16,14 @@ export interface ReplayMoveIndexer {
 }
 
 export const VISUAL_TURN_DURATION_MS = TURN_ANIMATION_DURATION_MS;
+
+export function getReplayCumulativeTimeMs(
+  record: Pick<SolveRecord, "method" | "inspectionMs">,
+  solveTimeMs: number,
+): number {
+  return Math.max(solveTimeMs, 0) +
+    (record.method === "bld" ? record.inspectionMs : 0);
+}
 
 export function buildReplaySegments(
   moves: TimedMove[],

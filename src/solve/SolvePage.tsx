@@ -7,12 +7,18 @@ import {
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
 import type { AppSettingsV2 } from "../settings/appSettings";
+import type { InputMode } from "../types/input";
+import type { SolveMethod } from "../types/records";
 import {
   BLD_FILTER_LABELS,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { BluetoothConnectionPanel } from "./BluetoothConnectionPanel";
+import {
+  BldRecommendedCode,
+  shouldShowBldRecommendedCode,
+} from "./BldRecommendedCode";
 import { DnfButton } from "./DnfButton";
 import { InputModeSelect } from "./InputModeSelect";
 import { ManualScrambleDialog } from "./ManualScrambleDialog";
@@ -27,12 +33,16 @@ export function SolvePage({
   controller,
   settings,
   onSaveSettings,
+  onMethodChange,
+  onInputModeChange,
   replayOpen = false,
   suppressScramble = false,
 }: {
   controller: SolveSessionController;
   settings: AppSettingsV2;
   onSaveSettings(settings: AppSettingsV2): Promise<void>;
+  onMethodChange?(method: SolveMethod): void;
+  onInputModeChange?(mode: InputMode): void;
   replayOpen?: boolean;
   suppressScramble?: boolean;
 }): React.JSX.Element {
@@ -71,19 +81,29 @@ export function SolvePage({
 
   const canConfigure = canConfigureSession(session);
   const canReplace = canReplaceScramble(session);
+  const showBldRecommendedCode =
+    shouldShowBldRecommendedCode(
+      session,
+      settings.display.bldRecommendedCodeCloseTime,
+    ) && session.bld?.solveCode;
 
   return (
     <main className="solve-page">
       <header className="app-header">
         <MethodSelect
           method={session.method}
-          disabled={!canConfigure}
-          onChange={(method) => controller.setMethod(method)}
+          onChange={(method) => {
+            controller.setMethod(method);
+            onMethodChange?.(method);
+          }}
         />
         <InputModeSelect
           mode={session.inputMode}
           disabled={!canConfigure}
-          onChange={(mode) => controller.setInputMode(mode)}
+          onChange={(mode) => {
+            controller.setInputMode(mode);
+            onInputModeChange?.(mode);
+          }}
         />
         {session.inputMode === "bluetooth" ? (
           <BluetoothConnectionPanel controller={controller} />
@@ -132,9 +152,10 @@ export function SolvePage({
       <section className="solve-workspace">
         {suppressScramble ? null : (
           <div
-            className={
-              replayOpen ? "next-scramble-strip" : "scramble-slot"
-            }
+            className={[
+              replayOpen ? "next-scramble-strip" : "scramble-slot",
+              session.method === "bld" ? "is-bld-generator" : "",
+            ].filter(Boolean).join(" ")}
           >
             <ScrambleDisplay session={session} />
             {session.method === "bld" &&
@@ -168,17 +189,8 @@ export function SolvePage({
                 >
                   Next
                 </button>
-                {session.bld?.solveCode ? (
-                  <dl className="bld-solving-code">
-                    <div>
-                      <dt>棱编码</dt>
-                      <dd>{session.bld.solveCode.display.edges}</dd>
-                    </div>
-                    <div>
-                      <dt>角编码</dt>
-                      <dd>{session.bld.solveCode.display.corners}</dd>
-                    </div>
-                  </dl>
+                {replayOpen && showBldRecommendedCode ? (
+                  <BldRecommendedCode code={showBldRecommendedCode} />
                 ) : null}
               </div>
             ) : null}
@@ -187,6 +199,9 @@ export function SolvePage({
         <div className="cube-stage">
           <SolveCubeViewer onAdapter={handleAdapter} />
         </div>
+        {!replayOpen && showBldRecommendedCode ? (
+          <BldRecommendedCode code={showBldRecommendedCode} />
+        ) : null}
         <TimerDisplay session={session} />
         {session.status === "inspection" ||
         session.status === "solving" ? (

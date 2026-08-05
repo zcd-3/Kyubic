@@ -4,6 +4,7 @@ import type {
 } from "./replayController";
 import { formatTime } from "./replayUtils";
 import type { SolveRecord } from "../types/records";
+import { isDnf } from "../records/solveResult";
 
 export function ReplayTimeline({
   state,
@@ -44,7 +45,11 @@ export function ReplayTimeline({
       <div className="replay-range-wrap">
         <div className="replay-step-markers" aria-hidden="true">
           {record.steps
-            .filter((step) => !step.skipped)
+            .filter(
+              (step) =>
+                !step.skipped &&
+                (isDnf(record) || step.kind !== "bld-error"),
+            )
             .map((step) => (
               <span
                 key={step.id}

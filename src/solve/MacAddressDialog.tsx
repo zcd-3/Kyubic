@@ -3,19 +3,23 @@ import { formatMacAddress } from "../input/bluetooth/moyuAiV10Identity";
 
 export function MacAddressDialog({
   deviceName,
+  initialMac,
   busy,
   error,
   onCancel,
   onConfirm,
 }: {
   deviceName: string;
+  initialMac?: string;
   busy: boolean;
   error: string | null;
   onCancel(): void;
   onConfirm(mac: string): void;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [mac, setMac] = useState("");
+  const [mac, setMac] = useState(() =>
+    formatMacAddress(initialMac ?? "").slice(0, 17),
+  );
 
   useEffect(() => {
     dialogRef.current?.showModal();

@@ -67,6 +67,40 @@ describe("Moyu WeiLong V10 AI protocol", () => {
     expect(loadRememberedMoyuMac("device-1", storage)).toBeNull();
   });
 
+  it("restores a verified MAC by device name when the browser id changes", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+    const deviceName = "WCU_MY32_615D";
+
+    rememberMoyuMac(
+      "old-device-id",
+      "A1B2C3D4615D",
+      storage,
+    );
+    expect(
+      loadRememberedMoyuMac(
+        "old-device-id",
+        storage,
+        deviceName,
+      ),
+    ).toBe("A1B2C3D4615D");
+
+    expect(
+      loadRememberedMoyuMac(
+        "new-device-id",
+        storage,
+        deviceName,
+      ),
+    ).toBe("A1B2C3D4615D");
+    expect(
+      loadRememberedMoyuMac("new-device-id", storage),
+    ).toBe("A1B2C3D4615D");
+  });
+
   it("round-trips encrypted packets and limits requests to read-only opcodes", () => {
     const cipher = new MoyuAiV10Cipher("AABBCCDD615D");
     const plain = Uint8Array.from(

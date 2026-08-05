@@ -31,6 +31,8 @@ export function BluetoothConnectionPanel({
   const [snapshot, setSnapshot] = useState(input.getSnapshot());
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [macDialogRequested, setMacDialogRequested] = useState(false);
+  const [macDialogInitialValue, setMacDialogInitialValue] =
+    useState("");
   const wasConnected = useRef(false);
   const previousSessionStatus = useRef(
     controller.getState().status,
@@ -86,10 +88,21 @@ export function BluetoothConnectionPanel({
   const selectDevice = async (): Promise<void> => {
     setDialogError(null);
     setMacDialogRequested(false);
+    setMacDialogInitialValue("");
     try {
       const result = await input.requestDevice();
       if (result.rememberedMac) {
-        await input.connect(result.rememberedMac, false);
+        try {
+          await input.connect(result.rememberedMac, false);
+        } catch (error) {
+          setMacDialogInitialValue(result.rememberedMac);
+          setMacDialogRequested(true);
+          setDialogError(
+            error instanceof Error
+              ? error.message
+              : "蓝牙连接失败",
+          );
+        }
       } else {
         setMacDialogRequested(true);
       }
@@ -121,6 +134,7 @@ export function BluetoothConnectionPanel({
     "awaiting-mac",
     "connecting",
     "synchronizing",
+    "error",
   ].includes(snapshot.connectionState) && macDialogRequested;
 
   return (
@@ -154,7 +168,10 @@ export function BluetoothConnectionPanel({
       {showDialog && (
         <MacAddressDialog
           deviceName={snapshot.selectedDeviceName ?? "WCU_MY32"}
-          busy={snapshot.connectionState !== "awaiting-mac"}
+          initialMac={macDialogInitialValue}
+          busy={["connecting", "synchronizing"].includes(
+            snapshot.connectionState,
+          )}
           error={dialogError}
           onCancel={() => {
             setMacDialogRequested(false);

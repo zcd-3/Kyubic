@@ -9,6 +9,10 @@ import type {
   BldSettingsV1,
   BldSolveCode,
 } from "../bld/bldTypes";
+import type {
+  BldProgressAnalysisV1,
+  BldStepId,
+} from "../bld/bldProgressTypes";
 
 export type SolveMethod = "cfop" | "roux" | "bld";
 export type SolveGroup = 1 | 2 | 3 | 4 | 5;
@@ -26,9 +30,17 @@ export type CfopStepId =
   | "f2l-4"
   | "oll"
   | "pll";
+export type SolveStepId = CfopStepId | BldStepId | "full-solve";
+export type SolveStepKind =
+  | "cfop"
+  | "bld-edge-cycle"
+  | "bld-corner-cycle"
+  | "bld-parity"
+  | "bld-error";
 
 export interface SolveStep {
-  id: CfopStepId | "full-solve" | "all";
+  id: SolveStepId;
+  kind?: SolveStepKind;
   label: string;
   startMoveIndex: number;
   endMoveIndex: number;
@@ -68,10 +80,11 @@ export interface AiReplayAnalysis {
 }
 
 export interface BldRecordSnapshot {
-  version: 1;
+  version: 2;
   settings: BldSettingsV1;
   solveCode: BldSolveCode;
   scrambleFilter: BldRecordScrambleFilter;
+  progress: BldProgressAnalysisV1;
 }
 
 export interface SolveRecord {
@@ -121,6 +134,11 @@ export type CfopSolveRecord = SolveRecord & {
   cfopFrameId: string;
 };
 
+export type BldSolveRecord = SolveRecord & {
+  method: "bld";
+  bld: BldRecordSnapshot;
+};
+
 export function isCfopSolveRecord(
   record: SolveRecord,
 ): record is CfopSolveRecord {
@@ -129,4 +147,10 @@ export function isCfopSolveRecord(
     record.detectedCfopCrossColor !== undefined &&
     record.cfopFrameId !== undefined
   );
+}
+
+export function isBldSolveRecord(
+  record: SolveRecord,
+): record is BldSolveRecord {
+  return record.method === "bld" && record.bld?.version === 2;
 }

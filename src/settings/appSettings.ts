@@ -16,6 +16,11 @@ import type { CfopCrossColor } from "../types/records";
 export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v2";
 export const LEGACY_APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v1";
 
+export type BldRecommendedCodeCloseTime =
+  | "scramble-complete"
+  | "inspection-complete"
+  | "never";
+
 export interface AppSettingsV1 {
   version: 1;
   ai: {
@@ -32,6 +37,9 @@ export interface AppSettingsV2 {
   version: 2;
   ai: {
     enabled: boolean;
+  };
+  display: {
+    bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
   };
   methods: {
     cfop: {
@@ -56,6 +64,9 @@ export const DEFAULT_APP_SETTINGS: AppSettingsV2 = {
   version: 2,
   ai: {
     enabled: false,
+  },
+  display: {
+    bldRecommendedCodeCloseTime: "scramble-complete",
   },
   methods: {
     cfop: {
@@ -85,6 +96,16 @@ function isCornerBuffer(value: unknown): value is CornerBufferSticker {
   return (
     typeof value === "string" &&
     (CORNER_BUFFER_STICKERS as readonly string[]).includes(value)
+  );
+}
+
+function isBldRecommendedCodeCloseTime(
+  value: unknown,
+): value is BldRecommendedCodeCloseTime {
+  return (
+    value === "scramble-complete" ||
+    value === "inspection-complete" ||
+    value === "never"
   );
 }
 
@@ -154,6 +175,9 @@ export function normalizeAppSettings(value: unknown): AppSettingsV2 {
     ai?: {
       enabled?: unknown;
     };
+    display?: {
+      bldRecommendedCodeCloseTime?: unknown;
+    };
     methods?: {
       cfop?: {
         crossColors?: unknown;
@@ -168,6 +192,13 @@ export function normalizeAppSettings(value: unknown): AppSettingsV2 {
     version: 2,
     ai: {
       enabled: candidate.ai?.enabled === true,
+    },
+    display: {
+      bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
+        candidate.display?.bldRecommendedCodeCloseTime,
+      )
+        ? candidate.display.bldRecommendedCodeCloseTime
+        : DEFAULT_APP_SETTINGS.display.bldRecommendedCodeCloseTime,
     },
     methods: {
       cfop: {

@@ -7,6 +7,7 @@ const PLACEHOLDER_MACS = new Set([
   "123456789ABC",
 ]);
 const STORAGE_PREFIX = "cube-pulse:moyu-v10-mac:";
+const STORAGE_NAME_PREFIX = "cube-pulse:moyu-v10-mac-name:";
 
 type MacStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -64,37 +65,73 @@ export function macToReversedSalt(normalizedMac: string): Uint8Array {
 export function loadRememberedMoyuMac(
   deviceId: string,
   storage: MacStorage | undefined = browserStorage(),
+  deviceName?: string | null,
 ): string | null {
   if (!storage) {
     return null;
   }
-  const key = `${STORAGE_PREFIX}${deviceId}`;
-  const stored = storage.getItem(key);
-  if (!stored) {
-    return null;
+  const deviceKey = `${STORAGE_PREFIX}${deviceId}`;
+  const nameKey = deviceName
+    ? `${STORAGE_NAME_PREFIX}${deviceName.trim().toUpperCase()}`
+    : null;
+  for (const key of [deviceKey, nameKey]) {
+    if (!key) {
+      continue;
+    }
+    const stored = storage.getItem(key);
+    if (!stored) {
+      continue;
+    }
+    try {
+      const normalized = validateMoyuMacAddress(
+        stored,
+        deviceName ?? undefined,
+      );
+      if (key !== deviceKey) {
+        storage.setItem(deviceKey, normalized);
+      }
+      if (nameKey && key !== nameKey) {
+        storage.setItem(nameKey, normalized);
+      }
+      return normalized;
+    } catch {
+      storage.removeItem(key);
+    }
   }
-  try {
-    return validateMoyuMacAddress(stored);
-  } catch {
-    storage.removeItem(key);
-    return null;
-  }
+  return null;
 }
 
 export function rememberMoyuMac(
   deviceId: string,
   normalizedMac: string,
   storage: MacStorage | undefined = browserStorage(),
+  deviceName?: string | null,
 ): void {
-  storage?.setItem(
-    `${STORAGE_PREFIX}${deviceId}`,
-    validateMoyuMacAddress(normalizedMac),
+  if (!storage) {
+    return;
+  }
+  const validated = validateMoyuMacAddress(
+    normalizedMac,
+    deviceName ?? undefined,
   );
+  storage.setItem(`${STORAGE_PREFIX}${deviceId}`, validated);
+  if (deviceName) {
+    storage.setItem(
+      `${STORAGE_NAME_PREFIX}${deviceName.trim().toUpperCase()}`,
+      validated,
+    );
+  }
 }
 
 export function forgetRememberedMoyuMac(
   deviceId: string,
   storage: MacStorage | undefined = browserStorage(),
+  deviceName?: string | null,
 ): void {
   storage?.removeItem(`${STORAGE_PREFIX}${deviceId}`);
+  if (deviceName) {
+    storage?.removeItem(
+      `${STORAGE_NAME_PREFIX}${deviceName.trim().toUpperCase()}`,
+    );
+  }
 }

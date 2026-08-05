@@ -5,6 +5,10 @@ import { createDeepSeekProxyPlugin } from "./server/deepseekProxy";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "DEEPSEEK_");
   return {
+    server: {
+      port: 5173,
+      strictPort: true,
+    },
     plugins: [
       react(),
       createDeepSeekProxyPlugin({

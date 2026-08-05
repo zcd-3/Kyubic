@@ -1,0 +1,80 @@
+import type { InputMode } from "../types/input";
+import type { SolveMethod } from "../types/records";
+
+export const SOLVE_PREFERENCE_STORAGE_KEY =
+  "cube-pulse.solve-preferences.v1";
+
+export interface SolvePreferencesV1 {
+  version: 1;
+  method: Exclude<SolveMethod, "roux">;
+  inputMode: InputMode;
+}
+
+export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV1 = {
+  version: 1,
+  method: "cfop",
+  inputMode: "keyboard",
+};
+
+type SolvePreferenceStorage = Pick<Storage, "getItem" | "setItem">;
+
+function browserStorage(): SolvePreferenceStorage | null {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeSolvePreferences(value: unknown): SolvePreferencesV1 {
+  const candidate =
+    value && typeof value === "object"
+      ? (value as Partial<SolvePreferencesV1>)
+      : {};
+  return {
+    version: 1,
+    method:
+      candidate.method === "bld" || candidate.method === "cfop"
+        ? candidate.method
+        : DEFAULT_SOLVE_PREFERENCES.method,
+    inputMode:
+      candidate.inputMode === "bluetooth" ||
+      candidate.inputMode === "keyboard"
+        ? candidate.inputMode
+        : DEFAULT_SOLVE_PREFERENCES.inputMode,
+  };
+}
+
+export class SolvePreferenceRepository {
+  constructor(
+    private readonly storage: SolvePreferenceStorage | null =
+      browserStorage(),
+  ) {}
+
+  load(): SolvePreferencesV1 {
+    if (!this.storage) {
+      return { ...DEFAULT_SOLVE_PREFERENCES };
+    }
+    try {
+      const raw = this.storage.getItem(SOLVE_PREFERENCE_STORAGE_KEY);
+      return raw
+        ? normalizeSolvePreferences(JSON.parse(raw) as unknown)
+        : { ...DEFAULT_SOLVE_PREFERENCES };
+    } catch {
+      return { ...DEFAULT_SOLVE_PREFERENCES };
+    }
+  }
+
+  save(preferences: SolvePreferencesV1): SolvePreferencesV1 {
+    const normalized = normalizeSolvePreferences(preferences);
+    try {
+      this.storage?.setItem(
+        SOLVE_PREFERENCE_STORAGE_KEY,
+        JSON.stringify(normalized),
+      );
+    } catch {
+      // Keep selectors usable when browser storage is unavailable.
+    }
+    return { ...normalized };
+  }
+}

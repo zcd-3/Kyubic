@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import { HistorySidebar } from "../history/HistorySidebar";
+import { HistoryGroupRepository } from "../history/HistoryGroupRepository";
 import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import type { SolveRepository } from "../records/SolveRepository";
 import { ReplayPage } from "../replay/ReplayPage";
@@ -16,6 +17,10 @@ import {
   type SolveSessionController,
 } from "../session/solveSessionController";
 import { SolvePage } from "../solve/SolvePage";
+import {
+  SolvePreferenceRepository,
+  type SolvePreferencesV1,
+} from "../solve/SolvePreferenceRepository";
 import type {
   AiReplayAnalysis,
   SolveGroup,
@@ -48,6 +53,20 @@ export function App(): React.JSX.Element {
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
+  const solvePreferenceRepositoryRef =
+    useRef<SolvePreferenceRepository | null>(null);
+  if (!solvePreferenceRepositoryRef.current) {
+    solvePreferenceRepositoryRef.current =
+      new SolvePreferenceRepository();
+  }
+  const [solvePreferences, setSolvePreferences] =
+    useState<SolvePreferencesV1>(() =>
+      solvePreferenceRepositoryRef.current?.load() ?? {
+        version: 1,
+        method: "cfop",
+        inputMode: "keyboard",
+      },
+    );
   const [records, setRecords] = useState<SolveRecord[]>([]);
   const [selectedRecord, setSelectedRecord] =
     useState<SolveRecord | null>(null);
@@ -58,8 +77,15 @@ export function App(): React.JSX.Element {
     useState<SessionStatus>("ready");
   const [sessionMethod, setSessionMethod] =
     useState<SolveMethod>("cfop");
+  const historyGroupRepositoryRef =
+    useRef<HistoryGroupRepository | null>(null);
+  if (!historyGroupRepositoryRef.current) {
+    historyGroupRepositoryRef.current = new HistoryGroupRepository();
+  }
   const [historyGroup, setHistoryGroup] =
-    useState<SolveGroup>(1);
+    useState<SolveGroup>(() =>
+      historyGroupRepositoryRef.current?.load() ?? 1,
+    );
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -140,7 +166,9 @@ export function App(): React.JSX.Element {
             cfopCrossColors: settings.methods.cfop.crossColors,
             bldSettings: settings.methods.bld,
             bldScrambleGenerator: new BldScrambleClient(),
-            recordGroup: 1,
+            recordGroup: historyGroup,
+            initialMethod: solvePreferences.method,
+            initialInputMode: solvePreferences.inputMode,
           },
         );
         unsubscribeSession = createdController.subscribe((session) => {
@@ -276,6 +304,18 @@ export function App(): React.JSX.Element {
     controller?.reset();
   };
 
+  const saveSolvePreferences = (
+    patch: Partial<SolvePreferencesV1>,
+  ): void => {
+    setSolvePreferences((current) =>
+      solvePreferenceRepositoryRef.current?.save({
+        ...current,
+        ...patch,
+        version: 1,
+      }) ?? { ...current, ...patch, version: 1 },
+    );
+  };
+
   const saveAiAnalysis = async (
     recordId: string,
     analysis: AiReplayAnalysis,
@@ -326,10 +366,14 @@ export function App(): React.JSX.Element {
         onClear={() => void clearRecords()}
         group={historyGroup}
         onGroupChange={(group) => {
-          setHistoryGroup(group);
-          controller.setRecordGroup(group);
+          const savedGroup =
+            historyGroupRepositoryRef.current?.save(group) ?? group;
+          setHistoryGroup(savedGroup);
+          controller.setRecordGroup(savedGroup);
           setSelectedRecord((current) =>
-            current && getSolveGroup(current) !== group ? null : current,
+            current && getSolveGroup(current) !== savedGroup
+              ? null
+              : current,
           );
         }}
       />
@@ -338,6 +382,14 @@ export function App(): React.JSX.Element {
           controller={controller}
           settings={settings}
           onSaveSettings={saveSettings}
+          onMethodChange={(method) =>
+            saveSolvePreferences({
+              method: method === "bld" ? "bld" : "cfop",
+            })
+          }
+          onInputModeChange={(inputMode) =>
+            saveSolvePreferences({ inputMode })
+          }
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
         />

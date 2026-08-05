@@ -9,7 +9,10 @@ import {
   type EdgeBufferSticker,
 } from "../bld/bldTypes";
 import { validFrontColors } from "../orientation/fixedOrientation";
-import type { AppSettingsV2 } from "./appSettings";
+import type {
+  AppSettingsV2,
+  BldRecommendedCodeCloseTime,
+} from "./appSettings";
 
 const COLOR_LABELS: Record<CfopCrossColor, string> = {
   white: "白色",
@@ -54,6 +57,10 @@ export function SettingsDialog({
   const [frontColor, setFrontColor] = useState<CubeColor>(
     settings.methods.bld.orientation.front,
   );
+  const [recommendedCodeCloseTime, setRecommendedCodeCloseTime] =
+    useState<BldRecommendedCodeCloseTime>(
+      settings.display.bldRecommendedCodeCloseTime,
+    );
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
@@ -64,7 +71,9 @@ export function SettingsDialog({
     edgeBuffer !== settings.methods.bld.edgeBuffer ||
     cornerBuffer !== settings.methods.bld.cornerBuffer ||
     upColor !== settings.methods.bld.orientation.up ||
-    frontColor !== settings.methods.bld.orientation.front;
+    frontColor !== settings.methods.bld.orientation.front ||
+    recommendedCodeCloseTime !==
+      settings.display.bldRecommendedCodeCloseTime;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -113,6 +122,9 @@ export function SettingsDialog({
               version: 2,
               ai: {
                 enabled: aiEnabled,
+              },
+              display: {
+                bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
               },
               methods: {
                 cfop: {
@@ -253,6 +265,22 @@ export function SettingsDialog({
                     {CUBE_COLOR_LABELS[color]}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label>
+              <span>推荐code关闭时间</span>
+              <select
+                value={recommendedCodeCloseTime}
+                onChange={(event) =>
+                  setRecommendedCodeCloseTime(
+                    event.currentTarget
+                      .value as BldRecommendedCodeCloseTime,
+                  )
+                }
+              >
+                <option value="scramble-complete">打乱完成</option>
+                <option value="inspection-complete">结束观察</option>
+                <option value="never">不关闭</option>
               </select>
             </label>
           </div>

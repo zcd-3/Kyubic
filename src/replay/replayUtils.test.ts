@@ -5,6 +5,7 @@ import {
   findMoveIndexByTime,
   findReplayMoveIndexByTime,
   formatTps,
+  getReplayCumulativeTimeMs,
   realTimeToCubingTime,
 } from "./replayUtils";
 
@@ -78,5 +79,20 @@ describe("replayUtils", () => {
     expect(formatTps(10, 2000)).toBe("5.00");
     expect(formatTps(0, 2000)).toBe("—");
     expect(formatTps(10, 0)).toBe("—");
+  });
+
+  it("adds pre-solve inspection only to BLD cumulative time", () => {
+    expect(
+      getReplayCumulativeTimeMs(
+        { method: "cfop", inspectionMs: 12_000 },
+        2_500,
+      ),
+    ).toBe(2_500);
+    expect(
+      getReplayCumulativeTimeMs(
+        { method: "bld", inspectionMs: 12_000 },
+        2_500,
+      ),
+    ).toBe(14_500);
   });
 });

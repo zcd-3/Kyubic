@@ -80,14 +80,14 @@ describe("moveInputCombiner", () => {
     ).toMatchObject({ move: "M'", effectiveAt: 220, sequence: 4 });
     expect(
       combineSimultaneousSliceMoves(
-        bluetoothEvent("F", 300, 5),
-        bluetoothEvent("B'", 320, 6),
+        bluetoothEvent("F'", 300, 5),
+        bluetoothEvent("B", 320, 6),
       ),
     ).toMatchObject({ move: "S", effectiveAt: 320, sequence: 6 });
     expect(
       combineSimultaneousSliceMoves(
-        bluetoothEvent("B", 400, 7),
-        bluetoothEvent("F'", 420, 8),
+        bluetoothEvent("B'", 400, 7),
+        bluetoothEvent("F", 420, 8),
       ),
     ).toMatchObject({ move: "S'", effectiveAt: 420, sequence: 8 });
     expect(

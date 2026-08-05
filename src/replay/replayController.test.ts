@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import type { CfopStepId, SolveRecord, SolveStep } from "../types/records";
+import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { createReplayController } from "./replayController";
 
 const ids: CfopStepId[] = [
@@ -103,6 +104,56 @@ describe("ReplayController CFOP steps", () => {
     controller.seekToStep("f2l-2");
     expect(controller.getState().currentTimeMs).toBe(100);
     expect(controller.getState().playing).toBe(false);
+    controller.destroy();
+  });
+
+  it("seeks dynamic BLD step ids through the shared step API", async () => {
+    const bldRecord = record();
+    bldRecord.method = "bld";
+    bldRecord.steps = [
+      {
+        ...step("cross", 0),
+        id: "bld-1",
+        kind: "bld-edge-cycle",
+        label: "棱CH",
+      },
+      {
+        ...step("f2l-1", 1),
+        id: "bld-2",
+        kind: "bld-corner-cycle",
+        label: "角GH",
+      },
+    ];
+    bldRecord.bld = {
+      version: 2,
+      settings: structuredClone(DEFAULT_BLD_SETTINGS),
+      scrambleFilter: "manual",
+      solveCode: {
+        version: 1,
+        scheme: "chichu",
+        edges: ["C", "H"],
+        corners: ["G", "H"],
+        display: { edges: "CH", corners: "GH" },
+      },
+      progress: {
+        version: 1,
+        units: [],
+        trustedThroughMoveIndex: 1,
+      },
+    };
+    delete bldRecord.detectedCfopCrossColor;
+    delete bldRecord.cfopFrameId;
+
+    const controller = await createReplayController(
+      adapter(),
+      bldRecord,
+    );
+    expect(controller.getState().recordedDurationMs).toBe(700);
+    expect(controller.getState().durationMs).toBe(700);
+    expect(controller.segments[0].realVisualStartMs).toBe(0);
+    controller.seekToStep("bld-2");
+    expect(controller.getState().currentTimeMs).toBe(100);
+    expect(controller.getState().currentStepIndex).toBe(1);
     controller.destroy();
   });
 

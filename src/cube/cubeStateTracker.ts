@@ -10,6 +10,7 @@ export interface CubeStateTracker {
   matchesScramble(scramble: string): boolean;
   matchesAlg(alg: string): boolean;
   cloneState(): CubeState;
+  cloneSolvedState(): CubeState;
 }
 
 class CubingCubeStateTracker implements CubeStateTracker {
@@ -49,6 +50,10 @@ class CubingCubeStateTracker implements CubeStateTracker {
 
   cloneState(): CubeState {
     return this.pattern;
+  }
+
+  cloneSolvedState(): CubeState {
+    return this.kpuzzle.defaultPattern();
   }
 }
 

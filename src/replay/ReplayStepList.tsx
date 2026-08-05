@@ -3,7 +3,11 @@ import type {
   ReplayController,
   ReplayState,
 } from "./replayController";
-import { formatTime, formatTps } from "./replayUtils";
+import {
+  formatTime,
+  formatTps,
+  getReplayCumulativeTimeMs,
+} from "./replayUtils";
 import { isDnf } from "../records/solveResult";
 
 export function ReplayStepList({
@@ -22,6 +26,7 @@ export function ReplayStepList({
           <tr>
             <th scope="col">阶段</th>
             <th scope="col">时间</th>
+            <th scope="col">累计</th>
             <th scope="col">Inspect</th>
             <th scope="col">Execute</th>
             <th scope="col">步数</th>
@@ -35,6 +40,11 @@ export function ReplayStepList({
             <td>
               {isDnf(record) ? "DNF" : `${formatTime(record.durationMs)}s`}
             </td>
+            <td>
+              {formatTime(
+                getReplayCumulativeTimeMs(record, record.durationMs),
+              )}s
+            </td>
             <td>{formatTime(record.totalInspectMs)}s</td>
             <td>{formatTime(record.totalExecuteMs)}s</td>
             <td>{record.moves.length}</td>
@@ -43,7 +53,26 @@ export function ReplayStepList({
             </td>
             <td>—</td>
           </tr>
-          {record.steps.map((step, index) => {
+          {record.method === "bld" && (
+            <tr className="is-observation">
+              <th scope="row">观察</th>
+              <td>{formatTime(record.inspectionMs)}s</td>
+              <td>
+                {formatTime(getReplayCumulativeTimeMs(record, 0))}s
+              </td>
+              <td />
+              <td />
+              <td />
+              <td />
+              <td />
+            </tr>
+          )}
+          {record.steps.map((step, index) => ({ step, index }))
+            .filter(
+              ({ step }) =>
+                isDnf(record) || step.kind !== "bld-error",
+            )
+            .map(({ step, index }) => {
             const active = state.currentStepIndex === index;
             const completed =
               !step.skipped &&
@@ -52,6 +81,8 @@ export function ReplayStepList({
               state.currentTimeMs >= step.endMs;
             const statusLabel = step.skipped
               ? "跳过"
+              : step.kind === "bld-error"
+                ? "错误"
               : active
                 ? "当前"
                 : step.completion === "incomplete"
@@ -66,6 +97,7 @@ export function ReplayStepList({
                   active ? "is-current" : "",
                   completed ? "is-completed" : "",
                   step.skipped ? "is-skipped" : "",
+                  step.kind === "bld-error" ? "is-error" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -75,12 +107,7 @@ export function ReplayStepList({
                     type="button"
                     disabled={step.skipped}
                     onClick={() => {
-                      if (step.id === "full-solve") {
-                        controller.pause();
-                        controller.seekToTime(step.startMs);
-                      } else if (step.id !== "all") {
-                        controller.seekToStep(step.id);
-                      }
+                      controller.seekToStep(step.id);
                     }}
                   >
                     {step.label}
@@ -90,6 +117,13 @@ export function ReplayStepList({
                   {step.skipped
                     ? "—"
                     : `${formatTime(step.durationMs)}s`}
+                </td>
+                <td>
+                  {step.skipped
+                    ? "—"
+                    : `${formatTime(
+                        getReplayCumulativeTimeMs(record, step.endMs),
+                      )}s`}
                 </td>
                 <td>
                   {step.skipped
@@ -106,7 +140,7 @@ export function ReplayStepList({
                 <td>{statusLabel}</td>
               </tr>
             );
-          })}
+            })}
         </tbody>
       </table>
     </div>

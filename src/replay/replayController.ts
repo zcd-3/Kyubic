@@ -1,6 +1,5 @@
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
-import type { SolveRecord } from "../types/records";
-import type { CfopStepId } from "../types/records";
+import type { SolveRecord, SolveStepId } from "../types/records";
 import { resolveFixedOrientation } from "../orientation/fixedOrientation";
 import {
   buildReplaySegments,
@@ -31,7 +30,7 @@ export interface ReplayController {
   togglePlay(): void;
   seekToTime(timeMs: number): void;
   seekToMove(index: number): void;
-  seekToStep(stepId: CfopStepId): void;
+  seekToStep(stepId: SolveStepId): void;
   previousMove(): void;
   nextMove(): void;
   setSpeed(speed: PlaybackSpeed): void; 
@@ -257,7 +256,7 @@ export async function createReplayController(
     seekToTime(segment?.realEndMs ?? 0);
   }
 
-  function seekToStep(stepId: CfopStepId): void {
+  function seekToStep(stepId: SolveStepId): void {
     const step = record.steps.find((item) => item.id === stepId);
     if (!step || step.skipped) {
       return;

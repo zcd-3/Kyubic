@@ -45,9 +45,9 @@ export function combineSimultaneousSliceMoves(
     move = "M";
   } else if (pair.has("R:-1") && pair.has("L:1")) {
     move = "M'";
-  } else if (pair.has("F:1") && pair.has("B:-1")) {
-    move = "S";
   } else if (pair.has("F:-1") && pair.has("B:1")) {
+    move = "S";
+  } else if (pair.has("F:1") && pair.has("B:-1")) {
     move = "S'";
   } else if (pair.has("U:1") && pair.has("D:-1")) {
     move = "E";

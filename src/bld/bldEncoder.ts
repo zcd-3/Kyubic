@@ -12,6 +12,11 @@ interface OrbitPatternData {
   orientation: readonly number[];
 }
 
+export interface BldTransitionCode {
+  edgeTargets: string[];
+  cornerTargets: string[];
+}
+
 const EDGE_NAMES = [
   "UF", "UR", "UB", "UL", "DF", "DR",
   "DB", "DL", "FR", "FL", "BR", "BL",
@@ -186,6 +191,124 @@ function orbitCode(
       ) % stickerCount;
   }
   return code;
+}
+
+function hasSameOrbitData(
+  before: OrbitPatternData,
+  after: OrbitPatternData,
+): boolean {
+  return (
+    before.pieces.every(
+      (piece, position) => piece === after.pieces[position],
+    ) &&
+    before.orientation.every(
+      (value, position) => value === after.orientation[position],
+    )
+  );
+}
+
+function transitionTargets(
+  before: OrbitPatternData,
+  after: OrbitPatternData,
+  names: readonly string[],
+  buffer: string,
+  letters: Readonly<Record<string, string>>,
+): string[] | null {
+  const stickerCount = names[0].length;
+  const { position: bufferPosition, stickerIndex: bufferStickerIndex } =
+    stickerPosition(buffer, names);
+  const targetStickers = names.flatMap((name) =>
+    Array.from(
+      { length: stickerCount },
+      (_, index) => rotateName(name, index),
+    ),
+  ).filter(
+    (sticker) =>
+      stickerPosition(sticker, names).position !== bufferPosition,
+  );
+
+  function swapTarget(
+    data: OrbitPatternData,
+    targetSticker: string,
+  ): OrbitPatternData {
+    const pieces = [...data.pieces];
+    const orientation = [...data.orientation];
+    const {
+      position: targetPosition,
+      stickerIndex: targetStickerIndex,
+    } = stickerPosition(targetSticker, names);
+    const bufferPiece = pieces[bufferPosition];
+    const bufferOrientation = orientation[bufferPosition];
+    const targetPiece = pieces[targetPosition];
+    const targetOrientation = orientation[targetPosition];
+    pieces[bufferPosition] = targetPiece;
+    orientation[bufferPosition] =
+      (
+        targetStickerIndex +
+        targetOrientation -
+        bufferStickerIndex +
+        stickerCount
+      ) % stickerCount;
+    pieces[targetPosition] = bufferPiece;
+    orientation[targetPosition] =
+      (
+        bufferStickerIndex +
+        bufferOrientation -
+        targetStickerIndex +
+        stickerCount
+      ) % stickerCount;
+    return { pieces, orientation };
+  }
+
+  for (const firstSticker of targetStickers) {
+    const afterFirst = swapTarget(before, firstSticker);
+    for (const secondSticker of targetStickers) {
+      if (!hasSameOrbitData(swapTarget(afterFirst, secondSticker), after)) {
+        continue;
+      }
+      const firstTarget = letters[firstSticker];
+      const secondTarget = letters[secondSticker];
+      if (firstTarget && secondTarget) {
+        return [firstTarget, secondTarget];
+      }
+    }
+  }
+  return null;
+}
+
+export function detectBldTransitionCode(
+  before: CubeState,
+  after: CubeState,
+  settings: BldSettingsV1,
+): BldTransitionCode | null {
+  const beforeEdges = before.patternData.EDGES as OrbitPatternData;
+  const afterEdges = after.patternData.EDGES as OrbitPatternData;
+  const beforeCorners = before.patternData.CORNERS as OrbitPatternData;
+  const afterCorners = after.patternData.CORNERS as OrbitPatternData;
+  const edgesUnchanged = hasSameOrbitData(beforeEdges, afterEdges);
+  const cornersUnchanged = hasSameOrbitData(beforeCorners, afterCorners);
+
+  if (cornersUnchanged && !edgesUnchanged) {
+    const edgeTargets = transitionTargets(
+      beforeEdges,
+      afterEdges,
+      EDGE_NAMES,
+      settings.edgeBuffer,
+      EDGE_LETTERS,
+    );
+    return edgeTargets ? { edgeTargets, cornerTargets: [] } : null;
+  }
+  if (edgesUnchanged && !cornersUnchanged) {
+    const cornerTargets = transitionTargets(
+      beforeCorners,
+      afterCorners,
+      CORNER_NAMES,
+      settings.cornerBuffer,
+      CORNER_LETTERS,
+    );
+    return cornerTargets ? { edgeTargets: [], cornerTargets } : null;
+  }
+  return null;
 }
 
 function formatPairs(code: readonly string[]): string {

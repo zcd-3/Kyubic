@@ -1,6 +1,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import type { SolveRecord } from "../types/records";
+import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { LocalSolveRepository } from "./LocalSolveRepository";
 
 function record(
@@ -129,6 +130,71 @@ describe("LocalSolveRepository", () => {
 
     const second = new LocalSolveRepository(factory, databaseName);
     expect(await second.getById("one")).toEqual(expected);
+  });
+
+  it("persists Phase 6 BLD steps and reconstruction code", async () => {
+    const factory = new IDBFactory();
+    const databaseName = "bld-progress-records";
+    const repository = new LocalSolveRepository(factory, databaseName);
+    const expected: SolveRecord = {
+      ...record("bld", "2026-07-30T01:00:00.000Z"),
+      method: "bld",
+      resultTimeMs: 1800,
+      steps: [
+        {
+          id: "bld-1",
+          kind: "bld-edge-cycle",
+          label: "棱CH",
+          startMoveIndex: 0,
+          endMoveIndex: 0,
+          startMs: 0,
+          endMs: 1000,
+          durationMs: 1000,
+          inspectMs: 0,
+          executeMs: 1000,
+          moveCount: 1,
+          skipped: false,
+          completion: "completed",
+        },
+      ],
+      bld: {
+        version: 2,
+        settings: structuredClone(DEFAULT_BLD_SETTINGS),
+        solveCode: {
+          version: 1,
+          scheme: "chichu",
+          corners: [],
+          edges: ["C", "H"],
+          display: { corners: "已复原", edges: "CH" },
+        },
+        scrambleFilter: "manual",
+        progress: {
+          version: 1,
+          trustedThroughMoveIndex: 0,
+          units: [
+            {
+              id: "player-1",
+              kind: "edge-cycle",
+              label: "棱CH",
+              edgeTargets: ["C", "H"],
+              cornerTargets: [],
+              source: "player",
+              stepId: "bld-1",
+            },
+          ],
+        },
+      },
+    };
+    delete expected.detectedCfopCrossColor;
+    delete expected.cfopFrameId;
+
+    await repository.save(expected);
+
+    const restored = await new LocalSolveRepository(
+      factory,
+      databaseName,
+    ).getById("bld");
+    expect(restored).toEqual(expected);
   });
 
   it("lists newest records first", async () => {

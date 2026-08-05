@@ -4,7 +4,10 @@ import type {
   AiReplayAnalysis,
   SolveRecord,
 } from "../types/records";
-import { isCfopSolveRecord } from "../types/records";
+import {
+  isBldSolveRecord,
+  isCfopSolveRecord,
+} from "../types/records";
 import type { AppSettingsV2 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
@@ -18,6 +21,8 @@ import { ReplayCubeViewer } from "./ReplayCubeViewer";
 import { ReplayMoveList } from "./ReplayMoveList";
 import { ReplayTimeline } from "./ReplayTimeline";
 import { ReplayStepList } from "./ReplayStepList";
+import { BldReplayAiPlaceholder } from "./BldReplayAiPlaceholder";
+import { BldReplayCode } from "./BldReplayCode";
 import { formatTime } from "./replayUtils";
 
 function formatCompletedAt(value: string): string {
@@ -99,6 +104,10 @@ export function ReplayPage({
         {record.method === "bld" ? (
           <dl>
             <div>
+              <dt>完成时间</dt>
+              <dd>{formatCompletedAt(record.completedAt)}</dd>
+            </div>
+            <div>
               <dt>总时间</dt>
               <dd>
                 {isDnf(record)
@@ -144,17 +153,8 @@ export function ReplayPage({
 
       <div className="replay-content">
         <div className="replay-scramble">{record.scramble}</div>
-        {record.method === "bld" && record.bld ? (
-          <dl className="bld-solving-code replay-bld-code">
-            <div>
-              <dt>棱编码</dt>
-              <dd>{record.bld.solveCode.display.edges}</dd>
-            </div>
-            <div>
-              <dt>角编码</dt>
-              <dd>{record.bld.solveCode.display.corners}</dd>
-            </div>
-          </dl>
+        {isBldSolveRecord(record) ? (
+          <BldReplayCode record={record} />
         ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />
         {state && controller ? (
@@ -172,7 +172,7 @@ export function ReplayPage({
               />
               <ReplayControls state={state} controller={controller} />
             </div>
-            {isCfopSolveRecord(record) ? (
+            {isCfopSolveRecord(record) || isBldSolveRecord(record) ? (
               <ReplayStepList
                 record={record}
                 state={state}
@@ -196,6 +196,9 @@ export function ReplayPage({
                   onSaveAiAnalysis(record.id, analysis)
                 }
               />
+            ) : null}
+            {isBldSolveRecord(record) ? (
+              <BldReplayAiPlaceholder record={record} />
             ) : null}
           </>
         ) : (

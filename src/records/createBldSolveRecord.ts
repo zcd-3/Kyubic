@@ -1,9 +1,16 @@
-import type { SolveOutcome, SolveRecord, SolveStep } from "../types/records";
+import type { BldProgressAnalysisResult } from "../bld/bldProgressTypes";
+import type {
+  SolveOutcome,
+  SolvePause,
+  SolveRecord,
+  SolveStep,
+} from "../types/records";
 import type { SolveSession } from "../types/session";
 import { analyzeSolveTiming } from "./timingAnalysis";
 
 export function createBldSolveRecord(
   session: SolveSession,
+  analysis: BldProgressAnalysisResult,
   outcome: SolveOutcome = "completed",
 ): SolveRecord {
   if (!session.bld?.solveCode) {
@@ -14,20 +21,18 @@ export function createBldSolveRecord(
       ? session.durationMs
       : (session.solveMoves.at(-1)?.tMs ?? session.durationMs);
   const timing = analyzeSolveTiming(session.solveMoves);
-  const step: SolveStep = {
-    id: "all",
-    label: "All",
-    startMoveIndex: 0,
-    endMoveIndex: Math.max(0, session.solveMoves.length - 1),
-    startMs: 0,
-    endMs: durationMs,
-    durationMs,
-    inspectMs: timing.pauseDurationMs,
-    executeMs: Math.max(0, durationMs - timing.pauseDurationMs),
-    moveCount: session.solveMoves.length,
-    skipped: false,
-    completion: outcome === "completed" ? "completed" : "incomplete",
-  };
+  const steps = createBldSteps(
+    analysis,
+    timing.pauses,
+  );
+  const totalInspectMs = steps.reduce(
+    (total, step) => total + step.inspectMs,
+    0,
+  );
+  const totalExecuteMs = steps.reduce(
+    (total, step) => total + step.executeMs,
+    0,
+  );
   return {
     id: crypto.randomUUID(),
     method: "bld",
@@ -56,20 +61,76 @@ export function createBldSolveRecord(
     durationMs,
     pauseDurationMs: timing.pauseDurationMs,
     pauseThresholdMs: timing.pauseThresholdMs,
-    totalInspectMs: timing.pauseDurationMs,
-    totalExecuteMs: Math.max(0, durationMs - timing.pauseDurationMs),
+    totalInspectMs,
+    totalExecuteMs,
     totalSessionMs: durationMs,
     timingEstimateVersion: 1,
     pauses: timing.pauses,
     moves: session.solveMoves.map((move) => ({ ...move })),
-    steps: [step],
+    steps,
     bld: {
-      version: 1,
+      version: 2,
       settings: structuredClone(session.bld.settings),
       solveCode: structuredClone(session.bld.solveCode),
       scrambleFilter: session.bld.scrambleFilter,
+      progress: structuredClone(analysis.progress),
     },
-    diagnostics: [...session.inputDiagnostics],
+    diagnostics: [
+      ...session.inputDiagnostics,
+      ...analysis.diagnostics,
+    ],
     completedAt: new Date().toISOString(),
   };
+}
+
+function createBldSteps(
+  analysis: BldProgressAnalysisResult,
+  pauses: readonly SolvePause[],
+): SolveStep[] {
+  const steps = analysis.detectedSteps.map<SolveStep>((detected) => {
+    const durationMs = Math.max(detected.endMs - detected.startMs, 0);
+    return {
+      id: detected.id,
+      kind: detected.kind,
+      label: detected.label,
+      startMoveIndex: detected.startMoveIndex,
+      endMoveIndex: detected.endMoveIndex,
+      startMs: detected.startMs,
+      endMs: detected.endMs,
+      durationMs,
+      inspectMs: 0,
+      executeMs: durationMs,
+      moveCount: Math.max(
+        detected.endMoveIndex - detected.startMoveIndex + 1,
+        0,
+      ),
+      skipped: false,
+      completion:
+        detected.kind === "bld-error" ? "incomplete" : "completed",
+    };
+  });
+
+  for (const pause of pauses) {
+    const owner = findPauseOwner(steps, pause);
+    if (!owner) {
+      continue;
+    }
+    owner.inspectMs += pause.durationMs;
+    owner.executeMs = Math.max(
+      owner.durationMs - owner.inspectMs,
+      0,
+    );
+  }
+  return steps;
+}
+
+function findPauseOwner(
+  steps: readonly SolveStep[],
+  pause: SolvePause,
+): SolveStep | undefined {
+  return steps.find(
+    (step) =>
+      pause.beforeMoveIndex >= step.startMoveIndex &&
+      pause.beforeMoveIndex <= step.endMoveIndex,
+  );
 }

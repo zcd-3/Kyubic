@@ -1,396 +1,399 @@
-# Cube Pulse 功能流程
+# Kyubey 功能流程
 
-> 本文描述 **当前工作树** 中已经接线的行为，而不是计划文档中的目标设计。
-> 快照：`main` 分支，基准提交 `2e4784f`，包含尚未提交的 Phase 2 代码。
+> 本文描述当前工作区中已经接线的行为，而不是阶段计划中的目标设计。
+>
+> 源码快照：`main` 分支，基准提交 `a4def7f`，并包含当前工作区尚未提交的 Phase 5/6
+> 实现。本文只根据源码做静态流程核对。
 
 ## 1. 产品与运行时概览
 
-Cube Pulse 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用。用户可以用键盘、调试按钮或 Moyu WeiLong V10 AI 蓝牙魔方完成打乱和复原；应用实时维护逻辑魔方状态，在复原后生成带 CFOP 分段、停顿估算和逐步时间戳的记录，并切换到回放页面。
-
-应用没有后端。复原记录只保存在当前 React 页面状态中；`SolveRepository` 虽然预留了持久化接口，当前注入的是空实现。蓝牙设备的 MAC 地址是例外：连接成功后会按浏览器设备 ID 保存到 `localStorage`，用于下次连接。
+Kyubey 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用。当前支持 CFOP 和 BLD，
+Roux 仍为禁用占位。键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙魔方最终都会产生统一的
+动作事件，由 `SolveSessionController` 驱动逻辑魔方、会话状态和记录生成；
+`CubingPlayerAdapter` 只负责 3D 动画。
 
 ```mermaid
 flowchart LR
-    UI["SolvePage<br/>用户操作"]
-    INPUT["键盘 / 调试按钮 /<br/>蓝牙输入"]
-    CTRL["SolveSessionController<br/>流程编排与状态机"]
-    STATE["CubeStateTracker<br/>逻辑魔方状态"]
-    PLAYER["CubingPlayerAdapter<br/>3D 动画"]
-    CFOP["CFOP Analyzer<br/>阶段检测"]
-    RECORD["SolveRecord<br/>内存记录"]
-    REPLAY["ReplayController<br/>真实时间轴回放"]
+    UI["SolvePage / 用户操作"]
+    INPUT["键盘 / 调试按钮 / 蓝牙"]
+    CTRL["SolveSessionController"]
+    STATE["CubeStateTracker / 逻辑状态"]
+    PLAYER["CubingPlayerAdapter / 动画"]
+    CFOP["CFOP Analyzer"]
+    BLD["BLD Progress Analyzer"]
+    RECORD["LocalSolveRepository / IndexedDB"]
+    REPLAY["ReplayController / 真实时间回放"]
 
-    UI --> INPUT
-    INPUT --> CTRL
+    UI --> INPUT --> CTRL
     CTRL --> STATE
     CTRL --> PLAYER
     STATE --> CFOP
-    CTRL --> RECORD
+    CTRL --> BLD
     CFOP --> RECORD
-    RECORD --> REPLAY
-    REPLAY --> PLAYER
+    BLD --> RECORD
+    RECORD --> REPLAY --> PLAYER
 ```
 
-关键装配点见 [`src/app/App.tsx`](../src/app/App.tsx#L13-L94)，核心编排接口见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L43-L68)。
+核心装配点是 [`src/app/App.tsx`](../src/app/App.tsx)，会话编排位于
+[`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts)。
 
-## 2. 会话状态机
+## 2. 启动、状态与数据所有权
 
-当前会话只有六个状态，没有独立的 `countdown` 状态：
+### 2.1 启动链
+
+1. [`src/main.tsx`](../src/main.tsx) 挂载 React `App`。
+2. `App` 加载设置、上次选择的模式/输入和历史组别。
+3. `App` 创建 `LocalSolveRepository` 并从 IndexedDB 读取历史记录。
+4. `createCubeStateTracker()` 异步加载 3×3 `KPuzzle`。
+5. `App` 创建唯一的 `SolveSessionController`，注入记录仓库、CFOP 设置、BLD 设置、
+   两种打乱生成器和完成/保存失败回调。
+6. `SolvePage` 订阅 controller；选择历史记录或新记录保存成功时，`ReplayPage` 作为非模态
+   子窗口打开。
+
+### 2.2 会话状态机
 
 ```mermaid
 stateDiagram-v2
     [*] --> ready
-    ready --> scrambling: 生成或提交打乱
-    scrambling --> correcting: 输入与目标打乱不符
-    correcting --> scrambling: 偏差已抵消
-    scrambling --> inspection: 打乱完成且状态一致
-    inspection --> solving: 收到第一转
-    solving --> finished: 逻辑魔方已复原
-    finished --> ready: 返回或 Reset
-
-    ready --> ready: Reset
-    scrambling --> ready: Reset
-    correcting --> ready: Reset
-    inspection --> ready: Reset
-    solving --> ready: Reset
+    ready --> ready: 生成打乱 / 按正确 token 输入
+    ready --> correcting: 输入偏离目标
+    correcting --> ready: 回到正确前缀
+    ready --> inspection: token 与最终 CubeState 都正确
+    inspection --> solving: 第一转
+    inspection --> ready: 观察阶段 DNF 后重置下一局
+    solving --> ready: solved 或 DNF 后重置下一局
 ```
 
-| 状态 | 用户可见含义 | 核心行为 |
+当前 `SessionStatus` 只有 `ready`、`correcting`、`inspection` 和 `solving`；打乱正在生成、
+可输入或失败由独立的 `scrambleLoadState` 表示，完成后也没有常驻的 `finished` 状态。记录会
+交给 App 打开复盘，controller 同时回到 `ready` 准备下一局。
+
+`Reset`、切换方法和保存了实际变更的设置都会重建运行时状态。切换 CFOP/BLD 时会清空
+`cfopInitialState`、`bldInitialState`、分析器、计时器和未完成的边界，防止上一局或上一种
+方法的阶段进度泄漏到下一局。
+
+### 2.3 持久化边界
+
+| 数据 | 所有者 | 存储 |
 |---|---|---|
-| `ready` | 等待开始 | 可选择输入模式、生成随机打乱或提交手动打乱 |
-| `scrambling` | 正在按目标序列打乱 | 逐 token 校验输入并更新 3D/逻辑魔方 |
-| `correcting` | 打乱发生偏差 | 计算并显示抵消动作，直到回到已完成的打乱前缀 |
-| `inspection` | 正式观察 | 记录观察起点；第一转同时结束观察并开始复原计时 |
-| `solving` | 正在复原 | 记录动作时间、更新 CFOP 里程碑、检测 solved |
-| `finished` | 已完成 | 生成记录，等待动画追平后进入回放 |
+| CFOP/BLD 记录、动作、阶段、AI 结果 | `LocalSolveRepository` | IndexedDB |
+| CFOP 底色、BLD buffer/固定朝向、AI 开关、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| 当前 CFOP/BLD 方法与键盘/蓝牙输入 | `SolvePreferenceRepository` | `localStorage` |
+| 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
+| Moyu 设备身份 | 蓝牙 identity 模块 | `localStorage` |
+| 当前会话和 3D 动画 | controller / adapter | 内存 |
 
-状态定义见 [`src/types/session.ts`](../src/types/session.ts#L10-L17)，状态文案见 [`src/solve/StatusMessage.tsx`](../src/solve/StatusMessage.tsx#L3-L15)。
+现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
+本地数据；用户可见项目名为 Kyubey。
 
-## 3. 启动与页面切换
+## 3. 统一输入、打乱与计时
 
-### 3.1 启动
+### 3.1 输入事件
 
-1. `main.tsx` 挂载 React `App`。
-2. `App` 异步加载 cubing.js 的 3×3 `KPuzzle`，创建 `CubeStateTracker`。
-3. `App` 创建唯一的 `SolveSessionController`，并注入：
-   - 逻辑状态跟踪器；
-   - `NoopSolveRepository`；
-   - 完成回调。
-4. `SolvePage` 订阅 controller 状态，并把 3D 播放器 adapter 回注给 controller。
-5. 初始化失败时显示引擎错误；尚未完成时显示启动状态。
+所有输入最终转换为 `MoveInputEvent`。`receivedAt` 表示浏览器收到事件的时刻；蓝牙还可
+提供拟合到浏览器单调时钟的 `effectiveAt`、设备时间戳和包序号。计时优先使用
+`effectiveAt`，并保证每个 `tMs` 不小于前一个动作。
 
-入口见 [`src/main.tsx`](../src/main.tsx#L1-L5)，异步装配见 [`src/app/App.tsx`](../src/app/App.tsx#L19-L48)，逻辑魔方加载见 [`src/cube/cubeStateTracker.ts`](../src/cube/cubeStateTracker.ts#L52-L55)。
+蓝牙动作进入业务逻辑前还会经过：
 
-### 3.2 从实战页进入回放页
+1. 协议解密、包计数和丢包检查；
+2. 设备时间轴与 `performance.now()` 的拟合；
+3. 固定朝向下的“设备面 -> 逻辑面”映射；
+4. 50 ms 窗口内两侧相反转动合成 `M`、`S` 或 `E`；
+5. 180 ms 窗口内同面同向转动合成 `X2`。
 
-复原完成回调把新 `SolveRecord` 写入 `currentRecord`，并将 `view` 从 `solve` 切为 `replay`。返回实战页时，先执行 `controller.reset()`，再切回 `solve`。这里使用本地状态切换，没有 React Router。
+逻辑动作写入 `CubeStateTracker` 和记录；用于还原蓝牙原始运动的动画动作可单独发送给
+`CubingPlayerAdapter`。因此阶段判定使用规范化后的逻辑序列，不依赖动画队列。
 
-为避免切页时销毁实时页的 3D 实例，`SolvePage` 会被隐藏而不是卸载；`ReplayPage` 则只在回放状态下挂载。见 [`src/app/App.tsx`](../src/app/App.tsx#L71-L93)。
+### 3.2 打乱校验与纠错
 
-## 4. 发起打乱
+打乱 token 匹配只是第一层检查。全部 token 完成后，controller 还会比较当前逻辑
+`CubeState` 与目标打乱状态：
 
-用户有两条入口：
+- 两者一致且不是 solved：保存本局初始状态，进入 `inspection`；
+- 一致但仍 solved：返回 `ready`，要求更换打乱；
+- 不一致：进入 `correcting`，根据偏差动作计算抵消序列。
 
-- **随机打乱**：`CubingScrambleGenerator` 调用 `randomScrambleForEvent("333")`。
-- **手动打乱**：`ManualScrambleGenerator` 先解析并规范化输入，只接受 `moveNormalizer` 支持的动作。
+这个初始状态随后分别成为 CFOP 里程碑重放或 BLD 实际阶段判定的起点。
 
-两条入口最终都调用 `controller.beginScramble(scramble)`：
+### 3.3 观察、复原与结束
 
-1. 蓝牙模式下先检查设备是否已连接。
-2. 清理未完成的定时器。
-3. 将打乱字符串解析为 `ScrambleToken[]`。
-4. 重置逻辑魔方、蓝牙面映射和 3D 魔方。
-5. 保留当前复原方法、输入模式和蓝牙连接信息。
-6. 将会话切换为 `scrambling`。
+进入观察后记录 `inspectionStartedAt`。第一转的 `tMs` 固定为 0，同时记录正式观察时长并
+切到 `solving`。逻辑状态 solved 后，controller 会等待双转合并窗口或立即结束；用户也可
+在观察或复原期间点击 DNF。
 
-页面入口见 [`src/solve/SolvePage.tsx`](../src/solve/SolvePage.tsx#L50-L83)，生成器见 [`src/scramble/cubingScrambleGenerator.ts`](../src/scramble/cubingScrambleGenerator.ts#L4-L8) 和 [`src/scramble/manualScrambleGenerator.ts`](../src/scramble/manualScrambleGenerator.ts#L4-L13)，会话初始化见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L172-L203)。
+`finishSolve()` 是两种方法的共同汇合点：冻结最终动作列表和时长，运行对应分析器，构造
+记录，通知 UI，重置下一局，再异步写入 IndexedDB。保存失败时保留记录并提供重试。
 
-## 5. 输入进入统一动作流
+## 4. CFOP 流程
 
-所有输入最终都转换为 `MoveInputEvent`：
+CFOP 只为设置中选中的白底和/或黄底创建 tracker。打乱完成时保存 `cfopInitialState` 和
+本局底色快照；结束时使用最终规范化动作列表重新播放一次，避免实时分析结果与双转合并后
+的动作索引不一致。
 
-```ts
-interface MoveInputEvent {
-  move: string;
-  receivedAt: number;
-  effectiveAt?: number;
-  source: "keyboard" | "debug-button" | "bluetooth" | "bluetooth-simulator";
-  sourceTimestampMs?: number;
-  sequence?: number;
-}
-```
+tracker 按依赖顺序检测 Cross、F2L1–F2L4、OLL 和 PLL/solved，并选择进度更可信的底色。
+`createSolveRecord()` 将七阶段、阶段停顿、动作时间戳、DNF 状态和诊断写入记录。
 
-`receivedAt` 是浏览器收到事件的时间；蓝牙输入还可以提供经过设备时钟拟合的 `effectiveAt`，计时逻辑优先使用后者。数据定义见 [`src/types/moves.ts`](../src/types/moves.ts#L25-L38)。
+复盘页提供：
 
-### 5.1 键盘与调试按钮
+- 玩家真实时间轴、阶段表和阶段跳转；
+- 仅以 `record.scramble` 与候选底色为输入的 Cross/XCross 求解；
+- 独立的候选公式 3D 演示器；
+- 启用后通过本地 Vite 代理调用的 DeepSeek 分析，并把结果写回同一条记录。
 
-键盘 adapter 监听 `U D L R F B M S E`；按住 `Shift` 产生逆时针动作，并忽略长按重复、输入框、文本框和按钮上的按键。调试按钮直接构造同一事件类型。二者都调用 `controller.handleInput()`。
+Cross/XCross 不读取玩家动作、阶段或成绩；BLD 不进入这条 CFOP 分析链。
 
-接线见 [`src/solve/SolvePage.tsx`](../src/solve/SolvePage.tsx#L28-L45)，键盘映射见 [`src/input/keyboardMoveInput.ts`](../src/input/keyboardMoveInput.ts#L19-L45)。
+## 5. BLD 开局流程
 
-### 5.2 蓝牙连接与同步
+### 5.1 设置与固定朝向
 
-```mermaid
-sequenceDiagram
-    actor User as 用户
-    participant UI as BluetoothConnectionPanel
-    participant BLE as MoyuAiV10Input
-    participant Cube as 实体魔方
-    participant Ctrl as SolveSessionController
+BLD 设置包含：
 
-    User->>UI: 选择设备
-    UI->>BLE: requestDevice()
-    BLE->>Cube: Web Bluetooth 选择 WCU_MY32*
-    alt 已记住 MAC
-        BLE->>BLE: 读取 localStorage
-    else 首次连接
-        UI->>User: 请求 MAC 地址
-    end
-    UI->>BLE: connect(mac)
-    BLE->>Cube: 建立 GATT / 开启通知
-    BLE->>Cube: 请求型号、状态、电量
-    Cube-->>BLE: 加密状态包
-    BLE->>BLE: 解密并验证初始状态为 solved
-    BLE-->>UI: connected
-    UI->>Ctrl: setBluetoothConnection()
-```
+- 彳亍编码；
+- 有方向的棱 buffer 与角 buffer；
+- 固定的朝上颜色和相邻的朝前颜色；
+- 推荐 code 在打乱完成、观察结束或永不自动关闭。
 
-连接只允许广播名以 `WCU_MY32` 开头的设备。MAC 用于构造协议加密参数；握手会读取型号、当前状态和电量，并要求实体魔方在连接前已复原。对应实现见 [`src/input/bluetooth/MoyuAiV10Input.ts`](../src/input/bluetooth/MoyuAiV10Input.ts#L132-L232)。
+[`src/orientation/fixedOrientation.ts`](../src/orientation/fixedOrientation.ts) 从 24 个合法中心
+朝向中解析 `rotationAlg`、设备面映射和每个逻辑面的颜色。这个朝向同时用于打乱、蓝牙、
+编码、记录、复盘和 3D 初始视角，是 BLD 的 domain 坐标，不是单纯相机偏好。
 
-动作通知的处理流程：
+### 5.2 筛选打乱与推荐 code
 
-1. 解密 20 字节数据包并做合理性校验。
-2. 用包计数器判断新增动作数；一次无法恢复超过 5 个动作时中断记录。
-3. 将包内动作和设备间隔倒序还原为发生顺序。
-4. `MoyuAiV10Clock` 把设备累计时间拟合到 `performance.now()` 时间轴。
-5. 逐动作发出带 `effectiveAt`、设备时间戳和序号的 `MoveInputEvent`。
+[`src/bld/bldScrambleWorker.ts`](../src/bld/bldScrambleWorker.ts) 在 Worker 中生成并筛选：
 
-动作恢复见 [`src/input/bluetooth/MoyuAiV10Input.ts`](../src/input/bluetooth/MoyuAiV10Input.ts#L386-L433)，时钟拟合见 [`src/input/bluetooth/moyuAiV10Clock.ts`](../src/input/bluetooth/moyuAiV10Clock.ts#L7-L42)。
+- 不筛选；
+- 棱块全复原，只练角；
+- 角块全复原，只练棱。
 
-### 5.3 蓝牙面映射、夹层转与双转
+Worker 返回的不是单独字符串，而是同一份 `{ scramble, filter, code, attemptCount }`。因此
+页面显示的打乱、筛选条件和彳亍推荐 code 属于同一个生成结果，不会错配。`Next`、Reset
+或方法切换会使旧请求失效。
 
-蓝牙事件进入会话后还会经过两层归一化：
+推荐 code 来自打乱后的完整状态，只用于玩家准备本局。它保存在
+`session.bld.solveCode`/`record.bld.solveCode`，但不传入 BLD 阶段分析器。
 
-- `BluetoothFaceMapper` 维护“设备面 → 世界面”的映射，使实体魔方发生整体中层旋转后，后续面动作仍对应屏幕中的逻辑方向。
-- 50 ms 内出现的两侧反向动作可合并为 `M`、`S` 或 `E`。
-- 180 ms 内同面同方向的连续两转可合并为一个逻辑 `X2`，记录和 CFOP 分析使用合并后的动作。
+### 5.3 打乱完成后的快照
 
-面映射见 [`src/input/bluetoothFaceMapper.ts`](../src/input/bluetoothFaceMapper.ts#L34-L99)，合并规则见 [`src/input/moveInputCombiner.ts`](../src/input/moveInputCombiner.ts#L4-L114)，会话接线见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L522-L666)。
-
-### 5.4 输入守卫
-
-controller 只在 `scrambling`、`correcting`、`inspection`、`solving` 状态接收动作，并拒绝：
-
-- controller 已销毁；
-- 输入流已被标记为无效；
-- 状态切换定时器尚未结束；
-- 输入来源与当前模式不匹配。
-
-每个有效动作都会先更新 `CubeStateTracker`，再追加到 3D 动画，最后按当前会话状态分派到打乱、纠错或计时逻辑。见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L533-L590)。
-
-## 6. 打乱校验与纠错
-
-### 6.1 正常打乱
-
-controller 使用当前 `scrambleIndex` 找到目标 token，并交给 `matchScrambleInput()`：
-
-- 输入与目标完全一致：token 标为 `completed`，游标前进。
-- 目标是 `X2`、用户只输入了第一转：token 标为 `pending`，等待同面同方向的第二转。
-- 其他情况：进入 `correcting`。
-
-token 判断见 [`src/scramble/scrambleMatcher.ts`](../src/scramble/scrambleMatcher.ts#L9-L57)，状态更新见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L283-L317)。
-
-所有 token 完成后，controller 不只相信输入序列，还会用逻辑魔方状态与目标打乱状态做一次最终比较：
-
-- 一致且不是 solved：初始化白底、黄底两套 CFOP analyzer，260 ms 后进入观察。
-- 一致但结果仍是 solved：回到 `ready`，要求更换打乱。
-- 不一致：进入纠错。
-
-双重校验见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L218-L264)。
-
-### 6.2 偏差纠错
-
-偏差动作先按相邻同面转动化简，再反转顺序并逐步求逆，得到抵消序列。例如 `R U` 的纠错提示为 `U' R'`。
-
-用户继续转动时，controller 每次都直接比较当前逻辑状态与“已经正确完成的打乱前缀”：
-
-- 已回到前缀状态：清空偏差和纠错提示，返回 `scrambling`。
-- 尚未回到：重新化简偏差并计算提示。
-- 提示超过 5 步：建议 Reset。
-
-算法见 [`src/scramble/correctionCalculator.ts`](../src/scramble/correctionCalculator.ts#L3-L50)，流程见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L266-L351)。
-
-## 7. 观察、计时与自动结束
-
-### 7.1 观察转计时
-
-打乱完成并等待 260 ms 动画稳定后：
-
-1. 状态切到 `inspection`。
-2. 记录 `inspectionStartedAt = performance.now()`。
-3. 第一转到达时，计算观察时长。
-4. 第一转的 `tMs` 固定为 `0`，并将其写入 `solveMoves`。
-5. 状态切到 `solving`，后续动作时间都相对第一转计算。
-
-蓝牙事件使用 `effectiveAt`，其他输入使用 `receivedAt`。每个新 `tMs` 都不会小于上一个动作的 `tMs`，保证时间轴单调。见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L402-L460)。
-
-### 7.2 逻辑状态与动画状态分离
-
-每个有效动作先同步更新两套状态：
-
-- `CubeStateTracker` 立即应用动作，负责打乱匹配和 solved 判断。
-- `CubingPlayerAdapter` 把动作追加到可视动画时间线，负责画面。
-
-因此复原完成不依赖动画是否已经播放完。逻辑跟踪见 [`src/cube/cubeStateTracker.ts`](../src/cube/cubeStateTracker.ts#L19-L50)，3D adapter 见 [`src/cube/cubingPlayerAdapter.ts`](../src/cube/cubingPlayerAdapter.ts#L98-L132)。
-
-### 7.3 自动结束与双转窗口
-
-逻辑状态变为 solved 后：
-
-- 如果最后一个逻辑动作已经是 `X2`，立即完成。
-- 如果最后一个动作是单转，等待 180 ms；这给第二个同面转动留出合并成 `X2` 的机会。
-- 窗口内收到可合并动作时继续；收到其他动作时，先按前一个 solved 状态结束，本次新动作不再计入记录。
-
-规则见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L463-L520)。
-
-## 8. CFOP 分析与记录生成
-
-### 8.1 CFOP 里程碑
-
-打乱完成时，应用保存打乱后的初始 `CubeState`，同时初始化白底和黄底两个候选 tracker。复原过程中，每个逻辑动作后检查：
-
-1. Cross；
-2. F2L 第 1～4 组；
-3. OLL；
-4. PLL / solved。
-
-F2L 只有在 Cross 已完成后才开始计数，OLL 只有在完整 F2L 后才成立。状态检查见 [`src/cfop/cfopStateInspector.ts`](../src/cfop/cfopStateInspector.ts#L25-L66)，里程碑顺序见 [`src/cfop/cfopProgressTracker.ts`](../src/cfop/cfopProgressTracker.ts#L10-L81)。
-
-完成时，controller 从保存的初始状态和最终 `solveMoves` **重新播放一次分析**，确保双转合并后的动作索引、时间戳和阶段边界一致。随后比较白底与黄底候选，以 F2L4、F2L1、Cross 的完成时间和非零阶段数选择更可信的底色；无法区分时默认白底并写入诊断。见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L353-L388) 和 [`src/cfop/detectCfopFrame.ts`](../src/cfop/detectCfopFrame.ts#L28-L76)。
-
-### 8.2 停顿与 Inspect / Execute
-
-相邻动作原始间隔达到 600 ms 时记为一个估算停顿。停顿结束点会减去一段标准转动动画时长，避免把动作执行动画误算为观察。停顿归属到“后一个动作所在的 CFOP 阶段”：
-
-- `step.inspectMs` 加上停顿；
-- `step.executeMs` 从阶段总时长中扣除停顿；
-- 正式观察时间加到第一个未跳过的阶段。
-
-这是一种基于动作事件间隔的估算，不是实体魔方直接测得的手部停顿。见 [`src/records/timingAnalysis.ts`](../src/records/timingAnalysis.ts#L5-L53) 和 [`src/cfop/createCfopSteps.ts`](../src/cfop/createCfopSteps.ts#L85-L107)。
-
-### 8.3 `SolveRecord`
-
-记录包含：
-
-- 输入模式、设备/协议、计时来源和丢包数；
-- 打乱、复原公式、正式观察和总复原时间；
-- 停顿、总 Inspect、总 Execute；
-- 每个带时间戳的动作；
-- Cross、F2L×4、OLL、PLL 七段；
-- 检测到的底色、CFOP frame 和诊断信息。
-
-记录组装见 [`src/records/createSolveRecord.ts`](../src/records/createSolveRecord.ts#L7-L75)，完整结构见 [`src/types/records.ts`](../src/types/records.ts#L45-L75)。
-
-记录生成后会调用 `repository.save(record)`，但当前 `NoopSolveRepository.save()` 不做任何事。controller 等待 3D 动画剩余时长加缓冲后再调用完成回调，避免页面在最后一转尚未显示完时切走。见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L388-L399) 和 [`src/records/NoopSolveRepository.ts`](../src/records/NoopSolveRepository.ts#L4-L14)。
-
-## 9. 回放
-
-### 9.1 构建回放时间轴
-
-`ReplayPage` 挂载新的 3D adapter 后创建 `ReplayController`：
-
-1. 将打乱设为 setup alg。
-2. 将复原公式设为 playback alg。
-3. 从 cubing.js indexer 获取每个动画动作的内部起点和时长。
-4. 将记录的真实 `tMs` 与 cubing.js 动画时间映射为 `ReplaySegment[]`。
-5. 初始暂停在时间 0。
-
-`X2` 等逻辑动作可能在动画层展开为多个动作；adapter 保留“逻辑动作 → 动画动作范围”的映射，因此逐步跳转仍以记录中的逻辑动作索引为准。见 [`src/replay/replayController.ts`](../src/replay/replayController.ts#L43-L72) 和 [`src/cube/cubingPlayerAdapter.ts`](../src/cube/cubingPlayerAdapter.ts#L103-L158)。
-
-### 9.2 播放与跳转
-
-播放使用 `requestAnimationFrame` 推进真实时间：
+当 token 与最终打乱状态都通过校验时，BLD 分支只保存：
 
 ```text
-下一真实时间 = 当前时间 + 帧间隔 × 播放倍速
-真实时间      -> 当前动作 / 当前 CFOP 阶段
-真实时间      -> cubing.js 动画时间
+bldInitialState = tracker.cloneState()
 ```
 
-UI 约按 30 FPS 通知 React，但每帧都可以推进 3D 时间。用户可以：
+它不会在复原进行中按推荐 code 推进阶段。阶段判定发生在本局结束时，由
+`finishSolve()` 把 `bldInitialState`、solved 状态、最终 `solveMoves`、时长、结果和本局
+设置交给 `analyzeBldProgress()`。
 
-- 播放/暂停；
-- 调整为 0.25×、0.5×、1×、1.5×、2×；
-- 拖动时间轴；
-- 跳到上一步、下一步或某个动作；
-- 跳到某个未跳过的 CFOP 阶段起点；
-- 播完后从头开始。
+## 6. BLD 阶段判定：总原则
 
-时间推进见 [`src/replay/replayController.ts`](../src/replay/replayController.ts#L91-L185)，跳转见 [`src/replay/replayController.ts`](../src/replay/replayController.ts#L187-L215)。
+BLD step 是“玩家实际动作在两个可信 `CubeState` 之间完成的一个可识别净转换”，不是
+预先生成的 code 单元。阶段数量是动态的，标签可以重复，顺序完全取决于玩家实际执行。
 
-### 9.3 真实时间与动画时间
+```mermaid
+flowchart TD
+    A["打乱完成时的 bldInitialState"]
+    B["逐个重放最终 canonical solveMoves"]
+    C["归一化当前整体朝向"]
+    D["计算上个可信边界至当前动作的净变化"]
+    E{"能否证明完成了一个实际单元？"}
+    F["提交 bld-N：棱XX / 角XX / 奇偶"]
+    G["更新 lastTrustedState、剩余状态单元和边界"]
+    H{"还有动作？"}
+    I["处理朝向尾段 / completed 诊断 / DNF 错误尾段"]
+    J["生成玩家 code；DNF 从最后可信状态推导剩余 code"]
 
-回放不是把 cubing.js 动画匀速播放到底。`buildReplaySegments()` 为每个动作建立真实区间和 cubing.js 区间：
+    A --> B --> C --> D --> E
+    E -- 否 --> B
+    E -- 是 --> F --> G --> H
+    H -- 是 --> B
+    H -- 否 --> I --> J
+```
 
-- 动作发生前保持上一姿态；
-- 动作临近记录时间戳时播放视觉转动；
-- 真实动作间隔大于视觉转动时长的部分表现为停顿；
-- 时间轴拖回过去或从中间继续播放时，统一通过同一个映射恢复画面。
+这条链路的核心实现在
+[`src/bld/bldProgressAnalyzer.ts`](../src/bld/bldProgressAnalyzer.ts)，两状态精确差分编码在
+[`src/bld/bldEncoder.ts`](../src/bld/bldEncoder.ts) 的 `detectBldTransitionCode()`。
 
-映射算法见 [`src/replay/replayUtils.ts`](../src/replay/replayUtils.ts#L19-L105)。
+## 7. BLD 阶段判定：逐步规则
 
-## 10. Reset 与故障边界
+### 7.1 使用最终规范化动作，而不是原始动画事件
 
-### 10.1 Reset
+分析器接收 `SolveSession.solveMoves`。这份序列已经完成双转合并，并在蓝牙输入链中把可配对
+的外层动作规范化成 `M/S/E` 逻辑事件。这样 `R R` 会作为 `R2` 参与最终分析，蓝牙夹层转
+也不会被当作两段彼此无关的阶段。
 
-Reset 可在任意会话状态触发，会：
+分析器在结束时离线逐动作重放，原因是只有此时才能确定双转和夹层动作的最终边界。实时 3D
+动画仍按原始视觉动作播放，两者职责不同。
 
-- 清除状态切换、solved 等待和夹层动作等待定时器；
-- 重置逻辑魔方、蓝牙面映射和 3D 魔方；
-- 清空打乱、动作、计时、诊断和 CFOP analyzer；
-- 保留方法、输入模式及当前蓝牙连接信息；
-- 回到 `ready`。
+### 7.2 同时维护实际状态、分段净变化和可信状态
 
-见 [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts#L89-L121)。
+分析器从 `bldInitialState` 开始维护三组关键信息：
 
-### 10.2 蓝牙中断与丢包
+| 状态 | 含义 |
+|---|---|
+| `actualState` | 从打乱局面逐动作重放后的玩家实际 CubeState |
+| `segmentDelta` | 从 solved 开始，只应用当前未提交分段动作得到的净变化 |
+| `lastTrustedState` | 最近一个已确认阶段结束后的、朝向归一化 CubeState |
 
-如果蓝牙在打乱、纠错、观察或复原期间断开/报错，连接面板会调用 `invalidateInputStream()`。controller 将输入流标为无效并停止接收后续动作，要求用户 Reset 后重新开始。
+此外还保存 `trustedStateUnits`、`trustedChangedCubies`、`trustedThroughMoveIndex` 和当前分段
+的动作/时间范围。每提交一个阶段，这组“可信基线”才向前移动。
 
-包计数器显示一次缺失超过协议可恢复的 5 个动作时，蓝牙 adapter 会累计丢包数、断开连接并报错。见 [`src/solve/BluetoothConnectionPanel.tsx`](../src/solve/BluetoothConnectionPanel.tsx#L42-L67) 和 [`src/input/bluetooth/MoyuAiV10Input.ts`](../src/input/bluetooth/MoyuAiV10Input.ts#L397-L410)。
+### 7.3 先归一化整体朝向
 
-## 11. 数据所有权与持久化
+蓝牙的夹层动作可能以最多三个外层/夹层事件表现为一次整体转体，而且动作串里未必直接出现
+字面上的 `x/y/z`。因此分析器不会简单过滤旋转 notation，而是枚举 24 个整体朝向：
 
-| 数据 | 所有者 | 生命周期 |
-|---|---|---|
-| 当前会话状态 | `SolveSessionController` | 页面加载至 controller 销毁；Reset 后重建 |
-| 逻辑魔方状态 | `CubeStateTracker` | 与当前会话同步；Reset 后 solved |
-| 实时 3D 动画 | `CubingPlayerAdapter` | 对应页面组件挂载期 |
-| 当前复原记录 | `App.currentRecord` | 当前页面会话；刷新即丢失 |
-| 回放状态 | `ReplayController` | 回放页面挂载期 |
-| 已记住的 Moyu MAC | `localStorage` | 跨刷新保留，按 Web Bluetooth device ID 隔离 |
+1. 对当前状态尝试合法的 `x/y/z` 组合；
+2. 找到中心块回到规范位置的候选；
+3. 比较归一化后的中心、棱块和角块状态；
+4. 保存用于恢复该朝向的 correction moves。
 
-`SolveRepository` 是未来接入 IndexedDB、文件或远程服务的扩展点；当前实现没有历史记录列表、记录恢复或服务端同步。接口见 [`src/records/SolveRepository.ts`](../src/records/SolveRepository.ts#L3-L7)。
+后续所有“哪些块改变”“是否仍是同一净转换”的判断都在归一化状态上进行。一个已识别阶段
+之后最多再向前查看 3 个动作；若它们只改变整体朝向、不改变归一化后的棱角块，就并入当前
+阶段，而不是新建阶段或错误尾段。
 
-## 12. 当前能力边界
+### 7.4 构造候选净转换
 
-- 只有 CFOP 可选；Roux 和盲拧在 UI 中禁用。
-- 当前状态机没有 `countdown`，打乱完成后直接进入观察。
-- 没有用户账号、网络 API 或远程数据库。
-- 复原记录不持久化，刷新页面会丢失。
-- 蓝牙实现只针对 Moyu WeiLong V10 AI / `moyu-ai-v10`。
-- 停顿和阶段 Inspect 是基于动作时间间隔的估算。
-- 静态检查无法证明所有浏览器/设备上的 Web Bluetooth 兼容性；相关行为还取决于安全上下文、浏览器支持和设备固件。
+每加入一个动作，分析器检查当前 `segmentDelta` 中改变的 cubie 数量：
 
-## 13. 推荐阅读顺序
+| 候选 | 必要形状 |
+|---|---|
+| 棱单元 | 有 1–3 个棱位置/方向改变，角完全不变 |
+| 角单元 | 有 1–3 个角位置/方向改变，棱完全不变 |
+| 奇偶 | 棱和角都改变，改变总数为 4，且重新编码后两侧都为奇数目标 |
 
-1. [`src/app/App.tsx`](../src/app/App.tsx) — 看依赖如何装配、实战与回放如何切换。
-2. [`src/types/session.ts`](../src/types/session.ts) — 先掌握会话状态和运行时数据。
-3. [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts) — 阅读完整主流程和所有状态转换。
-4. [`src/solve/SolvePage.tsx`](../src/solve/SolvePage.tsx) — 看 UI 如何订阅状态、发起打乱并接入输入。
-5. [`src/cube/cubeStateTracker.ts`](../src/cube/cubeStateTracker.ts) — 理解逻辑状态为何独立于动画。
-6. [`src/input/bluetooth/MoyuAiV10Input.ts`](../src/input/bluetooth/MoyuAiV10Input.ts) — 跟踪蓝牙握手、包恢复和设备计时。
-7. [`src/cfop/cfopProgressTracker.ts`](../src/cfop/cfopProgressTracker.ts) — 理解七阶段里程碑。
-8. [`src/records/createSolveRecord.ts`](../src/records/createSolveRecord.ts) — 看会话、CFOP 和计时分析如何汇总成记录。
-9. [`src/replay/replayController.ts`](../src/replay/replayController.ts) — 理解回放状态机。
-10. [`src/replay/replayUtils.ts`](../src/replay/replayUtils.ts) — 深入真实时间与 cubing.js 动画时间的映射。
+候选只表示“这段净变化看起来可能是一个单元”，还不能直接提交。分析器会反转当前分段动作
+和朝向修正，把候选净变化的逆状态交给同一彳亍 encoder，得到实际目标字母：
+
+- 两个棱目标 -> `棱XX`；
+- 两个角目标 -> `角XX`；
+- 棱角共同满足奇偶条件 -> `奇偶`。
+
+翻棱和翻角也沿用同一套两字母规则，不另造固定阶段名。
+
+### 7.5 用实际状态差分证明阶段，而不是匹配推荐 code
+
+分析器综合三类只来自玩家当前状态的证据：
+
+1. **精确状态转换**：`detectBldTransitionCode(before, after, settings)` 尝试证明从上个可信
+   状态到当前状态恰好等价于 buffer 与两个目标贴纸的交换；只改变棱或只改变角才成立。
+2. **剩余状态消费**：分别对上个可信状态和当前实际状态重新运行 encoder；如果当前序列
+   正好比之前少一个单元，且其余单元逐项一致，则被消费的第一个单元就是实际候选。
+3. **进度约束**：剩余单元数或未复原 cubie 数必须向 solved 方向推进。completed 记录不会
+   因为偶然出现一个类似三循环的中间局面，就错误提交一个让进度倒退的阶段。
+
+这些“重新编码”都读取当前 `CubeState`，不是读取开局保存的推荐 code。推荐 code 与实际
+标签可以完全不同；测试明确覆盖了生成 `SG` 但实际识别为 `SW`、重排执行顺序，以及实际
+结尾为 `QS`/`JS` 等差异案例。
+
+### 7.6 提交可信边界
+
+候选通过后生成：
+
+```text
+id: bld-1, bld-2, ...
+kind: bld-edge-cycle | bld-corner-cycle | bld-parity
+label: 棱XX | 角XX | 奇偶
+source: player
+动作范围: 上一边界后的第一转 -> 当前边界转
+时间范围: 上一边界时间 -> 当前边界时间
+```
+
+随后更新 `lastTrustedState`、剩余状态单元、未复原 cubie 数和
+`trustedThroughMoveIndex`，清空当前分段，再从下一个动作继续。ID 保证时间顺序稳定；标签
+不是 ID，因此同一局允许重复出现相同标签。
+
+### 7.7 DNF 与未识别尾段
+
+DNF 使用“最后可信状态”作为唯一恢复点：
+
+1. 已经确认的阶段保留为 `source: player`；
+2. 第一个无法识别的边界之后，不再用滑动窗口越过错误动作寻找偶然匹配；
+3. 其后全部动作合并成最多一个 `bld-error`，标签为“错误”；
+4. 从 `lastTrustedState` 重新编码仍未完成的单元，标记为 `source: inferred`；
+5. `errorStepId` 指向 `bld-error`，`trustedThroughMoveIndex` 保留最后可信动作索引。
+
+因此复盘中的绿色 code 表示玩家实际完成，黄色 code 表示基于最后可信状态的 DNF 推导
+补全。黄色部分不反向改名或重排已完成阶段。
+
+若在观察阶段直接 DNF，没有任何动作，也不会制造空的“错误”阶段；全部剩余 code 都是
+推导补全。若 completed 记录末尾仍有无法识别的动作，分析器只写入
+`bld-completed-unrecognized-tail` 诊断，并把时间范围并入最后阶段，绝不伪造 DNF 错误。
+
+## 8. BLD 记录与计时语义
+
+[`src/records/createBldSolveRecord.ts`](../src/records/createBldSolveRecord.ts) 把检测结果转成与
+CFOP 共用的 `SolveStep[]`。BLD 记录保存：
+
+- 固定朝向、buffer、code scheme 和筛选条件的本局快照；
+- 开局生成 code；
+- 玩家实际 `solutionAlg` 和逐动作时间戳；
+- 动态阶段、玩家/推导 code、最后可信索引和错误阶段；
+- completed/DNF、输入来源、蓝牙诊断和 timing 诊断。
+
+BLD 时间有三个容易混淆的概念：
+
+| 字段/显示 | 语义 |
+|---|---|
+| 观察 | 打乱核验完成至第一转，单独显示 |
+| 阶段 `Inspect` | 该阶段内部相邻动作间隔达到阈值的估算停顿总和 |
+| 阶段 `Execute` | `durationMs - inspectMs` |
+
+停顿由通用 timing analyzer 检测，再按 `pause.beforeMoveIndex` 归属到包含该动作索引的阶段。
+观察时间不计入 BLD step 的 Inspect。复盘表与 CFOP 保持相同列：阶段、时间、累计、
+Inspect、Execute、步数、TPS、状态。
+
+## 9. 回放与连续会话
+
+`ReplayController` 使用记录的 `scramble`、`solutionAlg`、`moves[].tMs` 和阶段边界构建真实
+时间轴。播放、暂停、倍速、逐动作跳转、逐阶段跳转和双向拖动都映射到同一条时间轴；停顿
+区间不会被压缩掉。
+
+BLD 复盘额外显示：
+
+- 生成 code；
+- 玩家复原 code：绿色“已完成”和黄色“推导补全”；
+- 玩家实际复原序列；
+- 动态阶段表和 DNF 的“错误”阶段；
+- 禁用的 BLD AI 占位。
+
+打开复盘时底层 `SolvePage` 不卸载，下一条打乱可以继续生成。下一局仍是 BLD 时，回放窗口
+下移，为筛选器、Next 和推荐 code 保留空间。历史记录按 1–5 组过滤；切换组别会关闭不属于
+新组的复盘记录。
+
+## 10. Reset、设置事务与故障边界
+
+- Reset 清除当前计时器、打乱进度、CFOP/BLD 初始状态、阶段分析状态和待结束标记，但保留
+  当前方法、输入模式、蓝牙连接与所选历史组。
+- 打开设置只暂停输入并编辑草稿；未修改时 Save 禁用，Cancel 不重置当前打乱。
+- 只有“设置确实改变且保存成功”才持久化设置、关闭复盘并 Reset。
+- 切换 CFOP/BLD 会自动 Reset，确保 BLD 的 `lastTrustedState` 不跨方法复用。
+- 蓝牙丢包超过可恢复窗口会使输入流失效，避免用不完整动作序列生成可信阶段。
+- IndexedDB 保存失败不会假装成功；App 保留待保存记录并提供重试。
+
+## 11. 当前能力边界
+
+- CFOP 与 BLD 已接线；Roux 仍不可用。
+- BLD 阶段只在结束时分析，不提供复原过程中的实时阶段提示。
+- BLD AI 仍是占位；DeepSeek 和 Cross/XCross 只服务 CFOP。
+- 固定朝向支持所有合法“朝上 + 相邻朝前”组合，但不提供云同步或设置导入导出。
+- 历史、设置和 AI 结果都只属于当前浏览器 profile。
+- 内部仍保留少量兼容旧 CFOP timing/设置数据的 normalizer；当前 BLD 动态 step 不为已删除的
+  旧单一 `all` 记录新增兼容分支。
+
+## 12. 推荐阅读顺序
+
+1. [`src/app/App.tsx`](../src/app/App.tsx)：依赖如何装配、历史和复盘如何进入 React 状态。
+2. [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts)：打乱、观察、
+   计时、结束以及 CFOP/BLD 分流。
+3. [`src/cube/cubeStateTracker.ts`](../src/cube/cubeStateTracker.ts)：逻辑状态为何独立于动画。
+4. [`src/input/moveInputCombiner.ts`](../src/input/moveInputCombiner.ts) 与
+   [`src/input/bluetoothFaceMapper.ts`](../src/input/bluetoothFaceMapper.ts)：最终逻辑动作从哪里来。
+5. [`src/bld/bldProgressAnalyzer.ts`](../src/bld/bldProgressAnalyzer.ts)：BLD 可信边界和 DNF 尾段。
+6. [`src/bld/bldEncoder.ts`](../src/bld/bldEncoder.ts)：彳亍编码和实际两状态转换解码。
+7. [`src/records/createBldSolveRecord.ts`](../src/records/createBldSolveRecord.ts)：阶段如何转换为记录
+   与 Inspect/Execute。
+8. [`src/replay/ReplayPage.tsx`](../src/replay/ReplayPage.tsx) 与
+   [`src/replay/replayController.ts`](../src/replay/replayController.ts)：记录如何恢复为可交互回放。
+9. [`src/bld/bldProgressAnalyzer.test.ts`](../src/bld/bldProgressAnalyzer.test.ts)：推荐 code 与实际
+   标签不同、整体转体、奇偶和 DNF 的回归证据。
