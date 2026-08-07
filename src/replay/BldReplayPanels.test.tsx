@@ -82,12 +82,12 @@ function bldRecord(): BldSolveRecord {
 }
 
 describe("BLD replay panels", () => {
-  it("renders generated code and accessible green/yellow player code", () => {
+  it("renders generated code and accessible player/inferred stages", () => {
     const html = renderToStaticMarkup(
       <BldReplayCode record={bldRecord()} />,
     );
 
-    expect(html).toContain("生成 code");
+    expect(html).toContain("推荐 code");
     expect(html).toContain("玩家复原 code");
     expect(html).toContain("棱CH，已完成");
     expect(html).toContain("角GH，推导补全");
@@ -110,6 +110,10 @@ describe("BLD replay panels", () => {
     expect(html).toContain("完成时间");
     expect(html).toContain("总时间");
     expect(html).toContain("2026");
+    expect(html).toContain("打乱序列");
+    expect(html).toContain('aria-label="复制打乱序列"');
+    expect(html).toContain('class="replay-scramble-copy"');
+    expect(html).toContain("<svg");
   });
 
   it("keeps the BLD AI interface visible but unavailable", () => {

@@ -54,8 +54,10 @@ export function ReplayPage({
   const [controller, setController] =
     useState<ReplayController | null>(null);
   const [state, setState] = useState<ReplayState | null>(null);
+  const [scrambleCopied, setScrambleCopied] = useState(false);
   const controllerRef = useRef<ReplayController | null>(null);
   const buildVersionRef = useRef(0);
+  const copyFeedbackTimerRef = useRef<number | null>(null);
 
   const handleAdapter = useCallback(
     (adapter: CubingPlayerAdapter) => {
@@ -84,11 +86,26 @@ export function ReplayPage({
 
   useEffect(() => {
     return () => {
+      if (copyFeedbackTimerRef.current !== null) {
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      }
       buildVersionRef.current += 1;
       controllerRef.current?.destroy();
       controllerRef.current = null;
     };
   }, []);
+
+  const copyScramble = useCallback(async () => {
+    await navigator.clipboard.writeText(record.scramble);
+    setScrambleCopied(true);
+    if (copyFeedbackTimerRef.current !== null) {
+      window.clearTimeout(copyFeedbackTimerRef.current);
+    }
+    copyFeedbackTimerRef.current = window.setTimeout(() => {
+      setScrambleCopied(false);
+      copyFeedbackTimerRef.current = null;
+    }, 1600);
+  }, [record.scramble]);
 
   return (
     <section
@@ -152,7 +169,36 @@ export function ReplayPage({
       </header>
 
       <div className="replay-content">
-        <div className="replay-scramble">{record.scramble}</div>
+        <section
+          className="replay-scramble-block"
+          aria-labelledby="replay-scramble-label"
+        >
+          <div className="replay-scramble-heading">
+            <span id="replay-scramble-label">打乱序列</span>
+            <button
+              type="button"
+              className="replay-scramble-copy"
+              aria-label={scrambleCopied ? "已复制打乱序列" : "复制打乱序列"}
+              title={scrambleCopied ? "已复制" : "复制打乱序列"}
+              onClick={() => void copyScramble()}
+            >
+              {scrambleCopied ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m5 12.5 4 4L19 6.5" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="8" y="8" width="11" height="11" rx="2" />
+                  <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+                </svg>
+              )}
+            </button>
+          </div>
+          <div className="replay-scramble">{record.scramble}</div>
+          <span className="sr-only" aria-live="polite">
+            {scrambleCopied ? "打乱序列已复制" : ""}
+          </span>
+        </section>
         {isBldSolveRecord(record) ? (
           <BldReplayCode record={record} />
         ) : null}

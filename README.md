@@ -5,7 +5,7 @@ React、TypeScript、Vite 与 `cubing.js`，当前支持 CFOP 和 BLD（盲拧�
 记录保存在浏览器 IndexedDB，设置、当前模式、输入方式和历史组别保存在
 `localStorage`。
 
-在基础计时与回放能力上，当前已落地的 Phase 4–6 重点包括：
+当前版本为 **0.1.0**，Phase 1–6 的基本功能已经完成：
 
 - CFOP：白底/黄底阶段检测、DNF、Cross/XCross 局后分析，以及可选的 DeepSeek AI
   复盘。
@@ -14,10 +14,10 @@ React、TypeScript、Vite 与 `cubing.js`，当前支持 CFOP 和 BLD（盲拧�
 - 通用能力：键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙输入；历史记录、五个记录
   组别、连续开局与可拖动的真实时间轴。
 
-详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)。各阶段的设计背景见
-[`docs/PLAN_PHASE_4.md`](docs/PLAN_PHASE_4.md)、
-[`docs/PLAN_PHASE_5.md`](docs/PLAN_PHASE_5.md) 和
-[`docs/PLAN_PHASE_6.md`](docs/PLAN_PHASE_6.md)。
+详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)。六个阶段的精简说明与
+v0.1 总览统一收录在 [`docs/phases/`](docs/phases/README.md)。界面实现需遵守
+[`docs/css-style-guide.md`](docs/css-style-guide.md)，版本内容见
+[`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 运行
 

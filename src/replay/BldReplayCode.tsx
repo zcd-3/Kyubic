@@ -9,7 +9,7 @@ export function BldReplayCode({
   return (
     <section className="replay-bld-codes" aria-label="盲拧复原编码">
       <div className="replay-bld-code-group">
-        <h3>生成 code</h3>
+        <h3>推荐 code</h3>
         <dl className="bld-solving-code replay-bld-code">
           <div>
             <dt>棱编码</dt>
