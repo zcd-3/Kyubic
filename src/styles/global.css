@@ -1,7 +1,25 @@
+@import url("../assets/fonts/noto-sans-sc/wght.css");
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url("../assets/fonts/roboto-mono-latin-wght-normal.woff2") format("woff2");
+}
+
 :root {
   font-family:
     "Inter",
-    "Noto Sans SC",
+    "Noto Sans SC Variable",
     "Segoe UI",
     sans-serif;
   color: #2d2d2b;
@@ -25,8 +43,8 @@
   --header-height: 64px;
   --cube-size: 160px;
   --radius: 6px;
-  --font-sans: "Inter", "Noto Sans SC", "Segoe UI", sans-serif;
-  --font-sequence: "Roboto Mono", "Noto Sans SC", monospace;
+  --font-sans: "Inter", "Noto Sans SC Variable", "Segoe UI", sans-serif;
+  --font-sequence: "Roboto Mono", "Noto Sans SC Variable", monospace;
 }
 
 * {

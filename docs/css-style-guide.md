@@ -2,8 +2,8 @@
 
 本文档记录 Kyubey `0.1.0` 当前界面的 CSS 约束。它描述已经落在源码中的设计规则，
 不是未来改版计划。样式的唯一运行时入口是
-[`src/styles/global.css`](../src/styles/global.css)，字体资源在
-[`index.html`](../index.html) 中加载。
+[`src/styles/global.css`](../src/styles/global.css)。字体文件保存在
+[`src/assets/fonts/`](../src/assets/fonts/README.md)，构建和运行时都不依赖外部字体服务。
 
 ## 1. 总体方向
 
@@ -19,24 +19,27 @@
 
 ### 2.1 字体资源
 
-`index.html` 只加载以下字体及字重：
+项目只使用以下本地变量字体及字重范围：
 
 | 字体 | 字重 | 用途 |
 |---|---|---|
-| Inter | 400、500、600、700 | 所有普通拉丁文字、数字和 UI |
-| Noto Sans SC | 400、500、600、700 | 中文字形回退 |
-| Roboto Mono | 400、500、600 | 打乱与玩家复原序列 |
+| Inter | 100–900，当前使用 400–700 | 所有普通拉丁文字、数字和 UI |
+| Noto Sans SC | 100–900，当前使用 400–700 | 中文字形回退 |
+| Roboto Mono | 100–700，当前使用 400–600 | 打乱与玩家复原序列 |
 
 禁止重新引入 JetBrains Mono、Cascadia Mono 或组件私有的其他字体。
+禁止在 `index.html` 或 CSS 中引用 Google Fonts、jsDelivr 等运行时字体 URL。
 
 ### 2.2 字体变量
 
 ```css
---font-sans: "Inter", "Noto Sans SC", "Segoe UI", sans-serif;
---font-sequence: "Roboto Mono", "Noto Sans SC", monospace;
+--font-sans: "Inter", "Noto Sans SC Variable", "Segoe UI", sans-serif;
+--font-sequence: "Roboto Mono", "Noto Sans SC Variable", monospace;
 ```
 
-默认继承 `--font-sans`。Inter 没有中文字形时，由 Noto Sans SC 渲染中文。
+默认继承 `--font-sans`。Inter 没有中文字形时，由本地 Noto Sans SC 分片渲染中文。
+新增或更新字体时必须同时提交字体文件、许可证和
+[`src/assets/fonts/README.md`](../src/assets/fonts/README.md) 中的来源说明。
 
 `--font-sequence` 只能用于以下内容：
 
@@ -182,9 +185,10 @@ BLD 玩家阶段和 DNF 推导阶段使用统一的中性浅灰背景。来源�
 1. 是否复用了现有颜色、字体、圆角和尺寸 token；
 2. Roboto Mono 是否只出现在三类序列内容中；
 3. 普通 UI、推荐 code 和阶段 code 是否仍使用 Inter 字体栈；
-4. 是否避免了高饱和大色块、粗描边和过重字重；
-5. 图标按钮是否使用 SVG，并提供 `aria-label`；
-6. 数值表格是否对齐且不会因字体切换产生跳动；
-7. BLD 下一局区域和复盘窗口是否仍不重叠；
-8. `npm test`、`npm run build` 与 `git diff --check` 是否通过；
-9. 涉及布局、字体或颜色时，是否在实际浏览器中完成视觉核对。
+4. `index.html`、CSS 和构建产物是否不存在外部字体请求；
+5. 是否避免了高饱和大色块、粗描边和过重字重；
+6. 图标按钮是否使用 SVG，并提供 `aria-label`；
+7. 数值表格是否对齐且不会因字体切换产生跳动；
+8. BLD 下一局区域和复盘窗口是否仍不重叠；
+9. `npm test`、`npm run build` 与 `git diff --check` 是否通过；
+10. 涉及布局、字体或颜色时，是否在实际浏览器中完成视觉核对。
