@@ -240,20 +240,16 @@ export function createSolveSessionController(
   }
 
   function reset(): void {
-    scrambleRequestId += 1;
-    resetRuntime(
-      randomScrambleGenerator ||
-      (state.method === "bld" && options.bldScrambleGenerator)
-        ? "generating"
-        : "ready",
-    );
-    emit();
     if (
       randomScrambleGenerator ||
       (state.method === "bld" && options.bldScrambleGenerator)
     ) {
-      generateRandomScramble();
+      generateRandomScramble(true);
+      return;
     }
+    scrambleRequestId += 1;
+    resetRuntime("ready");
+    emit();
   }
 
   function setMethod(method: SolveMethod): void {
@@ -347,35 +343,14 @@ export function createSolveSessionController(
       return;
     }
 
-    clearTimers();
     const tokens = parseScramble(scramble);
-    tracker.reset();
-    const bldOrientation =
-      state.method === "bld"
-        ? resolveFixedOrientation(pendingBldSettings.orientation)
-        : null;
-    bluetoothFaceMapper.setInitialMapping(
-      bldOrientation?.deviceFaceToLogicalFace ?? {
-        U: "U",
-        D: "D",
-        L: "L",
-        R: "R",
-        F: "F",
-        B: "B",
-      },
-    );
-    playerAdapter?.setPuzzleOrientation?.(
-      bldOrientation?.rotationAlg ?? "",
-    );
-    const initial = createInitialSession("ready");
+    if (state.scrambleLoadState !== "generating") {
+      resetRuntime("ready");
+    }
     state = {
-      ...initial,
-      method: state.method,
-      bldFilter: state.bldFilter,
-      inputMode: state.inputMode,
-      bluetoothConnectionState: state.bluetoothConnectionState,
-      connectedDevice: state.connectedDevice,
+      ...state,
       status: "ready",
+      scrambleLoadState: "ready",
       scrambleSource: source,
       scramble: tokens.map((token) => token.notation).join(" "),
       scrambleTokens: tokens,
@@ -389,11 +364,6 @@ export function createSolveSessionController(
             }
           : null,
     };
-    cfopAnalyzer = null;
-    cfopInitialState = null;
-    bldInitialState = null;
-    activeCfopCrossColors = null;
-    finishOutcome = null;
     emit();
   }
 
@@ -436,11 +406,11 @@ export function createSolveSessionController(
     }
   }
 
-  function generateRandomScramble(): void {
+  function generateRandomScramble(replaceActiveSession = false): void {
     if (
       (!randomScrambleGenerator &&
         !(state.method === "bld" && options.bldScrambleGenerator)) ||
-      !canReplaceScramble(state)
+      (!replaceActiveSession && !canReplaceScramble(state))
     ) {
       return;
     }
@@ -715,20 +685,7 @@ export function createSolveSessionController(
           );
     record.group = recordGroup;
     notifyRecordCreated(record);
-    scrambleRequestId += 1;
-    resetRuntime(
-      randomScrambleGenerator ||
-      (state.method === "bld" && options.bldScrambleGenerator)
-        ? "generating"
-        : "ready",
-    );
-    emit();
-    if (
-      randomScrambleGenerator ||
-      (state.method === "bld" && options.bldScrambleGenerator)
-    ) {
-      generateRandomScramble();
-    }
+    reset();
     void repository
       .save(record)
       .then(() => {
@@ -1131,12 +1088,10 @@ export function createSolveSessionController(
     },
   };
 
-  if (options.initialMethod || options.initialInputMode) {
-    resetRuntime(state.scrambleLoadState);
-  }
-
   if (randomScrambleGenerator) {
     generateRandomScramble();
+  } else if (options.initialMethod || options.initialInputMode) {
+    resetRuntime(state.scrambleLoadState);
   }
 
   return controller;

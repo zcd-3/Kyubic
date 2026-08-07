@@ -565,6 +565,49 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it("initializes runtime once per generated scramble", async () => {
+    const tracker = await createCubeStateTracker();
+    const resetTracker = vi.spyOn(tracker, "reset");
+    let resolveGenerate: ((scramble: string) => void) | undefined;
+    const generate = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveGenerate = resolve;
+        }),
+    );
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate },
+    );
+
+    expect(resetTracker).toHaveBeenCalledTimes(1);
+    resolveGenerate?.("R");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resetTracker).toHaveBeenCalledTimes(1);
+
+    const loadStates: string[] = [];
+    const unsubscribe = controller.subscribe((session) => {
+      loadStates.push(session.scrambleLoadState);
+    });
+    loadStates.length = 0;
+    resetTracker.mockClear();
+
+    controller.reset();
+
+    expect(resetTracker).toHaveBeenCalledTimes(1);
+    expect(loadStates).toEqual(["generating"]);
+    resolveGenerate?.("U");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resetTracker).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    controller.destroy();
+  });
+
   it("publishes high-frequency scramble progress before queuing fast animation", async () => {
     const tracker = await createCubeStateTracker();
     const observedIndices: number[] = [];
