@@ -40,6 +40,10 @@ const REPORTED_IM_BOUNDARY_SOLUTION =
   "B B L B' F U F' U' S U F U' U' B B D D B F' R' F R F B' D' F' D D2 L D2 U' U' E E R U' D B2 E B E2 D2 U2 U L' D' M U R' U' L R' F R F' B L F' D' D' B2 F' S' F B' R F' B U2 S' U S2 F B2 D' D' D'";
 const REPORTED_IM_BOUNDARY_SCRAMBLE =
   "R2 U' B L U2 F B' L2 U' L' U' B2 L2 U2 F2 D' R2 F2 R2 D R2 L2";
+const REPORTED_COMBINED_EDGE_FLIPS_SCRAMBLE =
+  "R F L' U R2 D2 R' F' D F' R2 B2 L2 U2 F2 U B2 D R2 U2 R2 F2";
+const REPORTED_COMBINED_EDGE_FLIPS_SOLUTION =
+  "L' B' R' L' R B R' L U U L' R B L R' R B L R R B B L L' R B' L R' U U L' R B' L R' L' B B R' R' B B R' L' R B' M' B B L' R D' M' R F F U L2 L' R F' M' F2 L' R U' M' L' L' D' F2 D' B B M' U M' U M' U2 L' R B M B L' R D D F2 U B2";
 
 function tokens(alg: string): string[] {
   return alg.split(/\s+/).filter(Boolean);
@@ -743,5 +747,46 @@ describe("BLD progress analyzer", () => {
     expect(result.diagnostics).toContain(
       "bld-completed-unrecognized-tail",
     );
+  });
+
+  it("records two edge flips completed by one algorithm as AJ KL", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_COMBINED_EDGE_FLIPS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_COMBINED_EDGE_FLIPS_SOLUTION);
+    const settings = structuredClone(DEFAULT_BLD_SETTINGS);
+    [settings.letters.edges.DF, settings.letters.edges.UF] =
+      [settings.letters.edges.UF, settings.letters.edges.DF];
+
+    expect(
+      initial
+        .applyAlg(REPORTED_COMBINED_EDGE_FLIPS_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.detectedSteps.at(-1)).toMatchObject({
+      kind: "bld-edge-cycle",
+      label: "棱AJ KL",
+      edgeTargets: ["A", "J", "K", "L"],
+      endMoveIndex: moves.length - 1,
+    });
+    expect(result.progress.units.at(-1)).toMatchObject({
+      label: "棱AJ KL",
+      edgeTargets: ["A", "J", "K", "L"],
+      source: "player",
+    });
   });
 });

@@ -1,5 +1,6 @@
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
+import type { BldScrambleFilter } from "../bld/bldTypes";
 
 export const SOLVE_PREFERENCE_STORAGE_KEY =
   "cube-pulse.solve-preferences.v1";
@@ -8,12 +9,14 @@ export interface SolvePreferencesV1 {
   version: 1;
   method: Exclude<SolveMethod, "roux">;
   inputMode: InputMode;
+  bldFilter: BldScrambleFilter;
 }
 
 export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV1 = {
   version: 1,
   method: "cfop",
   inputMode: "keyboard",
+  bldFilter: "none",
 };
 
 type SolvePreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -42,6 +45,11 @@ function normalizeSolvePreferences(value: unknown): SolvePreferencesV1 {
       candidate.inputMode === "keyboard"
         ? candidate.inputMode
         : DEFAULT_SOLVE_PREFERENCES.inputMode,
+    bldFilter:
+      candidate.bldFilter === "edges-solved" ||
+      candidate.bldFilter === "corners-solved"
+        ? candidate.bldFilter
+        : DEFAULT_SOLVE_PREFERENCES.bldFilter,
   };
 }
 

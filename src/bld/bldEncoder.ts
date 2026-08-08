@@ -1,7 +1,12 @@
 import { puzzles } from "cubing/puzzles";
 import type { CubeState } from "../cube/cubeTypes";
+import {
+  CORNER_BUFFER_STICKERS,
+  EDGE_BUFFER_STICKERS,
+} from "./bldTypes";
 import type {
-  BldSettingsV1,
+  BldLetterScheme,
+  BldSettingsV2,
   BldSolveCode,
   CornerBufferSticker,
   EdgeBufferSticker,
@@ -26,7 +31,9 @@ const CORNER_NAMES = [
   "DRF", "DFL", "DLB", "DBR",
 ] as const;
 
-const EDGE_LETTERS: Readonly<Record<string, string>> = {
+export const DEFAULT_EDGE_LETTERS: Readonly<
+  Record<EdgeBufferSticker, string>
+> = {
   UR: "G", RU: "H", UF: "A", FU: "B",
   UL: "C", LU: "D", UB: "E", BU: "F",
   DR: "O", RD: "P", DF: "I", FD: "J",
@@ -35,7 +42,9 @@ const EDGE_LETTERS: Readonly<Record<string, string>> = {
   BL: "W", LB: "X", BR: "Y", RB: "Z",
 };
 
-const CORNER_LETTERS: Readonly<Record<string, string>> = {
+export const DEFAULT_CORNER_LETTERS: Readonly<
+  Record<CornerBufferSticker, string>
+> = {
   UFR: "J", FRU: "L", RUF: "K",
   ULF: "A", LFU: "C", FUL: "B",
   UBL: "D", BLU: "F", LUB: "E",
@@ -276,10 +285,24 @@ function transitionTargets(
   return null;
 }
 
+export function isDefaultBldLetterScheme(
+  letters: BldLetterScheme,
+): boolean {
+  return (
+    EDGE_BUFFER_STICKERS.every(
+      (sticker) => letters.edges[sticker] === DEFAULT_EDGE_LETTERS[sticker],
+    ) &&
+    CORNER_BUFFER_STICKERS.every(
+      (sticker) =>
+        letters.corners[sticker] === DEFAULT_CORNER_LETTERS[sticker],
+    )
+  );
+}
+
 export function detectBldTransitionCode(
   before: CubeState,
   after: CubeState,
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): BldTransitionCode | null {
   const beforeEdges = before.patternData.EDGES as OrbitPatternData;
   const afterEdges = after.patternData.EDGES as OrbitPatternData;
@@ -294,7 +317,7 @@ export function detectBldTransitionCode(
       afterEdges,
       EDGE_NAMES,
       settings.edgeBuffer,
-      EDGE_LETTERS,
+      settings.letters.edges,
     );
     return edgeTargets ? { edgeTargets, cornerTargets: [] } : null;
   }
@@ -304,7 +327,7 @@ export function detectBldTransitionCode(
       afterCorners,
       CORNER_NAMES,
       settings.cornerBuffer,
-      CORNER_LETTERS,
+      settings.letters.corners,
     );
     return cornerTargets ? { edgeTargets: [], cornerTargets } : null;
   }
@@ -324,25 +347,27 @@ function formatPairs(code: readonly string[]): string {
 
 export function encodeBldState(
   state: CubeState,
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): BldSolveCode {
   const edges = orbitCode(
     state.patternData.EDGES as OrbitPatternData,
     EDGE_NAMES,
     settings.edgeBuffer,
-    EDGE_LETTERS,
+    settings.letters.edges,
     EDGE_BREAK_PRIORITY,
   );
   const corners = orbitCode(
     state.patternData.CORNERS as OrbitPatternData,
     CORNER_NAMES,
     settings.cornerBuffer,
-    CORNER_LETTERS,
+    settings.letters.corners,
     CORNER_BREAK_PRIORITY,
   );
   return {
     version: 1,
-    scheme: settings.codeScheme,
+    scheme: isDefaultBldLetterScheme(settings.letters)
+      ? "chichu"
+      : "custom",
     corners,
     edges,
     display: {
@@ -354,7 +379,7 @@ export function encodeBldState(
 
 export async function encodeBldScramble(
   scramble: string,
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): Promise<BldSolveCode> {
   const kpuzzle = await puzzles["3x3x3"].kpuzzle();
   return encodeBldState(

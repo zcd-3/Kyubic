@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
-import type {
-  AiReplayAnalysis,
-  SolveRecord,
-} from "../types/records";
+import type { SolveRecord } from "../types/records";
 import {
   isBldSolveRecord,
   isCfopSolveRecord,
 } from "../types/records";
-import type { AppSettingsV2 } from "../settings/appSettings";
+import type { AppSettingsV3 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -21,7 +18,6 @@ import { ReplayCubeViewer } from "./ReplayCubeViewer";
 import { ReplayMoveList } from "./ReplayMoveList";
 import { ReplayTimeline } from "./ReplayTimeline";
 import { ReplayStepList } from "./ReplayStepList";
-import { BldReplayAiPlaceholder } from "./BldReplayAiPlaceholder";
 import { BldReplayCode } from "./BldReplayCode";
 import { formatTime } from "./replayUtils";
 
@@ -40,15 +36,12 @@ function formatCompletedAt(value: string): string {
 export function ReplayPage({
   record,
   settings,
-  onSaveAiAnalysis,
+  onClose,
   offsetForBldGenerator = false,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV2;
-  onSaveAiAnalysis(
-    recordId: string,
-    analysis: AiReplayAnalysis,
-  ): Promise<void>;
+  settings: AppSettingsV3;
+  onClose(): void;
   offsetForBldGenerator?: boolean;
 }): React.JSX.Element {
   const [controller, setController] =
@@ -166,6 +159,17 @@ export function ReplayPage({
           </div>
           </dl>
         )}
+        <button
+          type="button"
+          className="replay-close"
+          aria-label="关闭复盘"
+          title="关闭复盘"
+          onClick={onClose}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
       </header>
 
       <div className="replay-content">
@@ -174,7 +178,8 @@ export function ReplayPage({
           aria-labelledby="replay-scramble-label"
         >
           <div className="replay-scramble-heading">
-            <span id="replay-scramble-label">打乱序列</span>
+            <span id="replay-scramble-label">打乱</span>
+            <div className="replay-scramble">{record.scramble}</div>
             <button
               type="button"
               className="replay-scramble-copy"
@@ -194,13 +199,15 @@ export function ReplayPage({
               )}
             </button>
           </div>
-          <div className="replay-scramble">{record.scramble}</div>
           <span className="sr-only" aria-live="polite">
             {scrambleCopied ? "打乱序列已复制" : ""}
           </span>
         </section>
         {isBldSolveRecord(record) ? (
-          <BldReplayCode record={record} />
+          <BldReplayCode
+            record={record}
+            letters={settings.methods.bld.letters}
+          />
         ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />
         {state && controller ? (
@@ -223,6 +230,7 @@ export function ReplayPage({
                 record={record}
                 state={state}
                 controller={controller}
+                bldLetters={settings.methods.bld.letters}
               />
             ) : null}
             {isCfopSolveRecord(record) ? (
@@ -237,14 +245,7 @@ export function ReplayPage({
                     ),
                   ]),
                 )}
-                aiEnabled={settings.ai.enabled}
-                onSaveAiAnalysis={(analysis) =>
-                  onSaveAiAnalysis(record.id, analysis)
-                }
               />
-            ) : null}
-            {isBldSolveRecord(record) ? (
-              <BldReplayAiPlaceholder record={record} />
             ) : null}
           </>
         ) : (

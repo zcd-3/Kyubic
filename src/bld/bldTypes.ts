@@ -6,8 +6,6 @@ export type CubeColor =
   | "red"
   | "orange";
 
-export type BldCodeScheme = "chichu";
-
 export type EdgeBufferSticker =
   | "UF" | "FU"
   | "UR" | "RU"
@@ -37,12 +35,17 @@ export interface FixedOrientation {
   front: CubeColor;
 }
 
-export interface BldSettingsV1 {
-  version: 1;
-  codeScheme: BldCodeScheme;
+export interface BldLetterScheme {
+  edges: Record<EdgeBufferSticker, string>;
+  corners: Record<CornerBufferSticker, string>;
+}
+
+export interface BldSettingsV2 {
+  version: 2;
   edgeBuffer: EdgeBufferSticker;
   cornerBuffer: CornerBufferSticker;
   orientation: FixedOrientation;
+  letters: BldLetterScheme;
 }
 
 export type BldScrambleFilter =
@@ -56,7 +59,7 @@ export type BldRecordScrambleFilter =
 
 export interface BldSolveCode {
   version: 1;
-  scheme: "chichu";
+  scheme: "chichu" | "custom";
   corners: string[];
   edges: string[];
   display: {
@@ -75,7 +78,7 @@ export interface GeneratedBldScramble {
 export interface BldScrambleGenerator {
   generate(
     filter: BldScrambleFilter,
-    settings: BldSettingsV1,
+    settings: BldSettingsV2,
   ): Promise<GeneratedBldScramble>;
   destroy?(): void;
 }

@@ -1,8 +1,13 @@
 import {
+  DEFAULT_CORNER_LETTERS,
+  DEFAULT_EDGE_LETTERS,
+} from "../bld/bldEncoder";
+import {
   CORNER_BUFFER_STICKERS,
   CUBE_COLORS,
   EDGE_BUFFER_STICKERS,
-  type BldSettingsV1,
+  type BldLetterScheme,
+  type BldSettingsV2,
   type CornerBufferSticker,
   type CubeColor,
   type EdgeBufferSticker,
@@ -13,60 +18,50 @@ import {
 } from "../orientation/fixedOrientation";
 import type { CfopCrossColor } from "../types/records";
 
-export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v2";
-export const LEGACY_APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v1";
+export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v3";
+export const LEGACY_APP_SETTINGS_STORAGE_KEYS = [
+  "cube-pulse.settings.v2",
+  "cube-pulse.settings.v1",
+] as const;
 
 export type BldRecommendedCodeCloseTime =
   | "scramble-complete"
   | "inspection-complete"
   | "never";
 
-export interface AppSettingsV1 {
-  version: 1;
-  ai: {
-    enabled: boolean;
-  };
-  methods: {
-    cfop: {
-      crossColors: CfopCrossColor[];
-    };
-  };
-}
-
-export interface AppSettingsV2 {
-  version: 2;
-  ai: {
-    enabled: boolean;
-  };
+export interface AppSettingsV3 {
+  version: 3;
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
+    manualScrambleButton: boolean;
   };
   methods: {
     cfop: {
       crossColors: CfopCrossColor[];
     };
-    bld: BldSettingsV1;
+    bld: BldSettingsV2;
   };
 }
 
-export const DEFAULT_BLD_SETTINGS: BldSettingsV1 = {
-  version: 1,
-  codeScheme: "chichu",
+export const DEFAULT_BLD_SETTINGS: BldSettingsV2 = {
+  version: 2,
   edgeBuffer: "UF",
   cornerBuffer: "UFR",
   orientation: {
     up: "white",
     front: "green",
   },
+  letters: {
+    edges: { ...DEFAULT_EDGE_LETTERS },
+    corners: { ...DEFAULT_CORNER_LETTERS },
+  },
 };
 
-export const DEFAULT_APP_SETTINGS: AppSettingsV2 = {
-  version: 2,
-  ai: {
-    enabled: false,
-  },
+export const DEFAULT_APP_SETTINGS: AppSettingsV3 = {
+  version: 3,
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
+    manualScrambleButton: false,
   },
   methods: {
     cfop: {
@@ -109,9 +104,63 @@ function isBldRecommendedCodeCloseTime(
   );
 }
 
-export function normalizeCrossColors(
+export function getBldLetterColumnError<T extends string>(
+  value: Partial<Record<T, unknown>>,
+  stickers: readonly T[],
+): string | null {
+  const letters = stickers.map((sticker) => value[sticker]);
+  if (letters.some((letter) =>
+    typeof letter !== "string" || !/^[A-Z]$/.test(letter)
+  )) {
+    return "每个位置必须填写一个大写英文字母";
+  }
+  if (new Set(letters).size !== stickers.length) {
+    return "同列字母不能重复";
+  }
+  return null;
+}
+
+export function getEditableBldStickers<T extends string>(
+  stickers: readonly T[],
+  buffer: string,
+): T[] {
+  const bufferPiece = [...buffer].sort().join("");
+  return stickers.filter(
+    (sticker) => [...sticker].sort().join("") !== bufferPiece,
+  );
+}
+
+function normalizeLetterColumn<T extends string>(
   value: unknown,
-): CfopCrossColor[] {
+  stickers: readonly T[],
+  editableStickers: readonly T[],
+  fallback: Readonly<Record<T, string>>,
+): Record<T, string> {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    stickers.some(
+      (sticker) =>
+        !/^[A-Z]$/.test(
+          String((value as Partial<Record<T, unknown>>)[sticker] ?? ""),
+        ),
+    ) ||
+    getBldLetterColumnError(
+      value as Partial<Record<T, unknown>>,
+      editableStickers,
+    )
+  ) {
+    return { ...fallback };
+  }
+  return Object.fromEntries(
+    stickers.map((sticker) => [
+      sticker,
+      (value as Record<T, string>)[sticker],
+    ]),
+  ) as Record<T, string>;
+}
+
+export function normalizeCrossColors(value: unknown): CfopCrossColor[] {
   if (!Array.isArray(value)) {
     return [...DEFAULT_APP_SETTINGS.methods.cfop.crossColors];
   }
@@ -127,19 +176,15 @@ export function normalizeCrossColors(
     : [...DEFAULT_APP_SETTINGS.methods.cfop.crossColors];
 }
 
-export function normalizeBldSettings(value: unknown): BldSettingsV1 {
+export function normalizeBldSettings(value: unknown): BldSettingsV2 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_BLD_SETTINGS);
   }
   const candidate = value as {
-    version?: unknown;
-    codeScheme?: unknown;
     edgeBuffer?: unknown;
     cornerBuffer?: unknown;
-    orientation?: {
-      up?: unknown;
-      front?: unknown;
-    };
+    orientation?: { up?: unknown; front?: unknown };
+    letters?: { edges?: unknown; corners?: unknown };
   };
   const up = isCubeColor(candidate.orientation?.up)
     ? candidate.orientation.up
@@ -149,56 +194,65 @@ export function normalizeBldSettings(value: unknown): BldSettingsV1 {
     : DEFAULT_BLD_SETTINGS.orientation.front;
   const front = isValidFixedOrientation({ up, front: requestedFront })
     ? requestedFront
-    : (
-        validFrontColors(up)[0] ??
-        DEFAULT_BLD_SETTINGS.orientation.front
-      );
+    : validFrontColors(up)[0] ?? DEFAULT_BLD_SETTINGS.orientation.front;
+  const edgeBuffer = isEdgeBuffer(candidate.edgeBuffer)
+    ? candidate.edgeBuffer
+    : DEFAULT_BLD_SETTINGS.edgeBuffer;
+  const cornerBuffer = isCornerBuffer(candidate.cornerBuffer)
+    ? candidate.cornerBuffer
+    : DEFAULT_BLD_SETTINGS.cornerBuffer;
+  const letters: BldLetterScheme = {
+    edges: normalizeLetterColumn(
+      candidate.letters?.edges,
+      EDGE_BUFFER_STICKERS,
+      getEditableBldStickers(EDGE_BUFFER_STICKERS, edgeBuffer),
+      DEFAULT_EDGE_LETTERS,
+    ),
+    corners: normalizeLetterColumn(
+      candidate.letters?.corners,
+      CORNER_BUFFER_STICKERS,
+      getEditableBldStickers(CORNER_BUFFER_STICKERS, cornerBuffer),
+      DEFAULT_CORNER_LETTERS,
+    ),
+  };
   return {
-    version: 1,
-    codeScheme: "chichu",
-    edgeBuffer: isEdgeBuffer(candidate.edgeBuffer)
-      ? candidate.edgeBuffer
-      : DEFAULT_BLD_SETTINGS.edgeBuffer,
-    cornerBuffer: isCornerBuffer(candidate.cornerBuffer)
-      ? candidate.cornerBuffer
-      : DEFAULT_BLD_SETTINGS.cornerBuffer,
+    version: 2,
+    edgeBuffer,
+    cornerBuffer,
     orientation: { up, front },
+    letters,
   };
 }
 
-export function normalizeAppSettings(value: unknown): AppSettingsV2 {
+export function normalizeAppSettings(value: unknown): AppSettingsV3 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
   const candidate = value as {
     version?: unknown;
-    ai?: {
-      enabled?: unknown;
-    };
     display?: {
       bldRecommendedCodeCloseTime?: unknown;
+      manualScrambleButton?: unknown;
     };
     methods?: {
-      cfop?: {
-        crossColors?: unknown;
-      };
+      cfop?: { crossColors?: unknown };
       bld?: unknown;
     };
   };
-  if (candidate.version !== 1 && candidate.version !== 2) {
+  if (![1, 2, 3].includes(candidate.version as number)) {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
   return {
-    version: 2,
-    ai: {
-      enabled: candidate.ai?.enabled === true,
-    },
+    version: 3,
     display: {
       bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
         candidate.display?.bldRecommendedCodeCloseTime,
       )
         ? candidate.display.bldRecommendedCodeCloseTime
         : DEFAULT_APP_SETTINGS.display.bldRecommendedCodeCloseTime,
+      manualScrambleButton:
+        candidate.version === 3 &&
+        candidate.display?.manualScrambleButton === true,
     },
     methods: {
       cfop: {
@@ -207,9 +261,9 @@ export function normalizeAppSettings(value: unknown): AppSettingsV2 {
         ),
       },
       bld:
-        candidate.version === 2
-          ? normalizeBldSettings(candidate.methods?.bld)
-          : structuredClone(DEFAULT_BLD_SETTINGS),
+        candidate.version === 1
+          ? structuredClone(DEFAULT_BLD_SETTINGS)
+          : normalizeBldSettings(candidate.methods?.bld),
     },
   };
 }

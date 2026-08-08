@@ -1,4 +1,9 @@
-import type { BldSolveCode } from "./bldTypes";
+import type {
+  BldLetterScheme,
+  BldSolveCode,
+  CornerBufferSticker,
+  EdgeBufferSticker,
+} from "./bldTypes";
 import type {
   BldCodeUnit,
   BldCodeUnitKind,
@@ -14,15 +19,36 @@ function labelForUnit(
   edgeTargets: readonly string[],
   cornerTargets: readonly string[],
 ): string {
+  const pairs = (targets: readonly string[]) =>
+    Array.from(
+      { length: Math.ceil(targets.length / 2) },
+      (_, index) => targets.slice(index * 2, index * 2 + 2).join(""),
+    ).join(" ");
   switch (kind) {
     case "edge-cycle":
-      return `棱${edgeTargets.join("")}`;
+      return `棱${pairs(edgeTargets)}`;
     case "corner-cycle":
-      return `角${cornerTargets.join("")}`;
+      return `角${pairs(cornerTargets)}`;
     case "parity":
       return "奇偶";
   }
 }
+
+export function formatBldCodeUnitLabel(
+  unit: BldCodeUnit,
+  letters: BldLetterScheme,
+): string {
+  return labelForUnit(
+    unit.kind,
+    unit.edgeTargets.map(
+      (target) => letters.edges[target as EdgeBufferSticker],
+    ),
+    unit.cornerTargets.map(
+      (target) => letters.corners[target as CornerBufferSticker],
+    ),
+  );
+}
+
 export function createBldCodeUnit({
   id,
   kind,

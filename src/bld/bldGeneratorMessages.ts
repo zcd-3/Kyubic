@@ -1,13 +1,13 @@
 import type {
   BldScrambleFilter,
-  BldSettingsV1,
+  BldSettingsV2,
   GeneratedBldScramble,
 } from "./bldTypes";
 
 export interface BldGeneratorRequest {
   jobId: number;
   filter: BldScrambleFilter;
-  settings: BldSettingsV1;
+  settings: BldSettingsV2;
 }
 
 export type BldGeneratorResponse =

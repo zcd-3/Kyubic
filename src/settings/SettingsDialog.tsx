@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import type { CfopCrossColor } from "../types/records";
+import { isDefaultBldLetterScheme } from "../bld/bldEncoder";
 import {
   CORNER_BUFFER_STICKERS,
   CUBE_COLORS,
   EDGE_BUFFER_STICKERS,
+  type BldLetterScheme,
   type CornerBufferSticker,
   type CubeColor,
   type EdgeBufferSticker,
 } from "../bld/bldTypes";
 import { validFrontColors } from "../orientation/fixedOrientation";
-import type {
-  AppSettingsV2,
-  BldRecommendedCodeCloseTime,
+import type { CfopCrossColor } from "../types/records";
+import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
+import {
+  DEFAULT_BLD_SETTINGS,
+  type AppSettingsV3,
+  type BldRecommendedCodeCloseTime,
 } from "./appSettings";
 
 const COLOR_LABELS: Record<CfopCrossColor, string> = {
@@ -33,47 +37,51 @@ export function SettingsDialog({
   onCancel,
   onSave,
 }: {
-  settings: AppSettingsV2;
+  settings: AppSettingsV3;
   onCancel(): void;
-  onSave(settings: AppSettingsV2): Promise<void>;
+  onSave(settings: AppSettingsV3): Promise<void>;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
     ...settings.methods.cfop.crossColors,
   ]);
-  const [aiEnabled, setAiEnabled] = useState(
-    settings.ai.enabled,
-  );
   const [edgeBuffer, setEdgeBuffer] = useState<EdgeBufferSticker>(
     settings.methods.bld.edgeBuffer,
   );
   const [cornerBuffer, setCornerBuffer] =
-    useState<CornerBufferSticker>(
-      settings.methods.bld.cornerBuffer,
-    );
+    useState<CornerBufferSticker>(settings.methods.bld.cornerBuffer);
   const [upColor, setUpColor] = useState<CubeColor>(
     settings.methods.bld.orientation.up,
   );
   const [frontColor, setFrontColor] = useState<CubeColor>(
     settings.methods.bld.orientation.front,
   );
+  const [letters, setLetters] = useState<BldLetterScheme>(() =>
+    structuredClone(settings.methods.bld.letters),
+  );
+  const [letterDialogOpen, setLetterDialogOpen] = useState(false);
   const [recommendedCodeCloseTime, setRecommendedCodeCloseTime] =
     useState<BldRecommendedCodeCloseTime>(
       settings.display.bldRecommendedCodeCloseTime,
     );
+  const [manualScrambleButton, setManualScrambleButton] = useState(
+    settings.display.manualScrambleButton,
+  );
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
   const [saving, setSaving] = useState(false);
   const changed =
-    aiEnabled !== settings.ai.enabled ||
     colors.join(",") !== settings.methods.cfop.crossColors.join(",") ||
     edgeBuffer !== settings.methods.bld.edgeBuffer ||
     cornerBuffer !== settings.methods.bld.cornerBuffer ||
     upColor !== settings.methods.bld.orientation.up ||
     frontColor !== settings.methods.bld.orientation.front ||
+    JSON.stringify(letters) !==
+      JSON.stringify(settings.methods.bld.letters) ||
     recommendedCodeCloseTime !==
-      settings.display.bldRecommendedCodeCloseTime;
+      settings.display.bldRecommendedCodeCloseTime ||
+    manualScrambleButton !== settings.display.manualScrambleButton;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -103,7 +111,9 @@ export function SettingsDialog({
       aria-labelledby="settings-title"
       onCancel={(event) => {
         event.preventDefault();
-        onCancel();
+        if (!letterDialogOpen) {
+          onCancel();
+        }
       }}
     >
       <form
@@ -112,44 +122,30 @@ export function SettingsDialog({
           if (!changed) {
             return;
           }
-          if (colors.length === 0) {
-            setValidationMessage("CFOP 至少选择一种底色");
-            return;
-          }
           setSaving(true);
           setValidationMessage(null);
           void onSave({
-              version: 2,
-              ai: {
-                enabled: aiEnabled,
+            version: 3,
+            display: {
+              bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
+              manualScrambleButton,
+            },
+            methods: {
+              cfop: { crossColors: [...colors] },
+              bld: {
+                version: 2,
+                edgeBuffer,
+                cornerBuffer,
+                orientation: { up: upColor, front: frontColor },
+                letters: structuredClone(letters),
               },
-              display: {
-                bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
-              },
-              methods: {
-                cfop: {
-                  crossColors: [...colors],
-                },
-                bld: {
-                  version: 1,
-                  codeScheme: "chichu",
-                  edgeBuffer,
-                  cornerBuffer,
-                  orientation: {
-                    up: upColor,
-                    front: frontColor,
-                  },
-                },
-              },
-            })
-            .catch((error: unknown) => {
-              setSaving(false);
-              setValidationMessage(
-                error instanceof Error
-                  ? error.message
-                  : "无法保存设置",
-              );
-            });
+            },
+          }).catch((error: unknown) => {
+            setSaving(false);
+            setValidationMessage(
+              error instanceof Error ? error.message : "无法保存设置",
+            );
+          });
         }}
       >
         <header>
@@ -163,6 +159,20 @@ export function SettingsDialog({
             ×
           </button>
         </header>
+
+        <section>
+          <h3>显示</h3>
+          <label className="settings-toggle">
+            <input
+              type="checkbox"
+              checked={manualScrambleButton}
+              onChange={(event) =>
+                setManualScrambleButton(event.currentTarget.checked)
+              }
+            />
+            <span>显示 Manual 打乱按钮</span>
+          </label>
+        </section>
 
         <section>
           <h3>复原模式</h3>
@@ -181,23 +191,39 @@ export function SettingsDialog({
                 </label>
               ))}
             </fieldset>
-            {validationMessage ? (
-              <p className="dialog-error" role="status">
-                {validationMessage}
-              </p>
-            ) : null}
           </div>
           <button type="button" className="settings-disabled-row" disabled>
             Roux（暂未支持）
           </button>
           <div className="settings-method settings-bld">
             <strong>盲拧</strong>
-            <label>
+            <div className="settings-bld-code-row">
               <span>编码</span>
-              <select value="chichu" disabled>
-                <option value="chichu">彳亍编码</option>
-              </select>
-            </label>
+              <span>
+                {isDefaultBldLetterScheme(letters)
+                  ? "彳亍编码(默认)"
+                  : "自定义"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLetterDialogOpen(true)}
+              >
+                修改
+              </button>
+              <button
+                type="button"
+                disabled={isDefaultBldLetterScheme(letters)}
+                onClick={() => {
+                  if (window.confirm("确定要重置为默认彳亍编码吗？")) {
+                    setLetters(
+                      structuredClone(DEFAULT_BLD_SETTINGS.letters),
+                    );
+                  }
+                }}
+              >
+                重置
+              </button>
+            </div>
             <label>
               <span>棱缓冲块</span>
               <select
@@ -209,9 +235,7 @@ export function SettingsDialog({
                 }
               >
                 {EDGE_BUFFER_STICKERS.map((sticker) => (
-                  <option key={sticker} value={sticker}>
-                    {sticker}
-                  </option>
+                  <option key={sticker} value={sticker}>{sticker}</option>
                 ))}
               </select>
             </label>
@@ -226,9 +250,7 @@ export function SettingsDialog({
                 }
               >
                 {CORNER_BUFFER_STICKERS.map((sticker) => (
-                  <option key={sticker} value={sticker}>
-                    {sticker}
-                  </option>
+                  <option key={sticker} value={sticker}>{sticker}</option>
                 ))}
               </select>
             </label>
@@ -268,13 +290,12 @@ export function SettingsDialog({
               </select>
             </label>
             <label>
-              <span>推荐code关闭时间</span>
+              <span>推荐 code 关闭时间</span>
               <select
                 value={recommendedCodeCloseTime}
                 onChange={(event) =>
                   setRecommendedCodeCloseTime(
-                    event.currentTarget
-                      .value as BldRecommendedCodeCloseTime,
+                    event.currentTarget.value as BldRecommendedCodeCloseTime,
                   )
                 }
               >
@@ -284,21 +305,11 @@ export function SettingsDialog({
               </select>
             </label>
           </div>
-        </section>
-
-        <section>
-          <h3>AI</h3>
-          <label className="settings-ai-toggle">
-            <input
-              type="checkbox"
-              checked={aiEnabled}
-              onChange={(event) =>
-                setAiEnabled(event.currentTarget.checked)
-              }
-            />
-            <span>启用 DeepSeek AI 分析</span>
-          </label>
-          <p>API Key 从本地 .env.local 配置读取</p>
+          {validationMessage ? (
+            <p className="dialog-error" role="status">
+              {validationMessage}
+            </p>
+          ) : null}
         </section>
 
         <footer>
@@ -314,6 +325,19 @@ export function SettingsDialog({
           </button>
         </footer>
       </form>
+
+      {letterDialogOpen ? (
+        <BldLetterSchemeDialog
+          letters={letters}
+          edgeBuffer={edgeBuffer}
+          cornerBuffer={cornerBuffer}
+          onCancel={() => setLetterDialogOpen(false)}
+          onSave={(next) => {
+            setLetters(next);
+            setLetterDialogOpen(false);
+          }}
+        />
+      ) : null}
     </dialog>
   );
 }

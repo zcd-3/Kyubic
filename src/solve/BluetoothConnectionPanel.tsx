@@ -3,6 +3,12 @@ import {
   MoyuAiV10Input,
   type MoyuInputSnapshot,
 } from "../input/bluetooth/MoyuAiV10Input";
+import {
+  loadMoyuDeviceProfiles,
+  loadSelectedMoyuDeviceMac,
+  saveMoyuDeviceProfile,
+  saveSelectedMoyuDeviceMac,
+} from "../input/bluetooth/moyuAiV10Identity";
 import type { SolveSessionController } from "../session/solveSessionController";
 import { MacAddressDialog } from "./MacAddressDialog";
 
@@ -29,14 +35,16 @@ export function BluetoothConnectionPanel({
   }
   const input = inputRef.current;
   const [snapshot, setSnapshot] = useState(input.getSnapshot());
+  const [profiles, setProfiles] = useState(loadMoyuDeviceProfiles);
+  const [selectedMac, setSelectedMac] = useState(loadSelectedMoyuDeviceMac);
+  const [pendingProfileName, setPendingProfileName] = useState<string | null>(
+    null,
+  );
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [macDialogRequested, setMacDialogRequested] = useState(false);
-  const [macDialogInitialValue, setMacDialogInitialValue] =
-    useState("");
+  const [macDialogInitialValue, setMacDialogInitialValue] = useState("");
   const wasConnected = useRef(false);
-  const previousSessionStatus = useRef(
-    controller.getState().status,
-  );
+  const previousSessionStatus = useRef(controller.getState().status);
 
   useEffect(() => {
     input.start();
@@ -45,19 +53,13 @@ export function BluetoothConnectionPanel({
     );
     const unsubscribeState = input.subscribeState((next) => {
       setSnapshot(next);
-      controller.setBluetoothConnection(
-        next.connectionState,
-        next.device,
-      );
+      controller.setBluetoothConnection(next.connectionState, next.device);
       if (
         wasConnected.current &&
         ["disconnected", "error"].includes(next.connectionState) &&
         (() => {
           const session = controller.getState();
-          return (
-            session.status !== "ready" ||
-            session.scrambleIndex > 0
-          );
+          return session.status !== "ready" || session.scrambleIndex > 0;
         })()
       ) {
         controller.invalidateInputStream(
@@ -85,39 +87,65 @@ export function BluetoothConnectionPanel({
     };
   }, [controller, input]);
 
-  const selectDevice = async (): Promise<void> => {
+  const createDevice = async (): Promise<void> => {
+    const enteredName = window.prompt("设备名称");
+    if (enteredName === null) {
+      return;
+    }
+    const name = enteredName.trim();
+    if (!name) {
+      setDialogError("请输入设备名称");
+      return;
+    }
+    if (profiles.some((profile) => profile.name === name)) {
+      setDialogError("设备名称不能重复");
+      return;
+    }
     setDialogError(null);
     setMacDialogRequested(false);
-    setMacDialogInitialValue("");
+    setPendingProfileName(name);
     try {
       const result = await input.requestDevice();
-      if (result.rememberedMac) {
-        try {
-          await input.connect(result.rememberedMac, false);
-        } catch (error) {
-          setMacDialogInitialValue(result.rememberedMac);
-          setMacDialogRequested(true);
-          setDialogError(
-            error instanceof Error
-              ? error.message
-              : "蓝牙连接失败",
-          );
-        }
-      } else {
-        setMacDialogRequested(true);
-      }
+      setMacDialogInitialValue(result.rememberedMac ?? "");
+      setMacDialogRequested(true);
+    } catch (error) {
+      setPendingProfileName(null);
+      setDialogError(
+        error instanceof Error ? error.message : "蓝牙连接失败",
+      );
+    }
+  };
+
+  const connectSelected = async (): Promise<void> => {
+    const profile = profiles.find((item) => item.mac === selectedMac);
+    if (!profile) {
+      return;
+    }
+    setDialogError(null);
+    setPendingProfileName(null);
+    setMacDialogRequested(false);
+    try {
+      await input.requestDevice();
+      await input.connect(profile.mac, false);
     } catch (error) {
       setDialogError(
         error instanceof Error ? error.message : "蓝牙连接失败",
       );
-      // Cancellation and platform errors are exposed in the snapshot.
     }
   };
 
-  const connect = async (mac: string): Promise<void> => {
+  const connectNewDevice = async (mac: string): Promise<void> => {
+    if (!pendingProfileName) {
+      return;
+    }
     setDialogError(null);
     try {
       await input.connect(mac);
+      const next = saveMoyuDeviceProfile(pendingProfileName, mac);
+      setProfiles(next);
+      setSelectedMac(saveSelectedMoyuDeviceMac(mac));
+      setPendingProfileName(null);
+      setMacDialogRequested(false);
     } catch (error) {
       setDialogError(
         error instanceof Error ? error.message : "蓝牙连接失败",
@@ -139,17 +167,41 @@ export function BluetoothConnectionPanel({
 
   return (
     <section className="bluetooth-panel">
-      <div>
+      <label className="minimal-select bluetooth-device-select">
+        <span>设备</span>
+        <select
+          aria-label="蓝牙设备"
+          value={selectedMac}
+          disabled={isBusy || snapshot.connectionState === "connected"}
+          onChange={(event) =>
+            setSelectedMac(
+              saveSelectedMoyuDeviceMac(event.currentTarget.value),
+            )
+          }
+        >
+          <option value="">请选择设备</option>
+          {profiles.map((profile) => (
+            <option key={profile.mac} value={profile.mac}>
+              {profile.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={isBusy || snapshot.connectionState === "connected"}
+        onClick={() => void createDevice()}
+      >
+        新建设备
+      </button>
+      <div className="bluetooth-status">
         <span className={`connection-dot is-${snapshot.connectionState}`} />
-        <div>
-          <strong>Moyu WeiLong V10 AI</strong>
-          <small>
-            {LABELS[snapshot.connectionState]}
-            {snapshot.device?.batteryLevel !== undefined
-              ? ` · ${snapshot.device.batteryLevel}%`
-              : ""}
-          </small>
-        </div>
+        <small>
+          {LABELS[snapshot.connectionState]}
+          {snapshot.device?.batteryLevel !== undefined
+            ? ` · ${snapshot.device.batteryLevel}%`
+            : ""}
+        </small>
       </div>
       {snapshot.connectionState === "connected" ? (
         <button type="button" onClick={() => input.disconnect()}>
@@ -158,14 +210,20 @@ export function BluetoothConnectionPanel({
       ) : (
         <button
           type="button"
-          disabled={isBusy || snapshot.connectionState === "unsupported"}
-          onClick={() => void selectDevice()}
+          disabled={
+            !selectedMac ||
+            isBusy ||
+            snapshot.connectionState === "unsupported"
+          }
+          onClick={() => void connectSelected()}
         >
-          选择设备
+          连接
         </button>
       )}
-      {snapshot.error && <p>{snapshot.error}</p>}
-      {showDialog && (
+      {(snapshot.error || (!showDialog && dialogError)) ? (
+        <p>{snapshot.error ?? dialogError}</p>
+      ) : null}
+      {showDialog ? (
         <MacAddressDialog
           deviceName={snapshot.selectedDeviceName ?? "WCU_MY32"}
           initialMac={macDialogInitialValue}
@@ -175,11 +233,12 @@ export function BluetoothConnectionPanel({
           error={dialogError}
           onCancel={() => {
             setMacDialogRequested(false);
+            setPendingProfileName(null);
             input.disconnect();
           }}
-          onConfirm={(mac) => void connect(mac)}
+          onConfirm={(mac) => void connectNewDevice(mac)}
         />
-      )}
+      ) : null}
     </section>
   );
 }

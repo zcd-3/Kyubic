@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_APP_SETTINGS } from "../settings/appSettings";
 import { SettingsDialog } from "../settings/SettingsDialog";
+import { BldLetterSchemeDialog } from "../settings/BldLetterSchemeDialog";
 import { createInitialSession } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
 import {
@@ -111,7 +112,7 @@ describe("BLD recommended code visibility", () => {
     );
   });
 
-  it("renders the requested settings select and options", () => {
+  it("renders display and BLD encoding settings", () => {
     const html = renderToStaticMarkup(
       <SettingsDialog
         settings={structuredClone(DEFAULT_APP_SETTINGS)}
@@ -120,9 +121,59 @@ describe("BLD recommended code visibility", () => {
       />,
     );
 
-    expect(html).toContain("推荐code关闭时间");
+    expect(html).toContain("显示 Manual 打乱按钮");
+    expect(html).toContain("彳亍编码(默认)");
+    expect(html).toContain("修改");
+    expect(html).toContain("重置");
+    expect(html).toContain("推荐 code 关闭时间");
     expect(html).toContain("打乱完成");
     expect(html).toContain("结束观察");
     expect(html).toContain("不关闭");
+  });
+
+  it("shows Manual only when enabled and keeps Settings right of Reset", () => {
+    const session = bldSession();
+    const controller = {
+      getState: () => session,
+    } as SolveSessionController;
+    const renderPage = (manualScrambleButton: boolean) => {
+      const settings = structuredClone(DEFAULT_APP_SETTINGS);
+      settings.display.manualScrambleButton = manualScrambleButton;
+      return renderToStaticMarkup(
+        <SolvePage
+          controller={controller}
+          settings={settings}
+          onSaveSettings={async () => {}}
+        />,
+      );
+    };
+
+    expect(renderPage(false)).not.toContain("Manual 打乱");
+    const html = renderPage(true);
+    expect(html).toContain("Manual 打乱");
+    expect(html.indexOf('class="reset-button"')).toBeLessThan(
+      html.indexOf('class="toolbar-button settings-button"'),
+    );
+  });
+
+  it("renders all edge and corner letter inputs with Save disabled", () => {
+    const html = renderToStaticMarkup(
+      <BldLetterSchemeDialog
+        letters={structuredClone(DEFAULT_APP_SETTINGS.methods.bld.letters)}
+        edgeBuffer="UF"
+        cornerBuffer="UFR"
+        onCancel={() => {}}
+        onSave={() => {}}
+      />,
+    );
+
+    expect(html.match(/aria-label="棱 /g)).toHaveLength(22);
+    expect(html.match(/aria-label="角 /g)).toHaveLength(21);
+    expect(html).not.toContain('aria-label="棱 UF"');
+    expect(html).not.toContain('aria-label="棱 FU"');
+    expect(html).not.toContain('aria-label="角 UFR"');
+    expect(html).not.toContain('aria-label="角 FRU"');
+    expect(html).not.toContain('aria-label="角 RUF"');
+    expect(html).toContain('<button type="submit" class="is-primary" disabled="">保存');
   });
 });

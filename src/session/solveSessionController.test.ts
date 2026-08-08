@@ -7,6 +7,7 @@ import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
 import { calculateCorrection } from "../scramble/correctionCalculator";
 import type { SolveRecord } from "../types/records";
 import { SCRAMBLE_TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
+import type { BldScrambleGenerator } from "../bld/bldTypes";
 import {
   createSolveSessionController,
   SCRAMBLE_SETTLE_DELAY_MS,
@@ -77,6 +78,31 @@ describe("solveSessionController finish transition", () => {
       inputMode: "bluetooth",
       connectedDevice: null,
     });
+
+    controller.destroy();
+  });
+
+  it("restores the BLD filter before generating the first scramble", async () => {
+    const tracker = await createCubeStateTracker();
+    const generate = vi.fn<BldScrambleGenerator["generate"]>(
+      () => new Promise(() => {}),
+    );
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        initialBldFilter: "corners-solved",
+        bldScrambleGenerator: { generate },
+      },
+    );
+
+    expect(generate).toHaveBeenCalledWith(
+      "corners-solved",
+      expect.any(Object),
+    );
 
     controller.destroy();
   });
@@ -278,7 +304,7 @@ describe("solveSessionController finish transition", () => {
         },
       ],
       bld: {
-        version: 2,
+        version: 3,
         scrambleFilter: "manual",
         progress: {
           version: 1,
@@ -294,7 +320,13 @@ describe("solveSessionController finish transition", () => {
     expect(createdRecords[0].resultTimeMs).toBe(
       createdRecords[0].inspectionMs + createdRecords[0].durationMs,
     );
-    expect(createdRecords[0].bld?.solveCode).toBeDefined();
+    expect(createdRecords[0].bld).not.toHaveProperty("solveCode");
+    expect(
+      createdRecords[0].bld?.progress.units.flatMap((unit) => [
+        ...unit.edgeTargets,
+        ...unit.cornerTargets,
+      ]),
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^[UDFBRL]{2,3}$/)]));
 
     controller.destroy();
   });
@@ -344,7 +376,7 @@ describe("solveSessionController finish transition", () => {
         },
       ],
       bld: {
-        version: 2,
+        version: 3,
         progress: {
           errorStepId: "bld-error",
         },
@@ -847,7 +879,7 @@ describe("solveSessionController finish transition", () => {
     },
   );
 
-  it("remaps the yellow-center sensor to world U after Bluetooth M2", async () => {
+  it("remaps CFOP logic and 3D animation after Bluetooth M2", async () => {
     const tracker = await createCubeStateTracker();
     const savedRecords: SolveRecord[] = [];
     const controller = createSolveSessionController(
@@ -903,7 +935,7 @@ describe("solveSessionController finish transition", () => {
     expect(animatedMoves).toEqual([
       "M",
       "M",
-      "D",
+      "U",
     ]);
 
     await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
@@ -935,8 +967,8 @@ describe("solveSessionController finish transition", () => {
     expect(animatedMoves).toEqual([
       "M",
       "M",
-      "D",
-      "D'",
+      "U",
+      "U'",
       "M",
       "M",
     ]);

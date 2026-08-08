@@ -8,8 +8,15 @@ const PLACEHOLDER_MACS = new Set([
 ]);
 const STORAGE_PREFIX = "cube-pulse:moyu-v10-mac:";
 const STORAGE_NAME_PREFIX = "cube-pulse:moyu-v10-mac-name:";
+const PROFILE_STORAGE_KEY = "kyubey.bluetooth-devices.v1";
+const SELECTED_PROFILE_STORAGE_KEY = "kyubey.bluetooth-device-selection.v1";
 
 type MacStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export interface MoyuDeviceProfile {
+  name: string;
+  mac: string;
+}
 
 function browserStorage(): MacStorage | undefined {
   try {
@@ -48,6 +55,101 @@ export function validateMoyuMacAddress(
     throw new Error("MAC 地址与所选魔方广播名称不匹配");
   }
   return normalized;
+}
+
+export function loadMoyuDeviceProfiles(
+  storage: MacStorage | undefined = browserStorage(),
+): MoyuDeviceProfile[] {
+  if (!storage) {
+    return [];
+  }
+  try {
+    const value = JSON.parse(storage.getItem(PROFILE_STORAGE_KEY) ?? "[]");
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    const names = new Set<string>();
+    const macs = new Set<string>();
+    return value.flatMap((item): MoyuDeviceProfile[] => {
+      if (!item || typeof item !== "object") {
+        return [];
+      }
+      const candidate = item as { name?: unknown; mac?: unknown };
+      const name = typeof candidate.name === "string"
+        ? candidate.name.trim()
+        : "";
+      if (!name || names.has(name)) {
+        return [];
+      }
+      try {
+        const mac = validateMoyuMacAddress(String(candidate.mac ?? ""));
+        if (macs.has(mac)) {
+          return [];
+        }
+        names.add(name);
+        macs.add(mac);
+        return [{ name, mac }];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function saveMoyuDeviceProfile(
+  nameValue: string,
+  macValue: string,
+  storage: MacStorage | undefined = browserStorage(),
+): MoyuDeviceProfile[] {
+  if (!storage) {
+    throw new Error("当前浏览器无法保存蓝牙设备");
+  }
+  const name = nameValue.trim();
+  if (!name) {
+    throw new Error("请输入设备名称");
+  }
+  const profiles = loadMoyuDeviceProfiles(storage);
+  if (profiles.some((profile) => profile.name === name)) {
+    throw new Error("设备名称不能重复");
+  }
+  const mac = validateMoyuMacAddress(macValue);
+  const next = [
+    ...profiles.filter((profile) => profile.mac !== mac),
+    { name, mac },
+  ];
+  storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function loadSelectedMoyuDeviceMac(
+  storage: MacStorage | undefined = browserStorage(),
+): string {
+  const selected = normalizeMacAddress(
+    storage?.getItem(SELECTED_PROFILE_STORAGE_KEY) ?? "",
+  );
+  return loadMoyuDeviceProfiles(storage).some(
+    (profile) => profile.mac === selected,
+  ) ? selected : "";
+}
+
+export function saveSelectedMoyuDeviceMac(
+  value: string,
+  storage: MacStorage | undefined = browserStorage(),
+): string {
+  if (!storage) {
+    return "";
+  }
+  const selected = normalizeMacAddress(value);
+  if (!loadMoyuDeviceProfiles(storage).some(
+    (profile) => profile.mac === selected,
+  )) {
+    storage.removeItem(SELECTED_PROFILE_STORAGE_KEY);
+    return "";
+  }
+  storage.setItem(SELECTED_PROFILE_STORAGE_KEY, selected);
+  return selected;
 }
 
 export function isMoyuAiV10Name(name?: string | null): boolean {

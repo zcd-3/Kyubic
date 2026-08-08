@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatMacAddress,
   forgetRememberedMoyuMac,
+  loadMoyuDeviceProfiles,
+  loadSelectedMoyuDeviceMac,
   loadRememberedMoyuMac,
   normalizeMacAddress,
   rememberMoyuMac,
+  saveMoyuDeviceProfile,
+  saveSelectedMoyuDeviceMac,
   validateMoyuMacAddress,
 } from "./moyuAiV10Identity";
 import {
@@ -12,6 +16,9 @@ import {
   MoyuAiV10Cipher,
   parseMoyuPacket,
 } from "./moyuAiV10Protocol";
+import { MoyuAiV10Input } from "./MoyuAiV10Input";
+
+afterEach(() => vi.unstubAllGlobals());
 
 function writeBits(
   bytes: Uint8Array,
@@ -99,6 +106,68 @@ describe("Moyu WeiLong V10 AI protocol", () => {
     expect(
       loadRememberedMoyuMac("new-device-id", storage),
     ).toBe("A1B2C3D4615D");
+  });
+
+  it("persists named device profiles and rejects duplicate names", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+
+    saveMoyuDeviceProfile("主力", "A1B2C3D4615D", storage);
+    saveMoyuDeviceProfile("备用", "A1B2C3D4625E", storage);
+
+    expect(loadMoyuDeviceProfiles(storage)).toEqual([
+      { name: "主力", mac: "A1B2C3D4615D" },
+      { name: "备用", mac: "A1B2C3D4625E" },
+    ]);
+    expect(() =>
+      saveMoyuDeviceProfile("主力", "A1B2C3D4635F", storage),
+    ).toThrow("设备名称不能重复");
+  });
+
+  it("restores the last selected device profile", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+
+    saveMoyuDeviceProfile("主力", "A1B2C3D4615D", storage);
+    saveMoyuDeviceProfile("备用", "A1B2C3D4625E", storage);
+    saveSelectedMoyuDeviceMac("A1:B2:C3:D4:62:5E", storage);
+
+    expect(loadSelectedMoyuDeviceMac(storage)).toBe("A1B2C3D4625E");
+  });
+
+  it("waits for an explicit connect even when the MAC is remembered", async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+    const deviceName = "WCU_MY32_615D";
+    rememberMoyuMac("device-1", "A1B2C3D4615D", storage, deviceName);
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("navigator", {
+      bluetooth: {
+        requestDevice: vi.fn().mockResolvedValue({
+          id: "device-1",
+          name: deviceName,
+          addEventListener: vi.fn(),
+        }),
+      },
+    });
+
+    const input = new MoyuAiV10Input();
+    expect((await input.requestDevice()).rememberedMac).toBe(
+      "A1B2C3D4615D",
+    );
+    expect(input.getSnapshot().connectionState).toBe("awaiting-mac");
   });
 
   it("round-trips encrypted packets and limits requests to read-only opcodes", () => {

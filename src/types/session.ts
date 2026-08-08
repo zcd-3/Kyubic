@@ -12,7 +12,7 @@ import type {
 import type {
   BldRecordScrambleFilter,
   BldScrambleFilter,
-  BldSettingsV1,
+  BldSettingsV2,
   BldSolveCode,
 } from "../bld/bldTypes";
 
@@ -30,7 +30,7 @@ export type ScrambleLoadState =
   | "error";
 
 export interface BldSessionState {
-  settings: BldSettingsV1;
+  settings: BldSettingsV2;
   solveCode: BldSolveCode | null;
   scrambleFilter: BldRecordScrambleFilter;
 }

@@ -32,7 +32,7 @@ describe("solve preference persistence", () => {
     expect(repository.load()).toEqual(DEFAULT_SOLVE_PREFERENCES);
   });
 
-  it("restores the last solve method and input mode", () => {
+  it("restores the last solve method, input mode, and BLD filter", () => {
     const storage = new MemoryStorage();
     const repository = new SolvePreferenceRepository(storage);
 
@@ -40,12 +40,14 @@ describe("solve preference persistence", () => {
       version: 1,
       method: "bld",
       inputMode: "bluetooth",
+      bldFilter: "corners-solved",
     });
 
     expect(repository.load()).toEqual({
       version: 1,
       method: "bld",
       inputMode: "bluetooth",
+      bldFilter: "corners-solved",
     });
   });
 });

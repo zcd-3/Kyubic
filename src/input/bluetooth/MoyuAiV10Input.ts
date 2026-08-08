@@ -182,7 +182,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
         name,
       );
       this.update({
-        connectionState: rememberedMac ? "connecting" : "awaiting-mac",
+        connectionState: "awaiting-mac",
         selectedDeviceName: name,
         error: null,
       });

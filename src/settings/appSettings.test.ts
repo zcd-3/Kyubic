@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
+  DEFAULT_BLD_SETTINGS,
+  getBldLetterColumnError,
   normalizeAppSettings,
 } from "./appSettings";
 import {
   AppSettingsRepository,
   type SettingsStorage,
 } from "./appSettingsRepository";
+import { EDGE_BUFFER_STICKERS } from "../bld/bldTypes";
 
 class MemoryStorage implements SettingsStorage {
   readonly values = new Map<string, string>();
@@ -22,108 +25,110 @@ class MemoryStorage implements SettingsStorage {
 }
 
 describe("app settings", () => {
-  it("uses both CFOP colors by default", () => {
-    const repository = new AppSettingsRepository(new MemoryStorage());
+  it("defaults to both CFOP colors with Manual hidden", () => {
+    const loaded = new AppSettingsRepository(new MemoryStorage()).load();
 
-    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
+    expect(loaded).toEqual(DEFAULT_APP_SETTINGS);
+    expect(loaded.display.manualScrambleButton).toBe(false);
   });
 
-  it("filters unknown and duplicate colors into stable order", () => {
+  it("migrates V1/V2 settings without retaining AI", () => {
     expect(
       normalizeAppSettings({
-        version: 1,
+        version: 2,
+        ai: { enabled: true },
+        display: { bldRecommendedCodeCloseTime: "never" },
         methods: {
-          cfop: {
-            crossColors: ["yellow", "white", "yellow", "red"],
+          cfop: { crossColors: ["yellow"] },
+          bld: {
+            version: 1,
+            edgeBuffer: "FU",
+            cornerBuffer: "FRU",
+            orientation: { up: "yellow", front: "green" },
           },
         },
       }),
     ).toEqual({
-      version: 2,
-      ai: {
-        enabled: false,
-      },
-      display: DEFAULT_APP_SETTINGS.display,
-      methods: {
-        cfop: {
-          crossColors: ["white", "yellow"],
-        },
-        bld: DEFAULT_APP_SETTINGS.methods.bld,
-      },
-    });
-  });
-
-  it("falls back when persisted JSON is invalid or colors are empty", () => {
-    const storage = new MemoryStorage();
-    storage.values.set(APP_SETTINGS_STORAGE_KEY, "{broken");
-    const repository = new AppSettingsRepository(storage);
-    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
-
-    storage.values.set(
-      APP_SETTINGS_STORAGE_KEY,
-      JSON.stringify({
-        version: 1,
-        methods: { cfop: { crossColors: [] } },
-      }),
-    );
-    expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
-  });
-
-  it("persists normalized settings", () => {
-    const storage = new MemoryStorage();
-    const repository = new AppSettingsRepository(storage);
-
-    repository.save({
-      version: 2,
-      ai: {
-        enabled: true,
-      },
+      version: 3,
       display: {
         bldRecommendedCodeCloseTime: "never",
+        manualScrambleButton: false,
       },
       methods: {
         cfop: { crossColors: ["yellow"] },
-        bld: DEFAULT_APP_SETTINGS.methods.bld,
+        bld: {
+          ...DEFAULT_BLD_SETTINGS,
+          edgeBuffer: "FU",
+          cornerBuffer: "FRU",
+          orientation: { up: "yellow", front: "green" },
+        },
+      },
+    });
+  });
+
+  it("persists V3 display settings", () => {
+    const storage = new MemoryStorage();
+    const repository = new AppSettingsRepository(storage);
+    repository.save({
+      ...structuredClone(DEFAULT_APP_SETTINGS),
+      display: {
+        bldRecommendedCodeCloseTime: "never",
+        manualScrambleButton: true,
       },
     });
 
-    expect(repository.load().methods.cfop.crossColors).toEqual([
-      "yellow",
-    ]);
-    expect(repository.load().ai.enabled).toBe(true);
-    expect(
-      repository.load().display.bldRecommendedCodeCloseTime,
-    ).toBe("never");
+    expect(repository.load().display).toEqual({
+      bldRecommendedCodeCloseTime: "never",
+      manualScrambleButton: true,
+    });
   });
 
-  it("migrates V1 settings and supplies default BLD settings", () => {
+  it("falls back when persisted JSON or a letter column is invalid", () => {
     const storage = new MemoryStorage();
-    storage.values.set(
-      "cube-pulse.settings.v1",
-      JSON.stringify({
-        version: 1,
-        ai: { enabled: true },
-        methods: { cfop: { crossColors: ["yellow"] } },
-      }),
+    storage.values.set(APP_SETTINGS_STORAGE_KEY, "{broken");
+    expect(new AppSettingsRepository(storage).load()).toEqual(
+      DEFAULT_APP_SETTINGS,
     );
 
-    const loaded = new AppSettingsRepository(storage).load();
-    expect(loaded).toEqual({
-      version: 2,
-      ai: { enabled: true },
-      display: DEFAULT_APP_SETTINGS.display,
-      methods: {
-        cfop: { crossColors: ["yellow"] },
-        bld: DEFAULT_APP_SETTINGS.methods.bld,
-      },
-    });
+    const custom = structuredClone(DEFAULT_APP_SETTINGS);
+    custom.methods.bld.letters.edges.UR =
+      custom.methods.bld.letters.edges.UL;
+    const normalized = normalizeAppSettings(custom);
+    expect(normalized.methods.bld.letters.edges).toEqual(
+      DEFAULT_BLD_SETTINGS.letters.edges,
+    );
   });
 
-  it("repairs an invalid fixed orientation", () => {
+  it("allows letters used only by the hidden buffer piece", () => {
+    const custom = structuredClone(DEFAULT_APP_SETTINGS);
+    custom.methods.bld.letters.edges.UR =
+      custom.methods.bld.letters.edges.UF;
+
+    expect(
+      normalizeAppSettings(custom).methods.bld.letters.edges.UR,
+    ).toBe("A");
+  });
+
+  it("validates uppercase unique letters within one column", () => {
+    const valid = structuredClone(DEFAULT_BLD_SETTINGS.letters.edges);
+    expect(getBldLetterColumnError(valid, EDGE_BUFFER_STICKERS)).toBeNull();
+
+    valid.UR = "a";
+    expect(getBldLetterColumnError(valid, EDGE_BUFFER_STICKERS)).toMatch(
+      /大写/,
+    );
+    valid.UR = valid.UF;
+    expect(getBldLetterColumnError(valid, EDGE_BUFFER_STICKERS)).toMatch(
+      /重复/,
+    );
+  });
+
+  it("repairs invalid colors, orientation and close time", () => {
     const normalized = normalizeAppSettings({
-      version: 2,
+      version: 3,
+      display: { bldRecommendedCodeCloseTime: "unknown" },
       methods: {
-        cfop: { crossColors: ["white"] },
+        cfop: { crossColors: [] },
         bld: {
           edgeBuffer: "FU",
           cornerBuffer: "FRU",
@@ -132,22 +137,8 @@ describe("app settings", () => {
       },
     });
 
-    expect(normalized.methods.bld.edgeBuffer).toBe("FU");
-    expect(normalized.methods.bld.cornerBuffer).toBe("FRU");
-    expect(normalized.methods.bld.orientation.up).toBe("yellow");
+    expect(normalized.methods.cfop.crossColors).toEqual(["white", "yellow"]);
     expect(normalized.methods.bld.orientation.front).not.toBe("white");
-  });
-
-  it("defaults an unknown recommended-code close time", () => {
-    const normalized = normalizeAppSettings({
-      version: 2,
-      display: { bldRecommendedCodeCloseTime: "unknown" },
-      methods: {
-        cfop: { crossColors: ["white"] },
-        bld: DEFAULT_APP_SETTINGS.methods.bld,
-      },
-    });
-
     expect(normalized.display.bldRecommendedCodeCloseTime).toBe(
       "scramble-complete",
     );

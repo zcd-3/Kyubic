@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { KPattern } from "cubing/kpuzzle";
 import { puzzles } from "cubing/puzzles";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
-import { encodeBldState } from "./bldEncoder";
+import {
+  detectBldTransitionCode,
+  encodeBldState,
+} from "./bldEncoder";
 import {
   areBldCornersSolved,
   areBldEdgesSolved,
@@ -136,5 +139,27 @@ describe("BLD state and ChiChu encoding", () => {
     expect(otherBuffer.corners).not.toEqual(base.corners);
     expect(otherOrientation.edges).toEqual(base.edges);
     expect(otherOrientation.corners).toEqual(base.corners);
+  });
+
+  it("uses custom letters for generated and detected code", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const state = await fixture((data) => {
+      [data.EDGES.pieces[0], data.EDGES.pieces[1], data.EDGES.pieces[2]] =
+        [1, 2, 0];
+    });
+    const settings = structuredClone(DEFAULT_BLD_SETTINGS);
+    [settings.letters.edges.UR, settings.letters.edges.UF] = [
+      settings.letters.edges.UF,
+      settings.letters.edges.UR,
+    ];
+    [settings.letters.edges.RU, settings.letters.edges.FU] = [
+      settings.letters.edges.FU,
+      settings.letters.edges.RU,
+    ];
+
+    expect(encodeBldState(state, settings).scheme).toBe("custom");
+    expect(detectBldTransitionCode(state, solved, settings)?.edgeTargets)
+      .toEqual(encodeBldState(state, settings).edges);
   });
 });

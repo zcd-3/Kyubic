@@ -1,13 +1,8 @@
 import type { TimedMove } from "./moves";
 import type { InputMode } from "./input";
 import type {
-  AnalysisCandidate,
-  AnalysisKind,
-} from "../analysis/analysisTypes";
-import type {
   BldRecordScrambleFilter,
-  BldSettingsV1,
-  BldSolveCode,
+  BldSettingsV2,
 } from "../bld/bldTypes";
 import type {
   BldProgressAnalysisV1,
@@ -68,21 +63,9 @@ export interface SolvePause {
   rawGapMs: number;
 }
 
-export interface AiReplayAnalysis {
-  version: 1;
-  summary: string;
-  generatedAt: string;
-  provider?: "deepseek";
-  model?: string;
-  comparisonKind?: AnalysisKind;
-  playerCandidate?: AnalysisCandidate;
-  recommendedCandidate?: AnalysisCandidate;
-}
-
 export interface BldRecordSnapshot {
-  version: 2;
-  settings: BldSettingsV1;
-  solveCode: BldSolveCode;
+  version: 3;
+  settings: BldSettingsV2;
   scrambleFilter: BldRecordScrambleFilter;
   progress: BldProgressAnalysisV1;
 }
@@ -123,7 +106,6 @@ export interface SolveRecord {
   cfopCandidateCrossColors?: CfopCrossColor[];
   cfopFrameId?: string;
   bld?: BldRecordSnapshot;
-  aiAnalysis?: AiReplayAnalysis;
   diagnostics: string[];
   completedAt: string;
 }
@@ -152,5 +134,5 @@ export function isCfopSolveRecord(
 export function isBldSolveRecord(
   record: SolveRecord,
 ): record is BldSolveRecord {
-  return record.method === "bld" && record.bld?.version === 2;
+  return record.method === "bld" && record.bld?.version === 3;
 }

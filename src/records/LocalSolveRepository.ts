@@ -1,7 +1,4 @@
-import type {
-  AiReplayAnalysis,
-  SolveRecord,
-} from "../types/records";
+import type { SolveRecord } from "../types/records";
 import type { SolveRepository } from "./SolveRepository";
 
 const DATABASE_NAME = "cube-pulse";
@@ -12,6 +9,7 @@ const COMPLETED_AT_INDEX = "completedAt";
 type LegacySolveRecord = Omit<SolveRecord, "completedAt"> & {
   completedAt?: string;
   createdAt?: string;
+  aiAnalysis?: unknown;
 };
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
@@ -66,7 +64,11 @@ function normalizeRecord(value: unknown): SolveRecord | null {
     return null;
   }
 
-  const { createdAt: _createdAt, ...record } = candidate;
+  const {
+    createdAt: _createdAt,
+    aiAnalysis: _aiAnalysis,
+    ...record
+  } = candidate;
   return normalizeTimingSemantics({
     ...(record as SolveRecord),
     completedAt,
@@ -186,33 +188,6 @@ export class LocalSolveRepository implements SolveRepository {
     const completion = transactionComplete(transaction);
     transaction.objectStore(STORE_NAME).put(structuredClone(record));
     await completion;
-  }
-
-  async saveAiAnalysis(
-    id: string,
-    analysis: AiReplayAnalysis,
-  ): Promise<SolveRecord> {
-    const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    const completion = transactionComplete(transaction);
-    const store = transaction.objectStore(STORE_NAME);
-    const existing = normalizeRecord(await requestResult(store.get(id)));
-    if (!existing) {
-      transaction.abort();
-      try {
-        await completion;
-      } catch {
-        // The stable not-found error below is more useful to callers.
-      }
-      throw new Error("找不到需要更新的历史记录");
-    }
-    const updated: SolveRecord = {
-      ...existing,
-      aiAnalysis: structuredClone(analysis),
-    };
-    store.put(structuredClone(updated));
-    await completion;
-    return structuredClone(updated);
   }
 
   async getById(id: string): Promise<SolveRecord | null> {

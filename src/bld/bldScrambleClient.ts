@@ -1,7 +1,7 @@
 import type {
   BldScrambleFilter,
   BldScrambleGenerator,
-  BldSettingsV1,
+  BldSettingsV2,
   GeneratedBldScramble,
 } from "./bldTypes";
 import type {
@@ -55,7 +55,7 @@ export class BldScrambleClient implements BldScrambleGenerator {
 
   generate(
     filter: BldScrambleFilter,
-    settings: BldSettingsV1,
+    settings: BldSettingsV2,
   ): Promise<GeneratedBldScramble> {
     const jobId = this.nextJobId++;
     const request: BldGeneratorRequest = {

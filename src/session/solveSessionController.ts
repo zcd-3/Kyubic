@@ -21,7 +21,7 @@ import { analyzeBldProgress } from "../bld/bldProgressAnalyzer";
 import type {
   BldScrambleFilter,
   BldScrambleGenerator,
-  BldSettingsV1,
+  BldSettingsV2,
   BldSolveCode,
 } from "../bld/bldTypes";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
@@ -70,7 +70,7 @@ export interface SolveSessionController {
   setPlayerAdapter(adapter: CubingPlayerAdapter | null): void;
   setMethod(method: SolveMethod): void;
   setCfopCrossColors(colors: readonly CfopCrossColor[]): void;
-  setBldSettings(settings: BldSettingsV1): void;
+  setBldSettings(settings: BldSettingsV2): void;
   setBldFilter(filter: BldScrambleFilter): void;
   setRecordGroup(group: SolveGroup): void;
   setInputSuspended(suspended: boolean): void;
@@ -103,11 +103,12 @@ export interface SolveSessionEvents {
 
 export interface SolveSessionControllerOptions {
   cfopCrossColors?: readonly CfopCrossColor[];
-  bldSettings?: BldSettingsV1;
+  bldSettings?: BldSettingsV2;
   bldScrambleGenerator?: BldScrambleGenerator;
   recordGroup?: SolveGroup;
   initialMethod?: SolveMethod;
   initialInputMode?: InputMode;
+  initialBldFilter?: BldScrambleFilter;
 }
 
 export function createSolveSessionController(
@@ -124,13 +125,13 @@ export function createSolveSessionController(
     ...state,
     method: options.initialMethod ?? state.method,
     inputMode: options.initialInputMode ?? state.inputMode,
+    bldFilter: options.initialBldFilter ?? state.bldFilter,
   };
   let playerAdapter: CubingPlayerAdapter | null = null;
   let transitionTimer: number | null = null;
   let pendingSolvedTimer: number | null = null;
   let pendingSliceTimer: number | null = null;
   let pendingSliceEvent: {
-    raw: MoveInputEvent;
     mapped: MoveInputEvent;
   } | null = null;
   let destroyed = false;
@@ -273,7 +274,7 @@ export function createSolveSessionController(
     pendingCfopCrossColors = normalized;
   }
 
-  function setBldSettings(settings: BldSettingsV1): void {
+  function setBldSettings(settings: BldSettingsV2): void {
     pendingBldSettings = structuredClone(settings);
   }
 
@@ -928,9 +929,7 @@ export function createSolveSessionController(
     const event = pendingSliceEvent;
     pendingSliceEvent = null;
     if (event) {
-      processInput(event.mapped, [
-        state.method === "bld" ? event.mapped.move : event.raw.move,
-      ]);
+      processInput(event.mapped, [event.mapped.move]);
     }
   }
 
@@ -945,9 +944,7 @@ export function createSolveSessionController(
       flushPendingSliceEvent();
       processInput(
         mappedEvent,
-        mappedEvent === event || state.method === "bld"
-          ? [mappedEvent.move]
-          : [event.move],
+        [mappedEvent.move],
       );
       return;
     }
@@ -969,9 +966,7 @@ export function createSolveSessionController(
         }
         return;
       }
-      processInput(first.mapped, [
-        state.method === "bld" ? first.mapped.move : first.raw.move,
-      ]);
+      processInput(first.mapped, [first.mapped.move]);
       if (
         destroyed ||
         transitionTimer !== null ||
@@ -986,7 +981,6 @@ export function createSolveSessionController(
     }
 
     pendingSliceEvent = {
-      raw: event,
       mapped: mappedEvent,
     };
     pendingSliceTimer = globalThis.setTimeout(() => {
@@ -994,11 +988,7 @@ export function createSolveSessionController(
       const pending = pendingSliceEvent;
       pendingSliceEvent = null;
       if (pending) {
-        processInput(pending.mapped, [
-          state.method === "bld"
-            ? pending.mapped.move
-            : pending.raw.move,
-        ]);
+        processInput(pending.mapped, [pending.mapped.move]);
       }
     }, SLICE_MOVE_COMBINE_WINDOW_MS);
   }
@@ -1090,7 +1080,11 @@ export function createSolveSessionController(
 
   if (randomScrambleGenerator) {
     generateRandomScramble();
-  } else if (options.initialMethod || options.initialInputMode) {
+  } else if (
+    options.initialMethod ||
+    options.initialInputMode ||
+    options.initialBldFilter
+  ) {
     resetRuntime(state.scrambleLoadState);
   }
 

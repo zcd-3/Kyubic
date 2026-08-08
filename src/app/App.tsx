@@ -9,7 +9,7 @@ import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
 import { BldScrambleClient } from "../bld/bldScrambleClient";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV2,
+  type AppSettingsV3,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -22,7 +22,6 @@ import {
   type SolvePreferencesV1,
 } from "../solve/SolvePreferenceRepository";
 import type {
-  AiReplayAnalysis,
   SolveGroup,
   SolveMethod,
   SolveRecord,
@@ -49,7 +48,7 @@ export function App(): React.JSX.Element {
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV2>(() =>
+  const [settings, setSettings] = useState<AppSettingsV3>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -65,6 +64,7 @@ export function App(): React.JSX.Element {
         version: 1,
         method: "cfop",
         inputMode: "keyboard",
+        bldFilter: "none",
       },
     );
   const [records, setRecords] = useState<SolveRecord[]>([]);
@@ -169,6 +169,7 @@ export function App(): React.JSX.Element {
             recordGroup: historyGroup,
             initialMethod: solvePreferences.method,
             initialInputMode: solvePreferences.inputMode,
+            initialBldFilter: solvePreferences.bldFilter,
           },
         );
         unsubscribeSession = createdController.subscribe((session) => {
@@ -290,7 +291,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV2,
+    nextSettings: AppSettingsV3,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
@@ -313,26 +314,6 @@ export function App(): React.JSX.Element {
         ...patch,
         version: 1,
       }) ?? { ...current, ...patch, version: 1 },
-    );
-  };
-
-  const saveAiAnalysis = async (
-    recordId: string,
-    analysis: AiReplayAnalysis,
-  ): Promise<void> => {
-    const saveAnalysis = repositoryRef.current?.saveAiAnalysis;
-    if (!saveAnalysis) {
-      throw new Error("当前记录仓库不支持 AI 分析持久化");
-    }
-    setHistoryError(null);
-    const updated = await saveAnalysis.call(
-      repositoryRef.current,
-      recordId,
-      analysis,
-    );
-    setRecords((current) => mergeRecords(current, [updated]));
-    setSelectedRecord((current) =>
-      current?.id === updated.id ? updated : current,
     );
   };
 
@@ -390,6 +371,9 @@ export function App(): React.JSX.Element {
           onInputModeChange={(inputMode) =>
             saveSolvePreferences({ inputMode })
           }
+          onBldFilterChange={(bldFilter) =>
+            saveSolvePreferences({ bldFilter })
+          }
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
         />
@@ -397,7 +381,7 @@ export function App(): React.JSX.Element {
           <ReplayPage
             record={selectedRecord}
             settings={settings}
-            onSaveAiAnalysis={saveAiAnalysis}
+            onClose={() => setSelectedRecord(null)}
             offsetForBldGenerator={sessionMethod === "bld"}
           />
         ) : null}

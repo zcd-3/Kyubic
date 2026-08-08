@@ -6,7 +6,7 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV2 } from "../settings/appSettings";
+import type { AppSettingsV3 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import {
@@ -35,14 +35,16 @@ export function SolvePage({
   onSaveSettings,
   onMethodChange,
   onInputModeChange,
+  onBldFilterChange,
   replayOpen = false,
   suppressScramble = false,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV2;
-  onSaveSettings(settings: AppSettingsV2): Promise<void>;
+  settings: AppSettingsV3;
+  onSaveSettings(settings: AppSettingsV3): Promise<void>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
+  onBldFilterChange?(filter: BldScrambleFilter): void;
   replayOpen?: boolean;
   suppressScramble?: boolean;
 }): React.JSX.Element {
@@ -108,14 +110,17 @@ export function SolvePage({
         {session.inputMode === "bluetooth" ? (
           <BluetoothConnectionPanel controller={controller} />
         ) : null}
-        <button
-          className="toolbar-button"
-          type="button"
-          disabled={!canReplace}
-          onClick={() => setManualDialogOpen(true)}
-        >
-          Manual 打乱
-        </button>
+        {settings.display.manualScrambleButton ? (
+          <button
+            className="toolbar-button"
+            type="button"
+            disabled={!canReplace}
+            onClick={() => setManualDialogOpen(true)}
+          >
+            Manual 打乱
+          </button>
+        ) : null}
+        <ResetButton onReset={() => controller.reset()} />
         <button
           className="toolbar-button settings-button"
           type="button"
@@ -146,7 +151,6 @@ export function SolvePage({
           </svg>
           <span>设置</span>
         </button>
-        <ResetButton onReset={() => controller.reset()} />
       </header>
 
       <section className="solve-workspace">
@@ -167,11 +171,12 @@ export function SolvePage({
                   <select
                     value={session.bldFilter}
                     disabled={!canReplace}
-                    onChange={(event) =>
-                      controller.setBldFilter(
-                        event.currentTarget.value as BldScrambleFilter,
-                      )
-                    }
+                    onChange={(event) => {
+                      const filter = event.currentTarget
+                        .value as BldScrambleFilter;
+                      controller.setBldFilter(filter);
+                      onBldFilterChange?.(filter);
+                    }}
                   >
                     {Object.entries(BLD_FILTER_LABELS).map(
                       ([value, label]) => (

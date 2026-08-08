@@ -16,7 +16,7 @@ import type {
   BldDetectedStepKind,
   BldProgressAnalysisResult,
 } from "./bldProgressTypes";
-import type { BldSettingsV1 } from "./bldTypes";
+import type { BldSettingsV2 } from "./bldTypes";
 
 interface OrbitPatternData {
   pieces: readonly number[];
@@ -146,7 +146,7 @@ function detectCandidateUnit(
   segmentDelta: CubeState,
   segmentMoves: readonly string[],
   orientationCorrectionMoves: readonly string[],
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): CandidateUnit | null {
   const changedEdges = changedCubieCount(
     orbitData(segmentDelta, "EDGES"),
@@ -173,10 +173,16 @@ function detectCandidateUnit(
   ];
   const inverseDelta = solvedState.applyAlg(inverseMoves.join(" "));
   const code = encodeBldState(inverseDelta, settings);
+  const directDoubleEdgeFlip =
+    possibleEdge &&
+    code.edges.length === 4 &&
+    orbitData(inverseDelta, "EDGES").pieces.every(
+      (piece, position) => piece === position,
+    );
 
   if (
     possibleEdge &&
-    code.edges.length === 2 &&
+    (code.edges.length === 2 || directDoubleEdgeFlip) &&
     code.corners.length === 0
   ) {
     return {
@@ -235,7 +241,7 @@ function codeUnitKind(
 function candidateFromStateTransition(
   before: CubeState,
   after: CubeState,
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): CandidateUnit | null {
   const transition = detectBldTransitionCode(before, after, settings);
   if (transition?.edgeTargets.length === 2 &&
@@ -259,7 +265,7 @@ function candidateFromStateTransition(
 
 function stateCodeUnits(
   state: CubeState,
-  settings: BldSettingsV1,
+  settings: BldSettingsV2,
 ): BldCodeUnit[] {
   return createBldCodeUnitsFromSolveCode(
     encodeBldState(normalizeCubeOrientation(state).state, settings),
@@ -293,7 +299,7 @@ export interface AnalyzeBldProgressInput {
   moves: readonly TimedMove[];
   durationMs: number;
   outcome: SolveOutcome;
-  settings: BldSettingsV1;
+  settings: BldSettingsV2;
 }
 
 export function analyzeBldProgress({

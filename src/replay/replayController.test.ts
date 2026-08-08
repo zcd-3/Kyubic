@@ -115,26 +115,19 @@ describe("ReplayController CFOP steps", () => {
         ...step("cross", 0),
         id: "bld-1",
         kind: "bld-edge-cycle",
-        label: "棱CH",
+        label: "棱ULRU",
       },
       {
         ...step("f2l-1", 1),
         id: "bld-2",
         kind: "bld-corner-cycle",
-        label: "角GH",
+        label: "角URBDRF",
       },
     ];
     bldRecord.bld = {
-      version: 2,
+      version: 3,
       settings: structuredClone(DEFAULT_BLD_SETTINGS),
       scrambleFilter: "manual",
-      solveCode: {
-        version: 1,
-        scheme: "chichu",
-        edges: ["C", "H"],
-        corners: ["G", "H"],
-        display: { edges: "CH", corners: "GH" },
-      },
       progress: {
         version: 1,
         units: [],

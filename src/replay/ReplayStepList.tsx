@@ -1,3 +1,5 @@
+import { formatBldCodeUnitLabel } from "../bld/bldCodeUnits";
+import type { BldLetterScheme } from "../bld/bldTypes";
 import type { SolveRecord } from "../types/records";
 import type {
   ReplayController,
@@ -14,10 +16,12 @@ export function ReplayStepList({
   record,
   state,
   controller,
+  bldLetters,
 }: {
   record: SolveRecord;
   state: ReplayState;
   controller: ReplayController;
+  bldLetters?: BldLetterScheme;
 }): React.JSX.Element {
   return (
     <div className="cfop-table-wrap">
@@ -74,6 +78,12 @@ export function ReplayStepList({
             )
             .map(({ step, index }) => {
             const active = state.currentStepIndex === index;
+            const codeUnit = record.bld?.progress.units.find(
+              (unit) => unit.stepId === step.id,
+            );
+            const label = codeUnit && bldLetters
+              ? formatBldCodeUnitLabel(codeUnit, bldLetters)
+              : step.label;
             const completed =
               !step.skipped &&
               step.completion !== "incomplete" &&
@@ -110,7 +120,7 @@ export function ReplayStepList({
                       controller.seekToStep(step.id);
                     }}
                   >
-                    {step.label}
+                    {label}
                   </button>
                 </th>
                 <td>

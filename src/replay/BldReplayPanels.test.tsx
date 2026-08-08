@@ -5,7 +5,6 @@ import {
   DEFAULT_BLD_SETTINGS,
 } from "../settings/appSettings";
 import type { BldSolveRecord } from "../types/records";
-import { BldReplayAiPlaceholder } from "./BldReplayAiPlaceholder";
 import { BldReplayCode } from "./BldReplayCode";
 import { ReplayPage } from "./ReplayPage";
 import { ReplayStepList } from "./ReplayStepList";
@@ -42,16 +41,9 @@ function bldRecord(): BldSolveRecord {
     moves: [{ index: 0, move: "R'", tMs: 1000 }],
     steps: [],
     bld: {
-      version: 2,
+      version: 3,
       settings: structuredClone(DEFAULT_BLD_SETTINGS),
       scrambleFilter: "manual",
-      solveCode: {
-        version: 1,
-        scheme: "chichu",
-        edges: ["C", "H"],
-        corners: ["G", "H"],
-        display: { edges: "CH", corners: "GH" },
-      },
       progress: {
         version: 1,
         trustedThroughMoveIndex: 0,
@@ -59,8 +51,8 @@ function bldRecord(): BldSolveRecord {
           {
             id: "player-1",
             kind: "edge-cycle",
-            label: "棱CH",
-            edgeTargets: ["C", "H"],
+            label: "棱ULRU",
+            edgeTargets: ["UL", "RU"],
             cornerTargets: [],
             source: "player",
             stepId: "bld-1",
@@ -68,9 +60,9 @@ function bldRecord(): BldSolveRecord {
           {
             id: "inferred-1",
             kind: "corner-cycle",
-            label: "角GH",
+            label: "角URBDRF",
             edgeTargets: [],
-            cornerTargets: ["G", "H"],
+            cornerTargets: ["URB", "DRF"],
             source: "inferred",
           },
         ],
@@ -82,15 +74,19 @@ function bldRecord(): BldSolveRecord {
 }
 
 describe("BLD replay panels", () => {
-  it("renders generated code and accessible player/inferred stages", () => {
+  it("renders persisted targets with the current player letters", () => {
+    const letters = structuredClone(DEFAULT_BLD_SETTINGS.letters);
+    letters.edges.UL = "V";
     const html = renderToStaticMarkup(
-      <BldReplayCode record={bldRecord()} />,
+      <BldReplayCode record={bldRecord()} letters={letters} />,
     );
 
-    expect(html).toContain("推荐 code");
+    expect(html).not.toContain("推荐 code");
     expect(html).toContain("玩家复原 code");
-    expect(html).toContain("棱CH，已完成");
-    expect(html).toContain("角GH，推导补全");
+    expect(html).toContain("棱VH，已完成");
+    expect(html).toContain("角GX，推导补全");
+    expect(html).not.toContain("ULRU");
+    expect(html).not.toContain("URBDRF");
     expect(html).toContain("is-player");
     expect(html).toContain("is-inferred");
     expect(html).toContain("玩家复原序列");
@@ -103,28 +99,19 @@ describe("BLD replay panels", () => {
       <ReplayPage
         record={bldRecord()}
         settings={structuredClone(DEFAULT_APP_SETTINGS)}
-        onSaveAiAnalysis={async () => {}}
+        onClose={() => {}}
       />,
     );
 
     expect(html).toContain("完成时间");
     expect(html).toContain("总时间");
     expect(html).toContain("2026");
-    expect(html).toContain("打乱序列");
+    expect(html).toContain('id="replay-scramble-label">打乱</span>');
     expect(html).toContain('aria-label="复制打乱序列"');
     expect(html).toContain('class="replay-scramble-copy"');
+    expect(html).toContain('class="replay-close"');
+    expect(html).toContain('aria-label="关闭复盘"');
     expect(html).toContain("<svg");
-  });
-
-  it("keeps the BLD AI interface visible but unavailable", () => {
-    const html = renderToStaticMarkup(
-      <BldReplayAiPlaceholder record={bldRecord()} />,
-    );
-
-    expect(html).toContain("AI 分析（暂未开放）");
-    expect(html).toContain("disabled");
-    expect(html).toContain("readOnly");
-    expect(html).toContain("BLD AI 分析功能暂未开放");
   });
 
   it("shows observation outside the BLD replay timeline", () => {
@@ -135,7 +122,7 @@ describe("BLD replay panels", () => {
       {
         id: "bld-1",
         kind: "bld-edge-cycle",
-        label: "棱CH",
+        label: "棱ULRU",
         startMoveIndex: 0,
         endMoveIndex: 0,
         startMs: 0,
@@ -164,6 +151,7 @@ describe("BLD replay panels", () => {
         record={record}
         state={state}
         controller={{} as ReplayController}
+        bldLetters={DEFAULT_BLD_SETTINGS.letters}
       />,
     );
     const timelineHtml = renderToStaticMarkup(
@@ -178,6 +166,8 @@ describe("BLD replay panels", () => {
     )?.[1];
 
     expect(html).toContain("累计");
+    expect(html).toContain("棱CH");
+    expect(html).not.toContain("棱ULRU");
     expect(html).toContain("14.50s");
     expect(observationRow).toBeDefined();
     expect(observationRow).toContain('<th scope="row">观察</th>');

@@ -16,8 +16,10 @@ describe("createBldSolveRecord", () => {
       { index: 2, move: "R'", tMs: 1000 },
       { index: 3, move: "U'", tMs: 1100 },
     ];
+    const bldSettings = structuredClone(DEFAULT_BLD_SETTINGS);
+    bldSettings.letters.edges.UL = "V";
     session.bld = {
-      settings: structuredClone(DEFAULT_BLD_SETTINGS),
+      settings: bldSettings,
       solveCode: {
         version: 1,
         scheme: "chichu",
@@ -32,8 +34,8 @@ describe("createBldSolveRecord", () => {
         {
           id: "bld-1",
           kind: "bld-edge-cycle",
-          label: "棱CH",
-          edgeTargets: ["C", "H"],
+          label: "棱VH",
+          edgeTargets: ["V", "H"],
           cornerTargets: [],
           startMoveIndex: 0,
           endMoveIndex: 1,
@@ -43,9 +45,9 @@ describe("createBldSolveRecord", () => {
         {
           id: "bld-2",
           kind: "bld-corner-cycle",
-          label: "角GH",
+          label: "角GX",
           edgeTargets: [],
-          cornerTargets: ["G", "H"],
+          cornerTargets: ["G", "X"],
           startMoveIndex: 2,
           endMoveIndex: 3,
           startMs: 100,
@@ -54,7 +56,26 @@ describe("createBldSolveRecord", () => {
       ],
       progress: {
         version: 1,
-        units: [],
+        units: [
+          {
+            id: "player-1",
+            kind: "edge-cycle",
+            label: "棱VH",
+            edgeTargets: ["V", "H"],
+            cornerTargets: [],
+            source: "player",
+            stepId: "bld-1",
+          },
+          {
+            id: "player-2",
+            kind: "corner-cycle",
+            label: "角GX",
+            edgeTargets: [],
+            cornerTargets: ["G", "X"],
+            source: "player",
+            stepId: "bld-2",
+          },
+        ],
         trustedThroughMoveIndex: 3,
       },
       diagnostics: [],
@@ -68,13 +89,13 @@ describe("createBldSolveRecord", () => {
 
     expect(record.steps).toMatchObject([
       {
-        label: "棱CH",
+        label: "棱ULRU",
         durationMs: 100,
         inspectMs: 0,
         executeMs: 100,
       },
       {
-        label: "角GH",
+        label: "角URBDRF",
         durationMs: 1000,
         inspectMs: 720,
         executeMs: 280,
@@ -91,5 +112,10 @@ describe("createBldSolveRecord", () => {
           step.executeMs === step.durationMs - step.inspectMs,
       ),
     ).toBe(true);
+    expect(record.bld).not.toHaveProperty("solveCode");
+    expect(record.bld?.progress.units).toMatchObject([
+      { edgeTargets: ["UL", "RU"] },
+      { cornerTargets: ["URB", "DRF"] },
+    ]);
   });
 });

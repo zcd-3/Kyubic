@@ -1,8 +1,8 @@
 # Kyubey 功能流程
 
-> 本文描述 Kyubey v0.1.0 当前已经接线的行为，而不是未来目标设计。
+> 本文描述 Kyubey v0.1.1 当前已经接线的行为，而不是未来目标设计。
 >
-> 源码基线：`main` 分支提交 `82ae39e`。Phase 1–6 基本功能均已完成，阶段摘要见
+> Phase 1–6 基本功能均已完成，阶段摘要见
 > [`phases/README.md`](phases/README.md)。
 
 ## 1. 产品与运行时概览
@@ -76,11 +76,11 @@ stateDiagram-v2
 
 | 数据 | 所有者 | 存储 |
 |---|---|---|
-| CFOP/BLD 记录、动作、阶段、AI 结果 | `LocalSolveRepository` | IndexedDB |
-| CFOP 底色、BLD buffer/固定朝向、AI 开关、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| CFOP/BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
+| CFOP 底色、BLD buffer/固定朝向/字母表、Manual 开关、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
 | 当前 CFOP/BLD 方法与键盘/蓝牙输入 | `SolvePreferenceRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
-| Moyu 设备身份 | 蓝牙 identity 模块 | `localStorage` |
+| Moyu 命名设备档案与已验证 MAC | 蓝牙 identity 模块 | `localStorage` |
 | 当前会话和 3D 动画 | controller / adapter | 内存 |
 
 现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
@@ -104,6 +104,10 @@ stateDiagram-v2
 
 逻辑动作写入 `CubeStateTracker` 和记录；用于还原蓝牙原始运动的动画动作可单独发送给
 `CubingPlayerAdapter`。因此阶段判定使用规范化后的逻辑序列，不依赖动画队列。
+
+选择蓝牙输入时只显示本地命名设备档案，不自动选择或连接。新建设备复用现有系统设备
+选择器并要求一次 MAC；验证成功后保存 `{ name, mac }`。后续连接仍由玩家点击并经过同一
+`requestDevice()`、加密、初始同步和协议解析链，只是不再询问 MAC。
 
 ### 3.2 打乱校验与纠错
 
@@ -138,8 +142,7 @@ tracker 按依赖顺序检测 Cross、F2L1–F2L4、OLL 和 PLL/solved，并选�
 
 - 玩家真实时间轴、阶段表和阶段跳转；
 - 仅以 `record.scramble` 与候选底色为输入的 Cross/XCross 求解；
-- 独立的候选公式 3D 演示器；
-- 启用后通过本地 Vite 代理调用的 DeepSeek 分析，并把结果写回同一条记录。
+- 独立的候选公式 3D 演示器。
 
 Cross/XCross 不读取玩家动作、阶段或成绩；BLD 不进入这条 CFOP 分析链。
 
@@ -149,7 +152,7 @@ Cross/XCross 不读取玩家动作、阶段或成绩；BLD 不进入这条 CFOP 
 
 BLD 设置包含：
 
-- 彳亍编码；
+- 可修改并重置为默认值的彳亍字母表；
 - 有方向的棱 buffer 与角 buffer；
 - 固定的朝上颜色和相邻的朝前颜色；
 - 推荐 code 在打乱完成、观察结束或永不自动关闭。
@@ -171,7 +174,7 @@ Worker 返回的不是单独字符串，而是同一份 `{ scramble, filter, cod
 或方法切换会使旧请求失效。
 
 推荐 code 来自打乱后的完整状态，只用于玩家准备本局。它保存在
-`session.bld.solveCode`/`record.bld.solveCode`，但不传入 BLD 阶段分析器。
+`session.bld.solveCode`，不传入 BLD 阶段分析器，也不写入持久化记录。
 
 ### 5.3 打乱完成后的快照
 
@@ -325,10 +328,11 @@ DNF 使用“最后可信状态”作为唯一恢复点：
 [`src/records/createBldSolveRecord.ts`](../src/records/createBldSolveRecord.ts) 把检测结果转成与
 CFOP 共用的 `SolveStep[]`。BLD 记录保存：
 
-- 固定朝向、buffer、code scheme 和筛选条件的本局快照；
-- 开局生成 code；
+- 固定朝向、buffer、字母表和筛选条件的本局快照；
 - 玩家实际 `solutionAlg` 和逐动作时间戳；
-- 动态阶段、玩家/推导 code、最后可信索引和错误阶段；
+- 动态阶段、玩家/推导 code、最后可信索引和错误阶段；code target 在写入时转换成
+  `UF`、`UFR` 这类贴纸位置，不保存依赖字母表的显示字母；复盘 code 卡片和阶段表再按
+  当前玩家字母表映射，位置标识不直接显示；
 - completed/DNF、输入来源、蓝牙诊断和 timing 诊断。
 
 BLD 时间有三个容易混淆的概念：
@@ -355,7 +359,6 @@ BLD 复盘额外显示：
 - 玩家复原 code：绿色“已完成”和黄色“推导补全”；
 - 玩家实际复原序列；
 - 动态阶段表和 DNF 的“错误”阶段；
-- 禁用的 BLD AI 占位。
 
 打开复盘时底层 `SolvePage` 不卸载，下一条打乱可以继续生成。下一局仍是 BLD 时，回放窗口
 下移，为筛选器、Next 和推荐 code 保留空间。历史记录按 1–5 组过滤；切换组别会关闭不属于
@@ -376,9 +379,9 @@ BLD 复盘额外显示：
 
 - CFOP 与 BLD 已接线；Roux 仍不可用。
 - BLD 阶段只在结束时分析，不提供复原过程中的实时阶段提示。
-- BLD AI 仍是占位；DeepSeek 和 Cross/XCross 只服务 CFOP。
+- 不使用大模型；Cross/XCross 只服务 CFOP。
 - 固定朝向支持所有合法“朝上 + 相邻朝前”组合，但不提供云同步或设置导入导出。
-- 历史、设置和 AI 结果都只属于当前浏览器 profile。
+- 历史、设置和命名蓝牙设备都只属于当前浏览器 profile。
 - 内部仍保留少量兼容旧 CFOP timing/设置数据的 normalizer；当前 BLD 动态 step 不为已删除的
   旧单一 `all` 记录新增兼容分支。
 
