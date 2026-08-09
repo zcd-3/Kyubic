@@ -6,9 +6,14 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV3 } from "../settings/appSettings";
+import type { AppSettingsV4 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
+import type {
+  FormulaEntryV1,
+  MnemonicEntryV1,
+} from "../bld/bldLibraryTypes";
+import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import {
   BLD_FILTER_LABELS,
   type BldScrambleFilter,
@@ -38,15 +43,23 @@ export function SolvePage({
   onBldFilterChange,
   replayOpen = false,
   suppressScramble = false,
+  formulas = [],
+  mnemonics = [],
+  onOpenFormulaLibrary,
+  onOpenMnemonicLibrary,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV3;
-  onSaveSettings(settings: AppSettingsV3): Promise<void>;
+  settings: AppSettingsV4;
+  onSaveSettings(settings: AppSettingsV4): Promise<void>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
   onBldFilterChange?(filter: BldScrambleFilter): void;
   replayOpen?: boolean;
   suppressScramble?: boolean;
+  formulas?: readonly FormulaEntryV1[];
+  mnemonics?: readonly MnemonicEntryV1[];
+  onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
+  onOpenMnemonicLibrary?(prefill?: string): void;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
@@ -122,6 +135,20 @@ export function SolvePage({
         ) : null}
         <ResetButton onReset={() => controller.reset()} />
         <button
+          className="toolbar-button"
+          type="button"
+          onClick={() => onOpenFormulaLibrary?.()}
+        >
+          公式库
+        </button>
+        <button
+          className="toolbar-button"
+          type="button"
+          onClick={() => onOpenMnemonicLibrary?.()}
+        >
+          联想词库
+        </button>
+        <button
           className="toolbar-button settings-button"
           type="button"
           aria-label="打开设置"
@@ -195,7 +222,15 @@ export function SolvePage({
                   Next
                 </button>
                 {replayOpen && showBldRecommendedCode ? (
-                  <BldRecommendedCode code={showBldRecommendedCode} />
+                  <BldRecommendedCode
+                    code={showBldRecommendedCode}
+                    bldSettings={settings.methods.bld}
+                    hoverSettings={settings.display.bldCodeHover}
+                    formulas={formulas}
+                    mnemonics={mnemonics}
+                    onAddFormula={onOpenFormulaLibrary}
+                    onAddMnemonic={onOpenMnemonicLibrary}
+                  />
                 ) : null}
               </div>
             ) : null}
@@ -205,7 +240,15 @@ export function SolvePage({
           <SolveCubeViewer onAdapter={handleAdapter} />
         </div>
         {!replayOpen && showBldRecommendedCode ? (
-          <BldRecommendedCode code={showBldRecommendedCode} />
+          <BldRecommendedCode
+            code={showBldRecommendedCode}
+            bldSettings={settings.methods.bld}
+            hoverSettings={settings.display.bldCodeHover}
+            formulas={formulas}
+            mnemonics={mnemonics}
+            onAddFormula={onOpenFormulaLibrary}
+            onAddMnemonic={onOpenMnemonicLibrary}
+          />
         ) : null}
         <TimerDisplay session={session} />
         {session.status === "inspection" ||

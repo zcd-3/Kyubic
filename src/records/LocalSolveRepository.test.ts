@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SolveRecord } from "../types/records";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { LocalSolveRepository } from "./LocalSolveRepository";
+import { BldLibraryRepository } from "../bld/BldLibraryRepository";
 
 function record(
   id: string,
@@ -40,6 +41,35 @@ function record(
 }
 
 describe("LocalSolveRepository", () => {
+  it("keeps V1 solve records when the BLD stores upgrade the database", async () => {
+    const factory = new IDBFactory();
+    const databaseName = "upgrade-to-bld-libraries";
+    const openRequest = factory.open(databaseName, 1);
+    openRequest.addEventListener("upgradeneeded", () => {
+      openRequest.result.createObjectStore("solve-records", {
+        keyPath: "id",
+      });
+    });
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      openRequest.addEventListener("success", () => resolve(openRequest.result));
+      openRequest.addEventListener("error", () => reject(openRequest.error));
+    });
+    const transaction = database.transaction("solve-records", "readwrite");
+    transaction.objectStore("solve-records").put(
+      record("keep", "2026-08-08T01:00:00.000Z"),
+    );
+    await new Promise<void>((resolve, reject) => {
+      transaction.addEventListener("complete", () => resolve());
+      transaction.addEventListener("error", () => reject(transaction.error));
+    });
+    database.close();
+
+    await new BldLibraryRepository(factory, databaseName).listFormulas();
+    expect(
+      await new LocalSolveRepository(factory, databaseName).getById("keep"),
+    ).toMatchObject({ id: "keep" });
+  });
+
   it("drops legacy AI analysis when loading a record", async () => {
     const factory = new IDBFactory();
     const repository = new LocalSolveRepository(

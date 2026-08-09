@@ -5,7 +5,7 @@ import {
   isBldSolveRecord,
   isCfopSolveRecord,
 } from "../types/records";
-import type { AppSettingsV3 } from "../settings/appSettings";
+import type { AppSettingsV4 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -20,6 +20,11 @@ import { ReplayTimeline } from "./ReplayTimeline";
 import { ReplayStepList } from "./ReplayStepList";
 import { BldReplayCode } from "./BldReplayCode";
 import { formatTime } from "./replayUtils";
+import type {
+  FormulaEntryV1,
+  MnemonicEntryV1,
+} from "../bld/bldLibraryTypes";
+import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
 
 function formatCompletedAt(value: string): string {
   return new Intl.DateTimeFormat("zh-CN", {
@@ -37,12 +42,26 @@ export function ReplayPage({
   record,
   settings,
   onClose,
+  onReanalyze,
+  reanalyzing = false,
+  reanalysisMessage = null,
   offsetForBldGenerator = false,
+  formulas = [],
+  mnemonics = [],
+  onOpenFormulaLibrary,
+  onOpenMnemonicLibrary,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV3;
+  settings: AppSettingsV4;
   onClose(): void;
+  onReanalyze?(): void;
+  reanalyzing?: boolean;
+  reanalysisMessage?: string | null;
   offsetForBldGenerator?: boolean;
+  formulas?: readonly FormulaEntryV1[];
+  mnemonics?: readonly MnemonicEntryV1[];
+  onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
+  onOpenMnemonicLibrary?(prefill?: string): void;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -122,10 +141,10 @@ export function ReplayPage({
               <dd>
                 {isDnf(record)
                   ? "DNF"
-                  : `${formatTime(
+                  : formatTime(
                       record.resultTimeMs ??
                         record.inspectionMs + record.durationMs,
-                    )}s`}
+                    )}
               </dd>
             </div>
           </dl>
@@ -137,14 +156,14 @@ export function ReplayPage({
           </div>
           <div>
             <dt>观察时间</dt>
-            <dd>{formatTime(record.inspectionMs)}s</dd>
+            <dd>{formatTime(record.inspectionMs)}</dd>
           </div>
           <div>
             <dt>复原时间</dt>
             <dd>
               {isDnf(record)
                 ? "DNF"
-                : `${formatTime(record.durationMs)}s`}
+                : formatTime(record.durationMs)}
             </dd>
           </div>
           <div>
@@ -203,10 +222,27 @@ export function ReplayPage({
             {scrambleCopied ? "打乱序列已复制" : ""}
           </span>
         </section>
+        {isBldSolveRecord(record) && onReanalyze ? (
+          <div className="replay-bld-analysis-actions">
+            <button
+              type="button"
+              disabled={reanalyzing}
+              onClick={onReanalyze}
+            >
+              {reanalyzing ? "正在重新分析…" : "重新分析"}
+            </button>
+            <span aria-live="polite">{reanalysisMessage ?? ""}</span>
+          </div>
+        ) : null}
         {isBldSolveRecord(record) ? (
           <BldReplayCode
             record={record}
-            letters={settings.methods.bld.letters}
+            settings={settings.methods.bld}
+            hoverSettings={settings.display.bldCodeHover}
+            formulas={formulas}
+            mnemonics={mnemonics}
+            onAddFormula={onOpenFormulaLibrary}
+            onAddMnemonic={onOpenMnemonicLibrary}
           />
         ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />

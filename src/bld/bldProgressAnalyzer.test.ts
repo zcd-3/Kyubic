@@ -2,11 +2,21 @@ import { describe, expect, it } from "vitest";
 import { puzzles } from "cubing/puzzles";
 import type { CubeState } from "../cube/cubeTypes";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
+import { validFrontColors } from "../orientation/fixedOrientation";
 import { calculateCorrection } from "../scramble/correctionCalculator";
 import type { TimedMove } from "../types/moves";
+import {
+  CUBE_COLORS,
+  type BldSettingsV2,
+  type CornerBufferSticker,
+  type EdgeBufferSticker,
+} from "./bldTypes";
 import { createBldCodeUnitsFromSolveCode } from "./bldCodeUnits";
 import { encodeBldState } from "./bldEncoder";
-import { analyzeBldProgress } from "./bldProgressAnalyzer";
+import {
+  analyzeBldProgress,
+  BLD_COMPLETED_UNRECOGNIZED_TAIL,
+} from "./bldProgressAnalyzer";
 
 const EDGE_CYCLE = "R U' R U R U R U' R' U' R2";
 const CORNER_CYCLE = "R U R' D R U' R' D'";
@@ -44,9 +54,33 @@ const REPORTED_COMBINED_EDGE_FLIPS_SCRAMBLE =
   "R F L' U R2 D2 R' F' D F' R2 B2 L2 U2 F2 U B2 D R2 U2 R2 F2";
 const REPORTED_COMBINED_EDGE_FLIPS_SOLUTION =
   "L' B' R' L' R B R' L U U L' R B L R' R B L R R B B L L' R B' L R' U U L' R B' L R' L' B B R' R' B B R' L' R B' M' B B L' R D' M' R F F U L2 L' R F' M' F2 L' R U' M' L' L' D' F2 D' B B M' U M' U M' U2 L' R B M B L' R D D F2 U B2";
+const REPORTED_COMBINED_CORNER_TWISTS_SCRAMBLE =
+  "R U R' U' R U R' U' D' U R U' R' U R U' R' D";
+const REPORTED_COMBINED_CORNER_TWISTS_SOLUTION =
+  "D' R U R' U' R U R' U' D U R U' R' U R U' R'";
+const REPORTED_MISSING_EDGE_STEPS_SCRAMBLE =
+  "B' R2 B D2 R2 L U B' L U R2 D2 F2 L2 D2 B2 D R2 D' R2";
+const REPORTED_MISSING_EDGE_STEPS_SOLUTION =
+  "D' D' B' R' D R U R' D' R U' B D D L' B D' D' U2 R' D' R U2 R' D R D2 B' L L' D' U' R' D R U R' D' R D L D2 U R' D' R U' R' D R D2 B L R M U M' U2 L' R B M' R' L' D' L2 M2 B L' R D2 M' D M' M' L2 S' R' B R S R' B' R R2 U' L2 M' M' D' M D2 M' D' L R' M' L2 F R2 F'";
+const REPORTED_MISSING_CORNER_STEPS_SCRAMBLE =
+  "U F U F L F' D2 R' U' L2 B U' F2 U R2 U L2 D2 L2 U";
+const REPORTED_MISSING_CORNER_STEPS_SOLUTION =
+  "R L' R' F R S R' F' R S' L R' S R' F R S' R' F' R R2 D L2 L' R B M' B2 L' R D M' L2 U' R2 L R' L B' L' S L B L' S' L' R L2 M' M' D' M D2 M' D' M' L R' L2 L2 F B R' F' R B' R' F R F' L' L' L' F D2 R' F' R B2 R' F R B2 D' D' F' L L' F2 B' R' F R B R' F' R F F L F' B R' F R B' R' F' R F R B R' U' R B R' B' R' U R2 B' R' B'";
+const REPORTED_91_96_ACTUAL_SOLUTION =
+  "R L' R' F R S R' F' R S' L R' S R' F R S' R' F' R R R D L L L' R B M' B B L' R D M' L L U' R R L R' L B' L' S L B L' S' L' R L L M' M' D' M D' D' R' L B' M' L R' D U R' D' R U' R' D R D' L' L' L' D' D D B' B' R' D' R U U R' D R U2 B' B' D' D2 U' R' D R U R' D' R D D L D' U R' D R U' R' D' R D R U R' F' R U R' U' R' F R R U' R' U'";
+const REPORTED_SINGLE_EDGE_STEP_SCRAMBLE =
+  "R U2 R2 U' F2 L B' U2 D F' R2 B2 D L2 B2 U F2 U F2 U2 F2 D'";
+const REPORTED_SINGLE_EDGE_STEP_SOLUTION =
+  "L B R' M2 U' M U2 M' U' M2 L' L R B' L' B L R B F' U' F U S' U' F' U D' B' U U2 D2 E2 L D' U B2 E' B E2 D D D' U' D L' D' M' D L D' M D U U2 F D2 D' U R E' R2 D' U F E' D2 B' U U B U2 D' U L E' L2 D' U B E' U2 F' R' B U' F' U B' U' F U R F' F' U' F U B U' F' U B' F F R' D F' U' F' U B' U' F U B F D' R";
 
 function tokens(alg: string): string[] {
   return alg.split(/\s+/).filter(Boolean);
+}
+
+function expandDoubleTurns(alg: string): string {
+  return tokens(alg)
+    .flatMap((move) => move.endsWith("2") ? [move[0], move[0]] : [move])
+    .join(" ");
 }
 
 function timedMoves(
@@ -788,5 +822,358 @@ describe("BLD progress analyzer", () => {
       edgeTargets: ["A", "J", "K", "L"],
       source: "player",
     });
+  });
+
+  it("records the reported two corner twists as one XZ RS step", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_COMBINED_CORNER_TWISTS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_COMBINED_CORNER_TWISTS_SOLUTION);
+
+    expect(
+      initial
+        .applyAlg(REPORTED_COMBINED_CORNER_TWISTS_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.detectedSteps).toHaveLength(1);
+    expect(result.detectedSteps[0]).toMatchObject({
+      kind: "bld-corner-cycle",
+      cornerTargets: ["X", "Z", "R", "S"],
+      startMoveIndex: 0,
+      endMoveIndex: moves.length - 1,
+    });
+    expect(result.detectedSteps[0].label).toMatch(/XZ RS$/);
+    expect(result.progress.units).toMatchObject([{
+      cornerTargets: ["X", "Z", "R", "S"],
+      source: "player",
+    }]);
+  });
+
+  it("records three simultaneous corner twists as one step", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const tripleCornerTwist = [
+      "F",
+      CORNER_TWIST,
+      "U",
+      calculateCorrection(tokens(CORNER_TWIST)).join(" "),
+      "U' F'",
+    ].join(" ");
+    const initial = solved.applyAlg(
+      calculateCorrection(tokens(tripleCornerTwist)).join(" "),
+    );
+    const moves = timedMoves(tripleCornerTwist);
+
+    expect(encodeBldState(initial, DEFAULT_BLD_SETTINGS).corners)
+      .toHaveLength(6);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.detectedSteps).toHaveLength(1);
+    expect(result.detectedSteps[0]).toMatchObject({
+      kind: "bld-corner-cycle",
+      startMoveIndex: 0,
+      endMoveIndex: moves.length - 1,
+    });
+    expect(result.detectedSteps[0].cornerTargets).toHaveLength(6);
+    expect(result.progress.units).toHaveLength(1);
+    expect(result.progress.units[0].cornerTargets).toHaveLength(6);
+  });
+
+  it("keeps edge and parity units after a non-progress cycle", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_MISSING_EDGE_STEPS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_MISSING_EDGE_STEPS_SOLUTION);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label)).toEqual([
+      "角ES",
+      "角BI",
+      "角YN",
+      "棱ER",
+      "棱GK",
+      "棱CH",
+      "棱IO",
+    ]);
+    expect(result.progress.units.map((unit) => [unit.label, unit.source]))
+      .toEqual([
+        ["角ES", "player"],
+        ["角BI", "player"],
+        ["角YN", "player"],
+        ["棱ER", "player"],
+        ["棱GK", "player"],
+        ["棱CH", "player"],
+        ["棱IO", "player"],
+        ["棱MJ", "inferred"],
+        ["棱WY", "inferred"],
+        ["奇偶", "inferred"],
+      ]);
+    expect(result.progress.trustedThroughMoveIndex).toBe(99);
+    expect(result.diagnostics).toContain(
+      BLD_COMPLETED_UNRECOGNIZED_TAIL,
+    );
+  });
+
+  it("keeps corner and parity units after the reported edge solve", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
+
+    expect(
+      initial
+        .applyAlg(REPORTED_MISSING_CORNER_STEPS_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label)).toEqual([
+      "棱RS",
+      "棱CH",
+      "棱NP",
+      "棱XY",
+      "角FG",
+      "角XO",
+      "角SN",
+      "奇偶",
+    ]);
+    expect(result.progress.units.map((unit) => [unit.label, unit.source]))
+      .toEqual([
+        ["棱RS", "player"],
+        ["棱CH", "player"],
+        ["棱NP", "player"],
+        ["棱XY", "player"],
+        ["角FG", "player"],
+        ["角XO", "player"],
+        ["角SN", "player"],
+        ["奇偶", "player"],
+      ]);
+    expect(result.progress.trustedThroughMoveIndex).toBe(
+      moves.length - 1,
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("keeps the complete code when keyboard double turns stay expanded", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    const expandedSolution = expandDoubleTurns(
+      REPORTED_MISSING_CORNER_STEPS_SOLUTION,
+    );
+    const moves = timedMoves(expandedSolution, 0, 220);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.progress.units.map((unit) => unit.label)).toEqual([
+      "棱RS",
+      "棱CH",
+      "棱NP",
+      "棱XY",
+      "角FG",
+      "角XO",
+      "角SN",
+      "奇偶",
+    ]);
+    expect(result.progress.units.every((unit) => unit.source === "player"))
+      .toBe(true);
+    expect(result.detectedSteps.map((step) => step.label)).toEqual(
+      result.progress.units.map((unit) => unit.label),
+    );
+    expect(result.detectedSteps[5].endMoveIndex).toBeLessThan(
+      result.detectedSteps[6].endMoveIndex,
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("keeps the complete code from the actual 91.96s record", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_91_96_ACTUAL_SOLUTION, 0, 220);
+
+    expect(
+      initial
+        .applyAlg(REPORTED_91_96_ACTUAL_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.progress.units.map((unit) => unit.label)).toEqual([
+      "棱RS",
+      "棱CH",
+      "棱NP",
+      "棱XY",
+      "角FG",
+      "角XO",
+      "角SN",
+      "奇偶",
+    ]);
+    expect(result.progress.units.every((unit) => unit.source === "player"))
+      .toBe(true);
+    expect(result.detectedSteps.map((step) => step.label)).toEqual(
+      result.progress.units.map((unit) => unit.label),
+    );
+    expect(result.detectedSteps[5].endMoveIndex).toBeLessThan(
+      result.detectedSteps[6].endMoveIndex,
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("recognizes the reported edge solve across every orientation of its buffers", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    const moves = timedMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
+    const settingsCases: BldSettingsV2[] = [
+      ...CUBE_COLORS.flatMap((up) =>
+        validFrontColors(up).map((front) => ({
+          ...structuredClone(DEFAULT_BLD_SETTINGS),
+          orientation: { up, front },
+        })),
+      ),
+      ...(["UF", "FU"] as const satisfies readonly EdgeBufferSticker[]).map((edgeBuffer) => ({
+        ...structuredClone(DEFAULT_BLD_SETTINGS),
+        edgeBuffer,
+      })),
+      ...(["UFR", "FRU", "RUF"] as const satisfies readonly CornerBufferSticker[]).map((cornerBuffer) => ({
+        ...structuredClone(DEFAULT_BLD_SETTINGS),
+        cornerBuffer,
+      })),
+    ];
+
+    for (const settings of settingsCases) {
+      const expectedUnits = createBldCodeUnitsFromSolveCode(
+        encodeBldState(initial, settings),
+      ).units;
+      const result = analyzeBldProgress({
+        initialState: initial,
+        solvedState: solved,
+        moves,
+        durationMs: moves.at(-1)!.tMs,
+        outcome: "completed",
+        settings,
+      });
+
+      expect.soft(
+        result.progress.units.map((unit) => unit.source),
+        JSON.stringify({
+          edgeBuffer: settings.edgeBuffer,
+          cornerBuffer: settings.cornerBuffer,
+          orientation: settings.orientation,
+        }),
+      ).toEqual(Array(expectedUnits.length).fill("player"));
+      expect.soft(result.progress.trustedThroughMoveIndex).toBe(
+        moves.length - 1,
+      );
+      expect.soft(result.diagnostics).toEqual([]);
+    }
+  });
+
+  it("keeps every player unit after the reported WN edge step", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_SINGLE_EDGE_STEP_SCRAMBLE);
+    const moves = timedMoves(REPORTED_SINGLE_EDGE_STEP_SOLUTION);
+    const generatedUnits = createBldCodeUnitsFromSolveCode(
+      encodeBldState(initial, DEFAULT_BLD_SETTINGS),
+    ).units;
+
+    expect(
+      initial
+        .applyAlg(REPORTED_SINGLE_EDGE_STEP_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label)).toEqual([
+      "棱WN",
+      "棱FR",
+      "棱GK",
+      "棱TY",
+      "棱NP",
+      "棱DJ",
+      "角ZE",
+      "角GS",
+      "角PH",
+    ]);
+    expect(result.progress.units).toHaveLength(generatedUnits.length);
+    expect(result.progress.units.every((unit) => unit.source === "player"))
+      .toBe(true);
+    expect(result.progress.trustedThroughMoveIndex).toBe(
+      moves.length - 1,
+    );
+    expect(result.diagnostics).toEqual([]);
   });
 });

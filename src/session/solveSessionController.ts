@@ -202,11 +202,7 @@ export function createSolveSessionController(
     emit();
   }
 
-  function resetRuntime(
-    scrambleLoadState: ScrambleLoadState,
-  ): void {
-    clearTimers();
-    tracker.reset();
+  function resetCoordinateSystem(): void {
     const bldOrientation =
       state.method === "bld"
         ? resolveFixedOrientation(pendingBldSettings.orientation)
@@ -224,6 +220,17 @@ export function createSolveSessionController(
     playerAdapter?.setPuzzleOrientation?.(
       bldOrientation?.rotationAlg ?? "",
     );
+    if (state.method === "cfop") {
+      playerAdapter?.resetView?.();
+    }
+  }
+
+  function resetRuntime(
+    scrambleLoadState: ScrambleLoadState,
+  ): void {
+    clearTimers();
+    tracker.reset();
+    resetCoordinateSystem();
     const initial = createInitialSession(scrambleLoadState);
     state = {
       ...initial,
@@ -345,7 +352,8 @@ export function createSolveSessionController(
     }
 
     const tokens = parseScramble(scramble);
-    if (state.scrambleLoadState !== "generating") {
+    const generatedScramble = state.scrambleLoadState === "generating";
+    if (!generatedScramble) {
       resetRuntime("ready");
     }
     state = {
@@ -365,6 +373,9 @@ export function createSolveSessionController(
             }
           : null,
     };
+    if (generatedScramble) {
+      resetCoordinateSystem();
+    }
     emit();
   }
 

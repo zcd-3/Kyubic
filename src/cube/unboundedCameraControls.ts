@@ -20,6 +20,20 @@ export interface UnboundedCamera {
   lookAt(x: number, y: number, z: number): void;
 }
 
+export function captureCameraViewReset(
+  camera: UnboundedCamera,
+  scheduleRender: () => void,
+): () => void {
+  const initialPosition = camera.position.clone();
+  const initialUp = camera.up.clone();
+  return () => {
+    camera.position.copy(initialPosition);
+    camera.up.copy(initialUp);
+    camera.lookAt(0, 0, 0);
+    scheduleRender();
+  };
+}
+
 export function radiansForDrag(deltaPixels: number, surfaceSize: number): number {
   return (deltaPixels / Math.max(surfaceSize, 1)) * Math.PI;
 }

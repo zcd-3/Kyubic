@@ -3,7 +3,7 @@ import {
   DEFAULT_APP_SETTINGS,
   LEGACY_APP_SETTINGS_STORAGE_KEYS,
   normalizeAppSettings,
-  type AppSettingsV3,
+  type AppSettingsV4,
 } from "./appSettings";
 
 export interface SettingsStorage {
@@ -17,7 +17,7 @@ export class AppSettingsRepository {
       typeof localStorage === "undefined" ? null : localStorage,
   ) {}
 
-  load(): AppSettingsV3 {
+  load(): AppSettingsV4 {
     if (!this.storage) {
       return structuredClone(DEFAULT_APP_SETTINGS);
     }
@@ -38,7 +38,7 @@ export class AppSettingsRepository {
     }
   }
 
-  save(settings: AppSettingsV3): AppSettingsV3 {
+  save(settings: AppSettingsV4): AppSettingsV4 {
     const normalized = normalizeAppSettings(settings);
     if (!this.storage) {
       throw new Error("当前浏览器无法保存设置");

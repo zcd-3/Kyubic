@@ -18,8 +18,9 @@ import {
 } from "../orientation/fixedOrientation";
 import type { CfopCrossColor } from "../types/records";
 
-export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v3";
+export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v4";
 export const LEGACY_APP_SETTINGS_STORAGE_KEYS = [
+  "cube-pulse.settings.v3",
   "cube-pulse.settings.v2",
   "cube-pulse.settings.v1",
 ] as const;
@@ -29,11 +30,19 @@ export type BldRecommendedCodeCloseTime =
   | "inspection-complete"
   | "never";
 
-export interface AppSettingsV3 {
-  version: 3;
+export interface BldCodeHoverSettings {
+  mnemonicEnabled: boolean;
+  formulaEnabled: boolean;
+  showAlgorithm: boolean;
+  showCommutator: boolean;
+}
+
+export interface AppSettingsV4 {
+  version: 4;
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
     manualScrambleButton: boolean;
+    bldCodeHover: BldCodeHoverSettings;
   };
   methods: {
     cfop: {
@@ -57,11 +66,17 @@ export const DEFAULT_BLD_SETTINGS: BldSettingsV2 = {
   },
 };
 
-export const DEFAULT_APP_SETTINGS: AppSettingsV3 = {
-  version: 3,
+export const DEFAULT_APP_SETTINGS: AppSettingsV4 = {
+  version: 4,
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
     manualScrambleButton: false,
+    bldCodeHover: {
+      mnemonicEnabled: false,
+      formulaEnabled: false,
+      showAlgorithm: true,
+      showCommutator: true,
+    },
   },
   methods: {
     cfop: {
@@ -102,6 +117,26 @@ function isBldRecommendedCodeCloseTime(
     value === "inspection-complete" ||
     value === "never"
   );
+}
+
+function normalizeBldCodeHover(value: unknown): BldCodeHoverSettings {
+  if (!value || typeof value !== "object") {
+    return structuredClone(DEFAULT_APP_SETTINGS.display.bldCodeHover);
+  }
+  const candidate = value as Partial<BldCodeHoverSettings>;
+  const formulaEnabled = candidate.formulaEnabled === true;
+  let showAlgorithm = candidate.showAlgorithm !== false;
+  let showCommutator = candidate.showCommutator !== false;
+  if (formulaEnabled && !showAlgorithm && !showCommutator) {
+    showAlgorithm = true;
+    showCommutator = true;
+  }
+  return {
+    mnemonicEnabled: candidate.mnemonicEnabled === true,
+    formulaEnabled,
+    showAlgorithm,
+    showCommutator,
+  };
 }
 
 export function getBldLetterColumnError<T extends string>(
@@ -224,7 +259,7 @@ export function normalizeBldSettings(value: unknown): BldSettingsV2 {
   };
 }
 
-export function normalizeAppSettings(value: unknown): AppSettingsV3 {
+export function normalizeAppSettings(value: unknown): AppSettingsV4 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
@@ -233,17 +268,23 @@ export function normalizeAppSettings(value: unknown): AppSettingsV3 {
     display?: {
       bldRecommendedCodeCloseTime?: unknown;
       manualScrambleButton?: unknown;
+      bldCodeHover?: {
+        mnemonicEnabled?: unknown;
+        formulaEnabled?: unknown;
+        showAlgorithm?: unknown;
+        showCommutator?: unknown;
+      };
     };
     methods?: {
       cfop?: { crossColors?: unknown };
       bld?: unknown;
     };
   };
-  if (![1, 2, 3].includes(candidate.version as number)) {
+  if (![1, 2, 3, 4].includes(candidate.version as number)) {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
   return {
-    version: 3,
+    version: 4,
     display: {
       bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
         candidate.display?.bldRecommendedCodeCloseTime,
@@ -251,8 +292,11 @@ export function normalizeAppSettings(value: unknown): AppSettingsV3 {
         ? candidate.display.bldRecommendedCodeCloseTime
         : DEFAULT_APP_SETTINGS.display.bldRecommendedCodeCloseTime,
       manualScrambleButton:
-        candidate.version === 3 &&
+        (candidate.version === 3 || candidate.version === 4) &&
         candidate.display?.manualScrambleButton === true,
+      bldCodeHover: candidate.version === 4
+        ? normalizeBldCodeHover(candidate.display?.bldCodeHover)
+        : structuredClone(DEFAULT_APP_SETTINGS.display.bldCodeHover),
     },
     methods: {
       cfop: {

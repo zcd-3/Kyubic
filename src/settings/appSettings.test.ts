@@ -49,10 +49,16 @@ describe("app settings", () => {
         },
       }),
     ).toEqual({
-      version: 3,
+      version: 4,
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
+        bldCodeHover: {
+          mnemonicEnabled: false,
+          formulaEnabled: false,
+          showAlgorithm: true,
+          showCommutator: true,
+        },
       },
       methods: {
         cfop: { crossColors: ["yellow"] },
@@ -66,7 +72,7 @@ describe("app settings", () => {
     });
   });
 
-  it("persists V3 display settings", () => {
+  it("persists V4 display settings", () => {
     const storage = new MemoryStorage();
     const repository = new AppSettingsRepository(storage);
     repository.save({
@@ -74,12 +80,24 @@ describe("app settings", () => {
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: true,
+        bldCodeHover: {
+          mnemonicEnabled: true,
+          formulaEnabled: true,
+          showAlgorithm: false,
+          showCommutator: true,
+        },
       },
     });
 
     expect(repository.load().display).toEqual({
       bldRecommendedCodeCloseTime: "never",
       manualScrambleButton: true,
+      bldCodeHover: {
+        mnemonicEnabled: true,
+        formulaEnabled: true,
+        showAlgorithm: false,
+        showCommutator: true,
+      },
     });
   });
 
@@ -142,5 +160,26 @@ describe("app settings", () => {
     expect(normalized.display.bldRecommendedCodeCloseTime).toBe(
       "scramble-complete",
     );
+  });
+
+  it("repairs a formula hover setting with no selected content", () => {
+    const normalized = normalizeAppSettings({
+      ...structuredClone(DEFAULT_APP_SETTINGS),
+      display: {
+        ...structuredClone(DEFAULT_APP_SETTINGS.display),
+        bldCodeHover: {
+          mnemonicEnabled: false,
+          formulaEnabled: true,
+          showAlgorithm: false,
+          showCommutator: false,
+        },
+      },
+    });
+
+    expect(normalized.display.bldCodeHover).toMatchObject({
+      formulaEnabled: true,
+      showAlgorithm: true,
+      showCommutator: true,
+    });
   });
 });

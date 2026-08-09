@@ -144,8 +144,21 @@ export function findMoveIndexByTime(
   return result;
 }
 
-export function formatTime(valueMs: number): string {
-  return (valueMs / 1000).toFixed(2);
+export function formatTime(valueMs: number, fractionDigits = 2): string {
+  const unitsPerSecond = 10 ** fractionDigits;
+  const roundedUnits = Math.round(valueMs * unitsPerSecond / 1000);
+  if (roundedUnits < 60 * unitsPerSecond) {
+    return `${(roundedUnits / unitsPerSecond).toFixed(fractionDigits)}s`;
+  }
+
+  const minutes = Math.floor(roundedUnits / (60 * unitsPerSecond));
+  const seconds = (
+    (roundedUnits % (60 * unitsPerSecond)) /
+    unitsPerSecond
+  )
+    .toFixed(fractionDigits)
+    .padStart(fractionDigits + 3, "0");
+  return `${minutes}m ${seconds}s`;
 }
 
 export function formatTps(

@@ -1,53 +1,18 @@
 import type { SolveRecord } from "../types/records";
 import type { SolveRepository } from "./SolveRepository";
-
-const DATABASE_NAME = "cube-pulse";
-const DATABASE_VERSION = 1;
-const STORE_NAME = "solve-records";
-const COMPLETED_AT_INDEX = "completedAt";
+import {
+  LOCAL_DATABASE_NAME,
+  openLocalDatabase,
+  requestResult,
+  SOLVE_RECORD_STORE,
+  transactionComplete,
+} from "../storage/localDatabase";
 
 type LegacySolveRecord = Omit<SolveRecord, "completedAt"> & {
   completedAt?: string;
   createdAt?: string;
   aiAnalysis?: unknown;
 };
-
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.addEventListener("success", () => resolve(request.result), {
-      once: true,
-    });
-    request.addEventListener(
-      "error",
-      () => reject(request.error ?? new Error("本地记录操作失败")),
-      { once: true },
-    );
-  });
-}
-
-function transactionComplete(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.addEventListener("complete", () => resolve(), {
-      once: true,
-    });
-    transaction.addEventListener(
-      "abort",
-      () =>
-        reject(
-          transaction.error ?? new Error("本地记录事务已中止"),
-        ),
-      { once: true },
-    );
-    transaction.addEventListener(
-      "error",
-      () =>
-        reject(
-          transaction.error ?? new Error("本地记录事务失败"),
-        ),
-      { once: true },
-    );
-  });
-}
 
 function normalizeRecord(value: unknown): SolveRecord | null {
   if (!value || typeof value !== "object") {
@@ -128,7 +93,7 @@ export class LocalSolveRepository implements SolveRepository {
 
   constructor(
     private readonly factory: IDBFactory = globalThis.indexedDB,
-    private readonly databaseName = DATABASE_NAME,
+    private readonly databaseName = LOCAL_DATABASE_NAME,
   ) {}
 
   private openDatabase(): Promise<IDBDatabase> {
@@ -136,45 +101,10 @@ export class LocalSolveRepository implements SolveRepository {
       return this.databasePromise;
     }
 
-    this.databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
-      if (!this.factory) {
-        reject(new Error("当前浏览器不支持本地记录"));
-        return;
-      }
-
-      const request = this.factory.open(
-        this.databaseName,
-        DATABASE_VERSION,
-      );
-      request.addEventListener("upgradeneeded", () => {
-        const database = request.result;
-        const store = database.objectStoreNames.contains(STORE_NAME)
-          ? request.transaction?.objectStore(STORE_NAME)
-          : database.createObjectStore(STORE_NAME, { keyPath: "id" });
-        if (
-          store &&
-          !store.indexNames.contains(COMPLETED_AT_INDEX)
-        ) {
-          store.createIndex(COMPLETED_AT_INDEX, "completedAt");
-        }
-      });
-      request.addEventListener("success", () => resolve(request.result), {
-        once: true,
-      });
-      request.addEventListener(
-        "error",
-        () =>
-          reject(
-            request.error ?? new Error("无法打开本地记录数据库"),
-          ),
-        { once: true },
-      );
-      request.addEventListener(
-        "blocked",
-        () => reject(new Error("本地记录数据库正在被其他页面占用")),
-        { once: true },
-      );
-    }).catch((error: unknown) => {
+    this.databasePromise = openLocalDatabase(
+      this.factory,
+      this.databaseName,
+    ).catch((error: unknown) => {
       this.databasePromise = null;
       throw error;
     });
@@ -184,26 +114,26 @@ export class LocalSolveRepository implements SolveRepository {
 
   async save(record: SolveRecord): Promise<void> {
     const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
     const completion = transactionComplete(transaction);
-    transaction.objectStore(STORE_NAME).put(structuredClone(record));
+    transaction.objectStore(SOLVE_RECORD_STORE).put(structuredClone(record));
     await completion;
   }
 
   async getById(id: string): Promise<SolveRecord | null> {
     const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readonly");
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readonly");
     const result = await requestResult(
-      transaction.objectStore(STORE_NAME).get(id),
+      transaction.objectStore(SOLVE_RECORD_STORE).get(id),
     );
     return normalizeRecord(result);
   }
 
   async list(): Promise<SolveRecord[]> {
     const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readonly");
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readonly");
     const values = await requestResult(
-      transaction.objectStore(STORE_NAME).getAll(),
+      transaction.objectStore(SOLVE_RECORD_STORE).getAll(),
     );
     return values
       .map(normalizeRecord)
@@ -218,17 +148,17 @@ export class LocalSolveRepository implements SolveRepository {
 
   async delete(id: string): Promise<void> {
     const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
     const completion = transactionComplete(transaction);
-    transaction.objectStore(STORE_NAME).delete(id);
+    transaction.objectStore(SOLVE_RECORD_STORE).delete(id);
     await completion;
   }
 
   async clear(): Promise<void> {
     const database = await this.openDatabase();
-    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
     const completion = transactionComplete(transaction);
-    transaction.objectStore(STORE_NAME).clear();
+    transaction.objectStore(SOLVE_RECORD_STORE).clear();
     await completion;
   }
 }

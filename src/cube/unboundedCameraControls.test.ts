@@ -1,12 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
 import {
+  captureCameraViewReset,
   installUnboundedCameraControls,
   radiansForDrag,
   type UnboundedCamera,
 } from "./unboundedCameraControls";
 
 describe("unbounded camera drag", () => {
+  it("restores the camera view captured at mount", () => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(4, 4, 4);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    const initialPosition = camera.position.clone();
+    const initialUp = camera.up.clone();
+    let renderCount = 0;
+    const reset = captureCameraViewReset(
+      camera as unknown as UnboundedCamera,
+      () => {
+        renderCount += 1;
+      },
+    );
+
+    camera.position.set(-2, 8, 1);
+    camera.up.set(1, 0, 0);
+    reset();
+
+    expect(camera.position).toEqual(initialPosition);
+    expect(camera.up).toEqual(initialUp);
+    expect(renderCount).toBe(1);
+  });
+
   it("maps one complete surface traversal to half a rotation", () => {
     expect(radiansForDrag(400, 400)).toBeCloseTo(Math.PI);
   });

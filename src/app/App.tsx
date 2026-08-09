@@ -4,12 +4,19 @@ import { HistorySidebar } from "../history/HistorySidebar";
 import { HistoryGroupRepository } from "../history/HistoryGroupRepository";
 import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import type { SolveRepository } from "../records/SolveRepository";
+import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
 import { ReplayPage } from "../replay/ReplayPage";
 import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
 import { BldScrambleClient } from "../bld/bldScrambleClient";
+import { BldLibraryRepository } from "../bld/BldLibraryRepository";
+import {
+  formulaKey,
+  type FormulaEntryV1,
+  type MnemonicEntryV1,
+} from "../bld/bldLibraryTypes";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV3,
+  type AppSettingsV4,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -18,13 +25,19 @@ import {
 } from "../session/solveSessionController";
 import { SolvePage } from "../solve/SolvePage";
 import {
+  FormulaLibraryDialog,
+  type FormulaLibraryPrefill,
+} from "../solve/FormulaLibraryDialog";
+import { MnemonicLibraryDialog } from "../solve/MnemonicLibraryDialog";
+import {
   SolvePreferenceRepository,
   type SolvePreferencesV1,
 } from "../solve/SolvePreferenceRepository";
-import type {
-  SolveGroup,
-  SolveMethod,
-  SolveRecord,
+import {
+  isBldSolveRecord,
+  type SolveGroup,
+  type SolveMethod,
+  type SolveRecord,
 } from "../types/records";
 import type { SessionStatus } from "../types/session";
 import { getSolveGroup } from "../records/solveResult";
@@ -44,11 +57,23 @@ function mergeRecords(
 }
 
 export function App(): React.JSX.Element {
+  const bldLibraryRepositoryRef = useRef<BldLibraryRepository | null>(null);
+  if (!bldLibraryRepositoryRef.current) {
+    bldLibraryRepositoryRef.current = new BldLibraryRepository();
+  }
+  const [formulaEntries, setFormulaEntries] = useState<FormulaEntryV1[]>([]);
+  const [mnemonicEntries, setMnemonicEntries] = useState<MnemonicEntryV1[]>([]);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [libraryDialog, setLibraryDialog] = useState<
+    | { kind: "formula"; prefill?: FormulaLibraryPrefill }
+    | { kind: "mnemonic"; prefill?: string }
+    | null
+  >(null);
   const settingsRepositoryRef = useRef<AppSettingsRepository | null>(null);
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV3>(() =>
+  const [settings, setSettings] = useState<AppSettingsV4>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -89,10 +114,38 @@ export function App(): React.JSX.Element {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [reanalyzingRecordId, setReanalyzingRecordId] =
+    useState<string | null>(null);
+  const [reanalysisMessage, setReanalysisMessage] =
+    useState<string | null>(null);
   const [controller, setController] =
     useState<SolveSessionController | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const repositoryRef = useRef<SolveRepository | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const repository = bldLibraryRepositoryRef.current!;
+    void Promise.all([
+      repository.listFormulas(),
+      repository.listMnemonics(),
+    ]).then(([formulas, mnemonics]) => {
+      if (active) {
+        setFormulaEntries(formulas);
+        setMnemonicEntries(mnemonics);
+        setLibraryError(null);
+      }
+    }).catch((error: unknown) => {
+      if (active) {
+        setLibraryError(
+          error instanceof Error ? error.message : "无法读取 BLD 资料库",
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -243,6 +296,38 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const reanalyzeRecord = async (record: SolveRecord): Promise<void> => {
+    if (!isBldSolveRecord(record) || reanalyzingRecordId !== null) {
+      return;
+    }
+    setReanalyzingRecordId(record.id);
+    setReanalysisMessage(null);
+    try {
+      if (!repositoryRef.current) {
+        throw new Error("记录仓库未初始化");
+      }
+      const refreshed = await reanalyzeAndSaveBldSolveRecord(
+        record,
+        repositoryRef.current,
+      );
+      setRecords((current) =>
+        current.map((item) =>
+          item.id === refreshed.id ? refreshed : item,
+        ),
+      );
+      setSelectedRecord(refreshed);
+      setReanalysisMessage("重新分析完成并已保存");
+    } catch (error) {
+      setReanalysisMessage(
+        `重新分析失败：${
+          error instanceof Error ? error.message : "未知错误"
+        }`,
+      );
+    } finally {
+      setReanalyzingRecordId(null);
+    }
+  };
+
   const groupRecords = records.filter(
     (record) => getSolveGroup(record) === historyGroup,
   );
@@ -291,7 +376,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV3,
+    nextSettings: AppSettingsV4,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
@@ -315,6 +400,77 @@ export function App(): React.JSX.Element {
         version: 1,
       }) ?? { ...current, ...patch, version: 1 },
     );
+  };
+
+  const openFormulaLibrary = (prefill?: FormulaLibraryPrefill): void => {
+    controller?.setInputSuspended(true);
+    setLibraryDialog({ kind: "formula", prefill });
+  };
+
+  const openMnemonicLibrary = (prefill?: string): void => {
+    controller?.setInputSuspended(true);
+    setLibraryDialog({ kind: "mnemonic", prefill });
+  };
+
+  const closeLibrary = (): void => {
+    setLibraryDialog(null);
+    controller?.setInputSuspended(false);
+  };
+
+  const saveFormulaEntry = async (
+    entry: FormulaEntryV1,
+    previousKey?: string,
+  ): Promise<void> => {
+    await bldLibraryRepositoryRef.current!.saveFormula(entry, previousKey);
+    setFormulaEntries((current) => {
+      const entries = new Map(current.map((item) => [formulaKey(item), item]));
+      if (previousKey) {
+        entries.delete(previousKey);
+      }
+      entries.set(formulaKey(entry), structuredClone(entry));
+      return [...entries.values()];
+    });
+  };
+
+  const saveMnemonicEntry = async (
+    entry: MnemonicEntryV1,
+    previousKey?: string,
+  ): Promise<void> => {
+    await bldLibraryRepositoryRef.current!.saveMnemonic(entry, previousKey);
+    setMnemonicEntries((current) => {
+      const entries = new Map(current.map((item) => [item.code, item]));
+      if (previousKey) {
+        entries.delete(previousKey);
+      }
+      entries.set(entry.code, structuredClone(entry));
+      return [...entries.values()];
+    });
+  };
+
+  const importFormulaEntries = async (
+    entries: FormulaEntryV1[],
+  ): Promise<void> => {
+    await bldLibraryRepositoryRef.current!.importFormulas(entries);
+    setFormulaEntries((current) => {
+      const merged = new Map(current.map((item) => [formulaKey(item), item]));
+      for (const entry of entries) {
+        merged.set(formulaKey(entry), structuredClone(entry));
+      }
+      return [...merged.values()];
+    });
+  };
+
+  const importMnemonicEntries = async (
+    entries: MnemonicEntryV1[],
+  ): Promise<void> => {
+    await bldLibraryRepositoryRef.current!.importMnemonics(entries);
+    setMnemonicEntries((current) => {
+      const merged = new Map(current.map((item) => [item.code, item]));
+      for (const entry of entries) {
+        merged.set(entry.code, structuredClone(entry));
+      }
+      return [...merged.values()];
+    });
   };
 
   if (loadError) {
@@ -342,7 +498,10 @@ export function App(): React.JSX.Element {
         loading={historyLoading}
         busy={historyBusy}
         error={historyError}
-        onReplay={setSelectedRecord}
+        onReplay={(record) => {
+          setReanalysisMessage(null);
+          setSelectedRecord(record);
+        }}
         onDelete={(record) => void deleteRecord(record)}
         onClear={() => void clearRecords()}
         group={historyGroup}
@@ -376,13 +535,27 @@ export function App(): React.JSX.Element {
           }
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
+          formulas={formulaEntries}
+          mnemonics={mnemonicEntries}
+          onOpenFormulaLibrary={openFormulaLibrary}
+          onOpenMnemonicLibrary={openMnemonicLibrary}
         />
         {selectedRecord ? (
           <ReplayPage
             record={selectedRecord}
             settings={settings}
-            onClose={() => setSelectedRecord(null)}
+            onClose={() => {
+              setSelectedRecord(null);
+              setReanalysisMessage(null);
+            }}
+            onReanalyze={() => void reanalyzeRecord(selectedRecord)}
+            reanalyzing={reanalyzingRecordId === selectedRecord.id}
+            reanalysisMessage={reanalysisMessage}
             offsetForBldGenerator={sessionMethod === "bld"}
+            formulas={formulaEntries}
+            mnemonics={mnemonicEntries}
+            onOpenFormulaLibrary={openFormulaLibrary}
+            onOpenMnemonicLibrary={openMnemonicLibrary}
           />
         ) : null}
         {pendingSave ? (
@@ -392,6 +565,27 @@ export function App(): React.JSX.Element {
               重试
             </button>
           </div>
+        ) : null}
+        {libraryDialog?.kind === "formula" ? (
+          <FormulaLibraryDialog
+            entries={formulaEntries}
+            settings={settings.methods.bld}
+            prefill={libraryDialog.prefill}
+            loadError={libraryError}
+            onSave={saveFormulaEntry}
+            onImport={importFormulaEntries}
+            onCancel={closeLibrary}
+          />
+        ) : null}
+        {libraryDialog?.kind === "mnemonic" ? (
+          <MnemonicLibraryDialog
+            entries={mnemonicEntries}
+            prefill={libraryDialog.prefill}
+            loadError={libraryError}
+            onSave={saveMnemonicEntry}
+            onImport={importMnemonicEntries}
+            onCancel={closeLibrary}
+          />
         ) : null}
       </div>
     </div>

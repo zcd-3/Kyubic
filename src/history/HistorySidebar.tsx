@@ -15,7 +15,7 @@ function formatBestAverage(average: BestAverage): string {
   if (average === null) {
     return "-";
   }
-  return average === "dnf" ? "DNF" : `${formatTime(average)}s`;
+  return average === "dnf" ? "DNF" : formatTime(average);
 }
 
 export function HistorySidebar({
@@ -119,9 +119,9 @@ export function HistorySidebar({
                 <td>
                   {isDnf(record)
                     ? "DNF"
-                    : `${formatTime(
+                    : formatTime(
                         record.resultTimeMs ?? record.durationMs,
-                      )}s`}
+                      )}
                 </td>
                 <td>{record.method.toUpperCase()}</td>
                 <td>

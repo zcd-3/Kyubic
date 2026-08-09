@@ -179,6 +179,12 @@ function detectCandidateUnit(
     orbitData(inverseDelta, "EDGES").pieces.every(
       (piece, position) => piece === position,
     );
+  const directMultiCornerTwist =
+    possibleCorner &&
+    (code.corners.length === 4 || code.corners.length === 6) &&
+    orbitData(inverseDelta, "CORNERS").pieces.every(
+      (piece, position) => piece === position,
+    );
 
   if (
     possibleEdge &&
@@ -193,7 +199,7 @@ function detectCandidateUnit(
   }
   if (
     possibleCorner &&
-    code.corners.length === 2 &&
+    (code.corners.length === 2 || directMultiCornerTwist) &&
     code.edges.length === 0
   ) {
     return {
@@ -273,6 +279,10 @@ function stateCodeUnits(
 }
 
 function sameCodeUnit(left: BldCodeUnit, right: BldCodeUnit): boolean {
+  // Parity targets are re-encoded as preceding cycles disappear.
+  if (left.kind === "parity" && right.kind === "parity") {
+    return true;
+  }
   return (
     left.kind === right.kind &&
     left.edgeTargets.join("") === right.edgeTargets.join("") &&
@@ -291,6 +301,79 @@ function candidateFromConsumedStateUnit(
     return null;
   }
   return previous[0] ? candidateFromCodeUnit(previous[0]) : null;
+}
+
+function canConsumeRemainingUnitsInOrder(
+  state: CubeState,
+  moves: readonly TimedMove[],
+  units: readonly BldCodeUnit[],
+  settings: BldSettingsV2,
+): boolean {
+  let currentState = state;
+  let currentUnits = units;
+  for (const move of moves) {
+    currentState = currentState.applyMove(move.move);
+    const nextUnits = stateCodeUnits(currentState, settings);
+    if (
+      nextUnits.length === currentUnits.length - 1 &&
+      nextUnits.every((unit, index) =>
+        sameCodeUnit(unit, currentUnits[index + 1]),
+      )
+    ) {
+      currentUnits = nextUnits;
+    }
+  }
+  return currentUnits.length === 0;
+}
+
+function matchesRecoveredSuffixStart(
+  current: readonly BldCodeUnit[],
+  next: BldCodeUnit,
+): boolean {
+  if (next.kind === "parity") {
+    return current.length === 1 && sameCodeUnit(current[0], next);
+  }
+  const firstSameKind = current.find((unit) => unit.kind === next.kind);
+  return firstSameKind !== undefined && sameCodeUnit(firstSameKind, next);
+}
+
+function recoverCompletedSuffixBoundaries(
+  state: CubeState,
+  moves: readonly TimedMove[],
+  units: readonly BldCodeUnit[],
+  settings: BldSettingsV2,
+): number[] | null {
+  const states: CubeState[] = [];
+  let currentState = state;
+  for (const move of moves) {
+    currentState = currentState.applyMove(move.move);
+    states.push(currentState);
+  }
+
+  function search(unitIndex: number, moveOffset: number): number[] | null {
+    const nextUnit = units[unitIndex + 1];
+    for (let offset = moveOffset; offset < states.length; offset += 1) {
+      const isBoundary = nextUnit
+        ? matchesRecoveredSuffixStart(
+            stateCodeUnits(states[offset], settings),
+            nextUnit,
+          )
+        : changedCubies(normalizeCubeOrientation(states[offset]).state) === 0;
+      if (!isBoundary) {
+        continue;
+      }
+      if (unitIndex === units.length - 1) {
+        return offset === states.length - 1 ? [offset] : null;
+      }
+      const rest = search(unitIndex + 1, offset + 1);
+      if (rest) {
+        return [offset, ...rest];
+      }
+    }
+    return null;
+  }
+
+  return units.length > 0 ? search(0, 0) : [];
 }
 
 export interface AnalyzeBldProgressInput {
@@ -314,6 +397,7 @@ export function analyzeBldProgress({
   const playerUnits: BldCodeUnit[] = [];
   const diagnostics: string[] = [];
   let actualState = initialState;
+  let lastTrustedActualState = initialState;
   let lastTrustedState = initialState;
   let segmentDelta = solvedState;
   let segmentMoves: string[] = [];
@@ -321,6 +405,7 @@ export function analyzeBldProgress({
   let previousEndMs = 0;
   let trustedThroughMoveIndex = -1;
   let forcedUnrecognizedTail = false;
+  let recoveredAfterRejectedCandidate = false;
   // These units are re-encoded from the live cube state after player moves.
   // They are not the recommended code captured when the scramble was shown.
   let trustedStateUnits = stateCodeUnits(initialState, settings);
@@ -386,19 +471,47 @@ export function analyzeBldProgress({
           )
         )
       );
+    // A cycle break may re-encode every remaining label. Only trust a
+    // one-unit drop when the rest of this completed solve reaches zero by
+    // exact suffix consumption.
+    const unitCountCandidate =
+      outcome === "completed" &&
+      candidate === null &&
+      transitionCandidate === null &&
+      consumedStateCandidate === null &&
+      candidateRemainingUnits.length === trustedStateUnits.length - 1 &&
+      canConsumeRemainingUnitsInOrder(
+        actualState,
+        moves.slice(offset + 1),
+        candidateRemainingUnits,
+        settings,
+      ) &&
+      trustedStateUnits[0]
+        ? candidateFromCodeUnit(trustedStateUnits[0])
+        : null;
     const actualCandidate =
       consumedStateCandidate ??
-      (transitionCandidateIsStrong ? transitionCandidate : null);
+      (transitionCandidateIsStrong ? transitionCandidate : null) ??
+      unitCountCandidate;
     const stateAdvanced = candidateChangedCubies < trustedChangedCubies;
+    const candidateMadeProgress =
+      candidateRemainingUnits.length < trustedStateUnits.length ||
+      candidateChangedCubies < trustedChangedCubies;
     const acceptedCandidate =
       actualCandidate ??
       (outcome === "dnf" || stateAdvanced ? candidate : null);
     if (
-      !acceptedCandidate ||
-      (outcome === "completed" &&
-        candidateRemainingUnits.length >= trustedStateUnits.length &&
-        candidateChangedCubies >= trustedChangedCubies)
+      outcome === "completed" &&
+      acceptedCandidate &&
+      !candidateMadeProgress
     ) {
+      // Do not let a rejected incidental cycle hide later valid units.
+      segmentMoves = [];
+      segmentDelta = solvedState;
+      recoveredAfterRejectedCandidate = true;
+      continue;
+    }
+    if (!acceptedCandidate) {
       continue;
     }
     // A DNF boundary inferred only from the remaining-state suffix is the
@@ -477,6 +590,7 @@ export function analyzeBldProgress({
     });
     playerUnits.push(unit);
     actualState = boundaryActualState;
+    lastTrustedActualState = boundaryActualState;
     lastTrustedState = normalizeCubeOrientation(boundaryActualState).state;
     lastTrustedCorrectionMoves = boundaryCorrectionMoves;
     trustedStateUnits = boundaryRemainingUnits;
@@ -490,6 +604,57 @@ export function analyzeBldProgress({
     if (usedDnfStateFallback && segmentStartOffset < moves.length) {
       forcedUnrecognizedTail = true;
       break;
+    }
+  }
+
+  if (
+    outcome === "completed" &&
+    segmentStartOffset < moves.length &&
+    changedCubies(normalizeCubeOrientation(actualState).state) === 0
+  ) {
+    const tailMoves = moves.slice(segmentStartOffset);
+    const recoveredBoundaries = recoverCompletedSuffixBoundaries(
+      lastTrustedActualState,
+      tailMoves,
+      trustedStateUnits,
+      settings,
+    );
+    if (recoveredBoundaries) {
+      let recoveredStartOffset = segmentStartOffset;
+      for (let index = 0; index < trustedStateUnits.length; index += 1) {
+        const expectedUnit = trustedStateUnits[index];
+        const boundaryOffset = segmentStartOffset + recoveredBoundaries[index];
+        const boundaryMove = moves[boundaryOffset];
+        const id = `bld-${detectedSteps.length + 1}` as const;
+        const candidate = candidateFromCodeUnit(expectedUnit);
+        const unit = createBldCodeUnit({
+          id: `player-${detectedSteps.length + 1}`,
+          kind: codeUnitKind(candidate.kind),
+          edgeTargets: candidate.edgeTargets,
+          cornerTargets: candidate.cornerTargets,
+          source: "player",
+          stepId: id,
+        });
+        detectedSteps.push({
+          id,
+          kind: candidate.kind,
+          label: unit.label,
+          edgeTargets: [...candidate.edgeTargets],
+          cornerTargets: [...candidate.cornerTargets],
+          startMoveIndex: moves[recoveredStartOffset]?.index ?? boundaryMove.index,
+          endMoveIndex: boundaryMove.index,
+          startMs: previousEndMs,
+          endMs: boundaryMove.tMs,
+        });
+        playerUnits.push(unit);
+        previousEndMs = boundaryMove.tMs;
+        recoveredStartOffset = boundaryOffset + 1;
+      }
+      trustedThroughMoveIndex = moves.at(-1)!.index;
+      trustedStateUnits = [];
+      segmentStartOffset = moves.length;
+      segmentMoves = [];
+      segmentDelta = solvedState;
     }
   }
 
@@ -534,7 +699,10 @@ export function analyzeBldProgress({
   }
 
   let inferredUnits: BldCodeUnit[] = [];
-  if (outcome === "dnf") {
+  if (
+    outcome === "dnf" ||
+    (hasUnrecognizedTail && recoveredAfterRejectedCandidate)
+  ) {
     try {
       const inferred = createBldCodeUnitsFromSolveCode(
         encodeBldState(lastTrustedState, settings),

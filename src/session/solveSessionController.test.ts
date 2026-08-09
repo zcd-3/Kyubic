@@ -1,13 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { DOUBLE_TURN_COMBINE_WINDOW_MS } from "../input/moveInputCombiner";
 import type { SolveRepository } from "../records/SolveRepository";
+import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
 import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
 import { calculateCorrection } from "../scramble/correctionCalculator";
-import type { SolveRecord } from "../types/records";
+import {
+  isBldSolveRecord,
+  type SolveRecord,
+} from "../types/records";
 import { SCRAMBLE_TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 import type { BldScrambleGenerator } from "../bld/bldTypes";
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_BLD_SETTINGS,
+} from "../settings/appSettings";
+import { BldReplayCode } from "../replay/BldReplayCode";
 import {
   createSolveSessionController,
   SCRAMBLE_SETTLE_DELAY_MS,
@@ -24,6 +35,15 @@ const repository: SolveRepository = {
   async delete() {},
   async clear() {},
 };
+
+const REPORTED_MISSING_CORNER_STEPS_SCRAMBLE =
+  "U F U F L F' D2 R' U' L2 B U' F2 U R2 U L2 D2 L2 U";
+const REPORTED_MISSING_CORNER_STEPS_SOLUTION =
+  "R L' R' F R S R' F' R S' L R' S R' F R S' R' F' R R2 D L2 L' R B M' B2 L' R D M' L2 U' R2 L R' L B' L' S L B L' S' L' R L2 M' M' D' M D2 M' D' M' L R' L2 L2 F B R' F' R B' R' F R F' L' L' L' F D2 R' F' R B2 R' F R B2 D' D' F' L L' F2 B' R' F R B R' F' R F F L F' B R' F R B' R' F' R F R B R' U' R B R' B' R' U R2 B' R' B'";
+
+function algMoves(alg: string): string[] {
+  return alg.split(/\s+/).filter(Boolean);
+}
 
 function createRecordingPlayer(
   animatedMoves: string[],
@@ -331,6 +351,113 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it("persists and renders every unit from the reported edge solve", async () => {
+    const tracker = await createCubeStateTracker();
+    const createdRecords: SolveRecord[] = [];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordCreated(record) {
+          createdRecords.push(record);
+        },
+        onRecordSaved() {},
+      },
+      undefined,
+      { initialMethod: "bld" },
+    );
+
+    controller.beginScramble(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const move of algMoves(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE)) {
+      controller.handleInput({
+        move,
+        receivedAt: performance.now(),
+        source: "debug-button",
+      });
+      await vi.advanceTimersByTimeAsync(
+        DOUBLE_TURN_COMBINE_WINDOW_MS + 1,
+      );
+    }
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    for (const move of algMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION)) {
+      controller.handleInput({
+        move,
+        receivedAt: performance.now(),
+        source: "debug-button",
+      });
+      await vi.advanceTimersByTimeAsync(
+        DOUBLE_TURN_COMBINE_WINDOW_MS + 1,
+      );
+    }
+    await vi.runAllTimersAsync();
+
+    expect(createdRecords).toHaveLength(1);
+    const record = createdRecords[0];
+    expect(isBldSolveRecord(record)).toBe(true);
+    if (!isBldSolveRecord(record)) {
+      throw new Error("expected a BLD record");
+    }
+    expect(record.solutionAlg).toBe(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
+    expect(record.bld.progress.units.map((unit) => unit.source)).toEqual(
+      Array(8).fill("player"),
+    );
+
+    const staleRecord = structuredClone(record);
+    staleRecord.bld.progress.units = staleRecord.bld.progress.units.slice(0, 5);
+    staleRecord.steps = staleRecord.steps.slice(0, 5);
+    staleRecord.moves = staleRecord.moves.slice(
+      0,
+      staleRecord.steps.at(-1)!.endMoveIndex + 1,
+    );
+    expect(staleRecord.solutionAlg).toBe(
+      REPORTED_MISSING_CORNER_STEPS_SOLUTION,
+    );
+    expect(staleRecord.moves.length).toBeLessThan(
+      algMoves(staleRecord.solutionAlg).length,
+    );
+    let persistedRecord: SolveRecord | null = null;
+    const refreshedRecord = await reanalyzeAndSaveBldSolveRecord(
+      staleRecord,
+      {
+        ...repository,
+        async save(savedRecord) {
+          persistedRecord = savedRecord;
+        },
+      },
+    );
+    expect(refreshedRecord.bld.progress.units.map((unit) => unit.source))
+      .toEqual(Array(8).fill("player"));
+    expect(refreshedRecord.moves.map((move) => move.move)).toEqual(
+      algMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION),
+    );
+    expect(persistedRecord).toEqual(refreshedRecord);
+
+    const html = renderToStaticMarkup(
+      createElement(BldReplayCode, {
+        record: refreshedRecord,
+        settings: structuredClone(DEFAULT_BLD_SETTINGS),
+        hoverSettings: DEFAULT_APP_SETTINGS.display.bldCodeHover,
+      }),
+    );
+    for (const label of [
+      "棱RS",
+      "棱CH",
+      "棱NP",
+      "棱XY",
+      "角FG",
+      "角XO",
+      "角SN",
+      "奇偶",
+    ]) {
+      expect(html).toContain(label);
+    }
+    expect(html.match(/class="bld-code-unit is-player"/g)).toHaveLength(8);
+
+    controller.destroy();
+  });
+
   it("persists one BLD error tail and inferred DNF code", async () => {
     const tracker = await createCubeStateTracker();
     const createdRecords: SolveRecord[] = [];
@@ -594,6 +721,28 @@ describe("solveSessionController finish transition", () => {
       scramble: "U",
     });
     expect(generate).toHaveBeenCalledTimes(2);
+    controller.destroy();
+  });
+
+  it("restores the default CFOP view through scramble generation", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate: async () => "R" },
+    );
+    const resetView = vi.fn();
+    const player = createRecordingPlayer([]);
+    player.resetView = resetView;
+    controller.setPlayerAdapter(player);
+
+    controller.reset();
+
+    expect(resetView).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resetView).toHaveBeenCalledTimes(2);
     controller.destroy();
   });
 
@@ -973,6 +1122,41 @@ describe("solveSessionController finish transition", () => {
       "M",
     ]);
 
+    controller.destroy();
+  });
+
+  it("resets the CFOP face coordinates for the next solve", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+    );
+    const animatedMoves: string[] = [];
+    controller.setPlayerAdapter(createRecordingPlayer(animatedMoves));
+    controller.beginScramble("S'");
+
+    controller.handleInput({
+      move: "F",
+      receivedAt: 1000,
+      source: "bluetooth-simulator",
+    });
+    controller.handleInput({
+      move: "B'",
+      receivedAt: 1020,
+      source: "bluetooth-simulator",
+    });
+
+    controller.reset();
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 2000,
+      source: "bluetooth-simulator",
+    });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(animatedMoves.at(-1)).toBe("R");
     controller.destroy();
   });
 });

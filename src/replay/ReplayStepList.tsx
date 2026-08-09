@@ -42,15 +42,15 @@ export function ReplayStepList({
           <tr className="is-summary">
             <th scope="row">总计</th>
             <td>
-              {isDnf(record) ? "DNF" : `${formatTime(record.durationMs)}s`}
+              {isDnf(record) ? "DNF" : formatTime(record.durationMs)}
             </td>
             <td>
               {formatTime(
                 getReplayCumulativeTimeMs(record, record.durationMs),
-              )}s
+              )}
             </td>
-            <td>{formatTime(record.totalInspectMs)}s</td>
-            <td>{formatTime(record.totalExecuteMs)}s</td>
+            <td>{formatTime(record.totalInspectMs)}</td>
+            <td>{formatTime(record.totalExecuteMs)}</td>
             <td>{record.moves.length}</td>
             <td>
               {formatTps(record.moves.length, record.durationMs)}
@@ -60,9 +60,9 @@ export function ReplayStepList({
           {record.method === "bld" && (
             <tr className="is-observation">
               <th scope="row">观察</th>
-              <td>{formatTime(record.inspectionMs)}s</td>
+              <td>{formatTime(record.inspectionMs)}</td>
               <td>
-                {formatTime(getReplayCumulativeTimeMs(record, 0))}s
+                {formatTime(getReplayCumulativeTimeMs(record, 0))}
               </td>
               <td />
               <td />
@@ -126,24 +126,24 @@ export function ReplayStepList({
                 <td>
                   {step.skipped
                     ? "—"
-                    : `${formatTime(step.durationMs)}s`}
+                    : formatTime(step.durationMs)}
                 </td>
                 <td>
                   {step.skipped
                     ? "—"
-                    : `${formatTime(
+                    : formatTime(
                         getReplayCumulativeTimeMs(record, step.endMs),
-                      )}s`}
+                      )}
                 </td>
                 <td>
                   {step.skipped
                     ? "—"
-                    : `${formatTime(step.inspectMs)}s`}
+                    : formatTime(step.inspectMs)}
                 </td>
                 <td>
                   {step.skipped
                     ? "—"
-                    : `${formatTime(step.executeMs)}s`}
+                    : formatTime(step.executeMs)}
                 </td>
                 <td>{step.moveCount}</td>
                 <td>{formatTps(step.moveCount, step.durationMs)}</td>

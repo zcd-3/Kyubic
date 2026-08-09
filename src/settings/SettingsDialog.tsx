@@ -14,7 +14,8 @@ import type { CfopCrossColor } from "../types/records";
 import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
 import {
   DEFAULT_BLD_SETTINGS,
-  type AppSettingsV3,
+  type AppSettingsV4,
+  type BldCodeHoverSettings,
   type BldRecommendedCodeCloseTime,
 } from "./appSettings";
 
@@ -37,9 +38,9 @@ export function SettingsDialog({
   onCancel,
   onSave,
 }: {
-  settings: AppSettingsV3;
+  settings: AppSettingsV4;
   onCancel(): void;
-  onSave(settings: AppSettingsV3): Promise<void>;
+  onSave(settings: AppSettingsV4): Promise<void>;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
@@ -67,10 +68,19 @@ export function SettingsDialog({
   const [manualScrambleButton, setManualScrambleButton] = useState(
     settings.display.manualScrambleButton,
   );
+  const [bldCodeHover, setBldCodeHover] = useState(() => ({
+    ...settings.display.bldCodeHover,
+  }));
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
   const [saving, setSaving] = useState(false);
+  const setHoverOption = (
+    key: keyof BldCodeHoverSettings,
+    checked: boolean,
+  ): void => {
+    setBldCodeHover((current) => ({ ...current, [key]: checked }));
+  };
   const changed =
     colors.join(",") !== settings.methods.cfop.crossColors.join(",") ||
     edgeBuffer !== settings.methods.bld.edgeBuffer ||
@@ -81,7 +91,9 @@ export function SettingsDialog({
       JSON.stringify(settings.methods.bld.letters) ||
     recommendedCodeCloseTime !==
       settings.display.bldRecommendedCodeCloseTime ||
-    manualScrambleButton !== settings.display.manualScrambleButton;
+    manualScrambleButton !== settings.display.manualScrambleButton ||
+    JSON.stringify(bldCodeHover) !==
+      JSON.stringify(settings.display.bldCodeHover);
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -122,13 +134,22 @@ export function SettingsDialog({
           if (!changed) {
             return;
           }
+          if (
+            bldCodeHover.formulaEnabled &&
+            !bldCodeHover.showAlgorithm &&
+            !bldCodeHover.showCommutator
+          ) {
+            setValidationMessage("公式悬停至少选择显示公式或交换子");
+            return;
+          }
           setSaving(true);
           setValidationMessage(null);
           void onSave({
-            version: 3,
+            version: 4,
             display: {
               bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
               manualScrambleButton,
+              bldCodeHover: { ...bldCodeHover },
             },
             methods: {
               cfop: { crossColors: [...colors] },
@@ -304,6 +325,61 @@ export function SettingsDialog({
                 <option value="never">不关闭</option>
               </select>
             </label>
+            <fieldset className="settings-bld-hover">
+              <legend>悬停显示</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bldCodeHover.mnemonicEnabled}
+                  onChange={(event) =>
+                    setHoverOption(
+                      "mnemonicEnabled",
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>联想词悬停显示</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bldCodeHover.formulaEnabled}
+                  onChange={(event) =>
+                    setHoverOption(
+                      "formulaEnabled",
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>公式悬停显示</span>
+              </label>
+              <div className="settings-bld-hover-children">
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={!bldCodeHover.formulaEnabled}
+                    checked={bldCodeHover.showAlgorithm}
+                    onChange={(event) =>
+                      setHoverOption(
+                        "showAlgorithm",
+                        event.currentTarget.checked,
+                      )}
+                  />
+                  <span>显示公式</span>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={!bldCodeHover.formulaEnabled}
+                    checked={bldCodeHover.showCommutator}
+                    onChange={(event) =>
+                      setHoverOption(
+                        "showCommutator",
+                        event.currentTarget.checked,
+                      )}
+                  />
+                  <span>显示交换子</span>
+                </label>
+              </div>
+            </fieldset>
           </div>
           {validationMessage ? (
             <p className="dialog-error" role="status">

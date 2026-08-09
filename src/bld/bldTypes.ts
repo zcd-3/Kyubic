@@ -58,8 +58,10 @@ export type BldRecordScrambleFilter =
   | "manual";
 
 export interface BldSolveCode {
-  version: 1;
+  version: 2;
   scheme: "chichu" | "custom";
+  cornerTargets: CornerBufferSticker[];
+  edgeTargets: EdgeBufferSticker[];
   corners: string[];
   edges: string[];
   display: {

@@ -78,7 +78,11 @@ describe("BLD replay panels", () => {
     const letters = structuredClone(DEFAULT_BLD_SETTINGS.letters);
     letters.edges.UL = "V";
     const html = renderToStaticMarkup(
-      <BldReplayCode record={bldRecord()} letters={letters} />,
+      <BldReplayCode
+        record={bldRecord()}
+        settings={{ ...structuredClone(DEFAULT_BLD_SETTINGS), letters }}
+        hoverSettings={DEFAULT_APP_SETTINGS.display.bldCodeHover}
+      />,
     );
 
     expect(html).not.toContain("推荐 code");
@@ -89,6 +93,8 @@ describe("BLD replay panels", () => {
     expect(html).not.toContain("URBDRF");
     expect(html).toContain("is-player");
     expect(html).toContain("is-inferred");
+    expect(html).not.toContain('title="已完成"');
+    expect(html).not.toContain('title="推导补全"');
     expect(html).toContain("玩家复原序列");
     expect(html).toContain("readOnly");
     expect(html).toContain("R&#x27;");
@@ -100,6 +106,8 @@ describe("BLD replay panels", () => {
         record={bldRecord()}
         settings={structuredClone(DEFAULT_APP_SETTINGS)}
         onClose={() => {}}
+        onReanalyze={() => {}}
+        reanalysisMessage="重新分析完成并已保存"
       />,
     );
 
@@ -112,6 +120,24 @@ describe("BLD replay panels", () => {
     expect(html).toContain('class="replay-close"');
     expect(html).toContain('aria-label="关闭复盘"');
     expect(html).toContain("<svg");
+    expect(html).toContain(">重新分析</button>");
+    expect(html).toContain("重新分析完成并已保存");
+    expect(html).toContain('class="replay-bld-analysis-actions"');
+  });
+
+  it("disables the BLD reanalysis button while it is running", () => {
+    const html = renderToStaticMarkup(
+      <ReplayPage
+        record={bldRecord()}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onClose={() => {}}
+        onReanalyze={() => {}}
+        reanalyzing
+      />,
+    );
+
+    expect(html).toContain("正在重新分析…");
+    expect(html).toContain("disabled");
   });
 
   it("shows observation outside the BLD replay timeline", () => {

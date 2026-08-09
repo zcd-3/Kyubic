@@ -1,9 +1,9 @@
 # Kyubey 功能流程
 
-> 本文描述 Kyubey v0.1.1 当前已经接线的行为，而不是未来目标设计。
+> 本文描述 Kyubey v0.1.2 当前已经接线的行为，而不是未来目标设计。
 >
-> Phase 1–6 基本功能均已完成，阶段摘要见
-> [`phases/README.md`](phases/README.md)。
+> Phase 1–6 基本功能均已完成，0.1.0 历史计划见
+> [`archive/PLAN_0.1.0.md`](archive/PLAN_0.1.0.md)。
 
 ## 1. 产品与运行时概览
 
@@ -43,7 +43,8 @@ flowchart LR
 
 1. [`src/main.tsx`](../src/main.tsx) 挂载 React `App`。
 2. `App` 加载设置、上次选择的模式/输入和历史组别。
-3. `App` 创建 `LocalSolveRepository` 并从 IndexedDB 读取历史记录。
+3. `App` 创建 `LocalSolveRepository` 和 `BldLibraryRepository`，从 IndexedDB 读取历史记录、
+   公式与联想词。
 4. `createCubeStateTracker()` 异步加载 3×3 `KPuzzle`。
 5. `App` 创建唯一的 `SolveSessionController`，注入记录仓库、CFOP 设置、BLD 设置、
    两种打乱生成器和完成/保存失败回调。
@@ -77,14 +78,16 @@ stateDiagram-v2
 | 数据 | 所有者 | 存储 |
 |---|---|---|
 | CFOP/BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
-| CFOP 底色、BLD buffer/固定朝向/字母表、Manual 开关、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| BLD 公式、交换子、联想词和 `memoryLevel` 占位 | `BldLibraryRepository` | IndexedDB |
+| CFOP 底色、BLD buffer/固定朝向/字母表、Manual 与悬停开关、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
 | 当前 CFOP/BLD 方法与键盘/蓝牙输入 | `SolvePreferenceRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
 | Moyu 命名设备档案与已验证 MAC | 蓝牙 identity 模块 | `localStorage` |
 | 当前会话和 3D 动画 | controller / adapter | 内存 |
 
 现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
-本地数据；用户可见项目名为 Kyubey。
+本地数据；用户可见项目名为 Kyubey。`cube-pulse` IndexedDB 当前为 v2，包含
+`solve-records`、`bld-formulas` 和 `bld-mnemonics` 三个 store；升级不会重写历史记录。
 
 ## 3. 统一输入、打乱与计时
 
@@ -346,6 +349,18 @@ BLD 时间有三个容易混淆的概念：
 停顿由通用 timing analyzer 检测，再按 `pause.beforeMoveIndex` 归属到包含该动作索引的阶段。
 观察时间不计入 BLD step 的 Inspect。复盘表与 CFOP 保持相同列：阶段、时间、累计、
 Inspect、Execute、步数、TPS、状态。
+
+### 8.1 公式库、联想词库与悬停
+
+顶部 `Reset -> 公式库 -> 联想词库 -> 设置` 组成右侧操作区。公式以
+`类型 + 当前缓冲贴纸 + 两个有序目标贴纸` 为稳定键，界面通过当前字母表显示和查询；
+联想词直接以两个大写字母 code 为键，不跟随字母表迁移。公式新增会解析并补全展开公式或
+交换子，比较两种写法作用后的完整 3×3 状态，并验证公式逆变换确实对应所选目标。
+
+`BldRecommendedCode` 使用 session 中的稳定目标，`BldReplayCode` 使用记录中已有的稳定
+目标；两者交给同一个 `BldCodeText` 按相邻两个目标拆分。悬停时，公式按稳定键查询，
+联想词按当前显示字母查询。缺少任一资料时显示对应新增按钮；按钮把 code 和已知棱角类型
+传给资料库新增表单，但仍由表单完成 hardCode 与公式校验。
 
 ## 9. 回放与连续会话
 

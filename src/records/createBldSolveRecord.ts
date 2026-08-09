@@ -1,4 +1,10 @@
+import { puzzles } from "cubing/puzzles";
 import { createBldCodeUnit } from "../bld/bldCodeUnits";
+import {
+  analyzeBldProgress,
+  BLD_COMPLETED_UNRECOGNIZED_TAIL,
+  BLD_INFERRED_CODE_FAILED,
+} from "../bld/bldProgressAnalyzer";
 import type {
   BldCodeUnit,
   BldProgressAnalysisResult,
@@ -10,8 +16,10 @@ import type {
   SolvePause,
   SolveRecord,
   SolveStep,
+  BldSolveRecord,
 } from "../types/records";
 import type { SolveSession } from "../types/session";
+import type { SolveRepository } from "./SolveRepository";
 import { analyzeSolveTiming } from "./timingAnalysis";
 
 export function createBldSolveRecord(
@@ -91,6 +99,83 @@ export function createBldSolveRecord(
     ],
     completedAt: new Date().toISOString(),
   };
+}
+
+async function reanalyzeBldSolveRecord(
+  record: BldSolveRecord,
+): Promise<BldSolveRecord> {
+  const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+  const solvedState = kpuzzle.defaultPattern();
+  const moves = movesFromSolution(record);
+  const timing = analyzeSolveTiming(moves);
+  const analysis = analyzeBldProgress({
+    initialState: solvedState.applyAlg(record.scramble),
+    solvedState,
+    moves,
+    durationMs: record.durationMs,
+    outcome: record.outcome ?? "completed",
+    settings: record.bld.settings,
+  });
+  const progress = createPersistedProgress(
+    analysis.progress,
+    record.bld.settings,
+  );
+  const steps = createBldSteps(analysis, timing.pauses, progress.units);
+  const totalInspectMs = steps.reduce(
+    (total, step) => total + step.inspectMs,
+    0,
+  );
+  const totalExecuteMs = steps.reduce(
+    (total, step) => total + step.executeMs,
+    0,
+  );
+  const staleAnalysisDiagnostics = new Set([
+    BLD_COMPLETED_UNRECOGNIZED_TAIL,
+    BLD_INFERRED_CODE_FAILED,
+  ]);
+
+  return {
+    ...record,
+    moves,
+    steps,
+    pauses: timing.pauses,
+    pauseDurationMs: timing.pauseDurationMs,
+    pauseThresholdMs: timing.pauseThresholdMs,
+    totalInspectMs,
+    totalExecuteMs,
+    totalSessionMs: record.durationMs,
+    bld: { ...record.bld, progress },
+    diagnostics: [
+      ...record.diagnostics.filter(
+        (diagnostic) => !staleAnalysisDiagnostics.has(diagnostic),
+      ),
+      ...analysis.diagnostics,
+    ],
+  };
+}
+
+function movesFromSolution(record: BldSolveRecord): SolveSession["solveMoves"] {
+  const moves = record.solutionAlg.trim().split(/\s+/).filter(Boolean);
+  const canReuseTiming = moves.length === record.moves.length;
+  return moves.map((move, index) => ({
+    ...(canReuseTiming ? record.moves[index] : undefined),
+    index,
+    move,
+    tMs: canReuseTiming
+      ? record.moves[index].tMs
+      : moves.length === 1
+        ? record.durationMs
+        : Math.round(record.durationMs * index / (moves.length - 1)),
+  }));
+}
+
+export async function reanalyzeAndSaveBldSolveRecord(
+  record: BldSolveRecord,
+  repository: SolveRepository,
+): Promise<BldSolveRecord> {
+  const refreshed = await reanalyzeBldSolveRecord(record);
+  await repository.save(refreshed);
+  return refreshed;
 }
 
 function createPersistedProgress(

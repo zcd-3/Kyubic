@@ -106,17 +106,16 @@ function stickerPosition(
   return { position, stickerIndex };
 }
 
-function orbitCode(
+function orbitTargets(
   data: OrbitPatternData,
   names: readonly string[],
   buffer: string,
-  letters: Readonly<Record<string, string>>,
   priority: readonly string[],
 ): string[] {
   const stickerCount = names[0].length;
   const pieces = [...data.pieces];
   const orientations = [...data.orientation];
-  const code: string[] = [];
+  const targets: string[] = [];
   const { position: bufferPosition, stickerIndex: bufferStickerIndex } =
     stickerPosition(buffer, names);
   const maxTargets = names.length * 3;
@@ -128,21 +127,13 @@ function orbitCode(
     );
   }
 
-  function pushSticker(sticker: string): void {
-    const letter = letters[sticker];
-    if (!letter) {
-      throw new Error(`彳亍编码表缺少位置：${sticker}`);
-    }
-    code.push(letter);
-  }
-
   while (
     pieces.some(
       (_piece, position) =>
         position !== bufferPosition && !isSolved(position),
     )
   ) {
-    if (code.length >= maxTargets) {
+    if (targets.length >= maxTargets) {
       throw new Error("盲拧编码循环异常");
     }
 
@@ -152,7 +143,7 @@ function orbitCode(
         names[targetPosition],
         bufferStickerIndex + orientations[bufferPosition],
       );
-      pushSticker(targetSticker);
+      targets.push(targetSticker);
 
       pieces[bufferPosition] = pieces[targetPosition];
       orientations[bufferPosition] =
@@ -172,7 +163,7 @@ function orbitCode(
     if (!cycleBreak) {
       throw new Error("无法选择盲拧换循环目标");
     }
-    pushSticker(cycleBreak);
+    targets.push(cycleBreak);
     const {
       position: breakPosition,
       stickerIndex: breakStickerIndex,
@@ -199,7 +190,7 @@ function orbitCode(
         stickerCount
       ) % stickerCount;
   }
-  return code;
+  return targets;
 }
 
 function hasSameOrbitData(
@@ -349,27 +340,41 @@ export function encodeBldState(
   state: CubeState,
   settings: BldSettingsV2,
 ): BldSolveCode {
-  const edges = orbitCode(
+  const edgeTargets = orbitTargets(
     state.patternData.EDGES as OrbitPatternData,
     EDGE_NAMES,
     settings.edgeBuffer,
-    settings.letters.edges,
     EDGE_BREAK_PRIORITY,
-  );
-  const corners = orbitCode(
+  ) as EdgeBufferSticker[];
+  const cornerTargets = orbitTargets(
     state.patternData.CORNERS as OrbitPatternData,
     CORNER_NAMES,
     settings.cornerBuffer,
-    settings.letters.corners,
     CORNER_BREAK_PRIORITY,
-  );
+  ) as CornerBufferSticker[];
+  const edges = edgeTargets.map((target) => {
+    const letter = settings.letters.edges[target];
+    if (!letter) {
+      throw new Error(`彳亍编码表缺少位置：${target}`);
+    }
+    return letter;
+  });
+  const corners = cornerTargets.map((target) => {
+    const letter = settings.letters.corners[target];
+    if (!letter) {
+      throw new Error(`彳亍编码表缺少位置：${target}`);
+    }
+    return letter;
+  });
   return {
-    version: 1,
+    version: 2,
     scheme: isDefaultBldLetterScheme(settings.letters)
       ? "chichu"
       : "custom",
     corners,
     edges,
+    cornerTargets,
+    edgeTargets,
     display: {
       corners: formatPairs(corners),
       edges: formatPairs(edges),

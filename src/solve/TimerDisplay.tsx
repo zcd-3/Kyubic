@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SolveSession } from "../types/session";
+import { formatTime } from "../replay/replayUtils";
 
 export function TimerDisplay({
   session,
@@ -38,7 +39,7 @@ export function TimerDisplay({
   return (
     <div className="timer-display" aria-live="off">
       <span>{label}</span>
-      <strong>{(valueMs / 1000).toFixed(2)}</strong>
+      <strong>{formatTime(valueMs)}</strong>
     </div>
   );
 }

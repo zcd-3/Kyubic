@@ -21,8 +21,10 @@ describe("createBldSolveRecord", () => {
     session.bld = {
       settings: bldSettings,
       solveCode: {
-        version: 1,
+        version: 2,
         scheme: "chichu",
+        edgeTargets: ["UL", "RU"],
+        cornerTargets: ["URB", "BUR"],
         edges: ["C", "H"],
         corners: ["G", "H"],
         display: { edges: "CH", corners: "GH" },

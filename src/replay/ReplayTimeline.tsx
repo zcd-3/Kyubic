@@ -69,7 +69,7 @@ export function ReplayTimeline({
             return (
               <span
                 key={`${pause.afterMoveIndex}-${pause.beforeMoveIndex}`}
-                title={`估算停顿 ${formatTime(pause.durationMs)}s`}
+                title={`估算停顿 ${formatTime(pause.durationMs)}`}
                 style={{
                   left: `${(pause.startMs / duration) * 100}%`,
                   width: `${(pause.durationMs / duration) * 100}%`,

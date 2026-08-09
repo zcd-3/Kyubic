@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReplayController } from "./replayController";
 import type { SolveRecord } from "../types/records";
+import { formatTime } from "./replayUtils";
 
 export function ReplayMoveList({
   record,
@@ -36,7 +37,7 @@ export function ReplayMoveList({
                 : ""
           }
           onClick={() => controller.seekToMove(index)}
-          title={`${(move.tMs / 1000).toFixed(3)}s`}
+          title={formatTime(move.tMs, 3)}
         >
           {move.move}
         </button>

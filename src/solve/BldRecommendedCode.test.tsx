@@ -19,8 +19,10 @@ function bldSession() {
     settings: structuredClone(DEFAULT_APP_SETTINGS.methods.bld),
     scrambleFilter: "manual",
     solveCode: {
-      version: 1,
+      version: 2,
       scheme: "chichu",
+      edgeTargets: ["DB", "LD"],
+      cornerTargets: [],
       edges: ["M", "L"],
       corners: [],
       display: { edges: "ML", corners: "已复原" },
@@ -58,6 +60,29 @@ describe("BLD recommended code visibility", () => {
     expect(html).toContain("推荐 code");
     expect(html).toContain("ML");
     expect(html).toContain("已复原");
+  });
+
+  it("keeps recommended-code hover working for a pre-update in-memory code", () => {
+    const code = bldSession().bld!.solveCode!;
+    Object.assign(code, { edgeTargets: undefined });
+    const html = renderToStaticMarkup(
+      <BldRecommendedCode
+        code={code}
+        bldSettings={DEFAULT_APP_SETTINGS.methods.bld}
+        hoverSettings={{
+          mnemonicEnabled: true,
+          formulaEnabled: true,
+          showAlgorithm: true,
+          showCommutator: true,
+        }}
+        mnemonics={[
+          { version: 1, code: "ML", word: "测试", memoryLevel: 0 },
+        ]}
+      />,
+    );
+
+    expect(html).toContain("allows-code-tooltip");
+    expect(html).toContain("联想词：测试");
   });
 
   it("moves the next BLD code into the filter strip while replay is open", () => {
@@ -126,12 +151,16 @@ describe("BLD recommended code visibility", () => {
     expect(html).toContain("修改");
     expect(html).toContain("重置");
     expect(html).toContain("推荐 code 关闭时间");
+    expect(html).toContain("联想词悬停显示");
+    expect(html).toContain("公式悬停显示");
+    expect(html).toContain("显示公式");
+    expect(html).toContain("显示交换子");
     expect(html).toContain("打乱完成");
     expect(html).toContain("结束观察");
     expect(html).toContain("不关闭");
   });
 
-  it("shows Manual only when enabled and keeps Settings right of Reset", () => {
+  it("shows Manual only when enabled and keeps libraries between Reset and Settings", () => {
     const session = bldSession();
     const controller = {
       getState: () => session,
@@ -151,9 +180,13 @@ describe("BLD recommended code visibility", () => {
     expect(renderPage(false)).not.toContain("Manual 打乱");
     const html = renderPage(true);
     expect(html).toContain("Manual 打乱");
-    expect(html.indexOf('class="reset-button"')).toBeLessThan(
-      html.indexOf('class="toolbar-button settings-button"'),
-    );
+    const reset = html.indexOf('class="reset-button"');
+    const formulas = html.indexOf(">公式库</button>");
+    const mnemonics = html.indexOf(">联想词库</button>");
+    const settings = html.indexOf('class="toolbar-button settings-button"');
+    expect(reset).toBeLessThan(formulas);
+    expect(formulas).toBeLessThan(mnemonics);
+    expect(mnemonics).toBeLessThan(settings);
   });
 
   it("renders all edge and corner letter inputs with Save disabled", () => {

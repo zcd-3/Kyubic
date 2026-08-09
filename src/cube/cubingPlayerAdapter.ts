@@ -6,6 +6,7 @@ import {
   moveProgressToCubingTimestamp,
 } from "./liveMoveTimeline";
 import {
+  captureCameraViewReset,
   installUnboundedCameraControls,
   type UnboundedCamera,
 } from "./unboundedCameraControls";
@@ -21,6 +22,7 @@ export interface CubingMoveIndexer {
 
 export interface CubingPlayerAdapter {
   mount(container: HTMLElement): void;
+  resetView?(): void;
   setPuzzleOrientation?(alg: string): void;
   setSetupAlg(alg: string): void;
   setAlg(alg: string): void;
@@ -50,6 +52,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
   let liveFrameId: number | null = null;
   let liveAlgUpdateFrameId: number | null = null;
   let removeCameraControls: (() => void) | null = null;
+  let resetCameraView: (() => void) | null = null;
   let destroyed = false;
   let orientationAlg = "";
   const liveTimeline = new LiveMoveTimeline();
@@ -70,6 +73,10 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       if (destroyed) {
         return;
       }
+      resetCameraView = captureCameraViewReset(
+        camera as unknown as UnboundedCamera,
+        () => vantage.scheduleRender(),
+      );
       removeCameraControls = installUnboundedCameraControls(
         player,
         camera as unknown as UnboundedCamera,
@@ -137,6 +144,9 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       mountedContainer = container;
       container.replaceChildren(player);
       void attachCameraControls();
+    },
+    resetView() {
+      resetCameraView?.();
     },
     setPuzzleOrientation(alg) {
       orientationAlg = alg.trim();
@@ -251,6 +261,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       destroyed = true;
       removeCameraControls?.();
       removeCameraControls = null;
+      resetCameraView = null;
       resetLiveTimeline();
       player.pause();
       player.remove();

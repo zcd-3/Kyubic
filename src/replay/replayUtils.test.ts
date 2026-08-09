@@ -4,6 +4,7 @@ import {
   buildReplaySegments,
   findMoveIndexByTime,
   findReplayMoveIndexByTime,
+  formatTime,
   formatTps,
   getReplayCumulativeTimeMs,
   realTimeToCubingTime,
@@ -79,6 +80,13 @@ describe("replayUtils", () => {
     expect(formatTps(10, 2000)).toBe("5.00");
     expect(formatTps(0, 2000)).toBe("—");
     expect(formatTps(10, 0)).toBe("—");
+  });
+
+  it("formats times of at least one minute with a minute unit", () => {
+    expect(formatTime(59_990)).toBe("59.99s");
+    expect(formatTime(60_000)).toBe("1m 00.00s");
+    expect(formatTime(125_670)).toBe("2m 05.67s");
+    expect(formatTime(65_678, 3)).toBe("1m 05.678s");
   });
 
   it("adds pre-solve inspection only to BLD cumulative time", () => {

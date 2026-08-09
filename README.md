@@ -5,16 +5,20 @@ React、TypeScript、Vite 与 `cubing.js`，当前支持 CFOP 和 BLD（盲拧�
 记录保存在浏览器 IndexedDB，设置、当前模式、输入方式和历史组别保存在
 `localStorage`。
 
-当前版本为 **0.1.1**，Phase 1–6 的基本功能已经完成：
+当前版本为 **0.1.2**，Phase 1–6 的基本功能已经完成：
 
 - CFOP：白底/黄底阶段检测、DNF，以及完全在本地运行的 Cross/XCross 局后分析。
 - BLD：固定朝向、棱/角 buffer、可自定义彳亍字母表、筛选打乱、推荐 code、动态阶段判定、
-  DNF 补全和逐阶段回放。
+  DNF 补全、逐阶段回放，以及本地公式库和联想词库。
 - 通用能力：键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙输入；历史记录、五个记录
-  组别、命名蓝牙设备档案、连续开局与可拖动的真实时间轴。
+组别、命名蓝牙设备档案、连续开局与可拖动的真实时间轴。
 
-详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)。六个阶段的精简说明与
-v0.1 总览统一收录在 [`docs/phases/`](docs/phases/README.md)。界面实现需遵守
+公式库按稳定贴纸目标保存棱角公式及交换子，界面始终按玩家当前字母表显示；联想词按
+二字母 code 原样保存。两套资料均支持 JSON 导入导出，并可按设置在推荐 code 和玩家复原
+code 上悬停查看。资料缺失时可从悬停提示直接进入预填好的新增表单。
+
+详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)。0.1.0–0.1.2 的
+历史计划收录在 [`docs/archive/`](docs/archive/)。界面实现需遵守
 [`docs/css-style-guide.md`](docs/css-style-guide.md)，版本内容见
 [`CHANGELOG.md`](CHANGELOG.md)。
 
