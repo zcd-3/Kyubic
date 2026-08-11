@@ -105,13 +105,18 @@ export function FormulaLibraryDialog({
     setBusy(true);
     setMessage(null);
     try {
-      const parsed = JSON.parse(await file.text()) as Partial<FormulaExportV1>;
+      const parsed = JSON.parse(await file.text()) as {
+        schema?: unknown;
+        version?: unknown;
+        items?: unknown;
+      };
       if (
-        parsed.schema !== "kyubey.bld-formulas" ||
+        (parsed.schema !== "kyubic.bld-formulas" &&
+          parsed.schema !== "kyubey.bld-formulas") ||
         parsed.version !== 1 ||
         !Array.isArray(parsed.items)
       ) {
-        throw new Error("不是有效的 Kyubey 公式库文件");
+        throw new Error("不是有效的 Kyubic 公式库文件");
       }
       const normalized: FormulaEntryV1[] = [];
       const keys = new Set<string>();
@@ -181,9 +186,9 @@ export function FormulaLibraryDialog({
             type="button"
             disabled={busy}
             onClick={() => downloadJson(
-              datedJsonFilename("kyubey-bld-formulas"),
+              datedJsonFilename("kyubic-bld-formulas"),
               {
-                schema: "kyubey.bld-formulas",
+                schema: "kyubic.bld-formulas",
                 version: 1,
                 items: [...entries],
               } satisfies FormulaExportV1,

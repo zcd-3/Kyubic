@@ -1,13 +1,13 @@
-# Kyubey 功能流程
+# Kyubic 功能流程
 
-> 本文描述 Kyubey v0.1.2 当前已经接线的行为，而不是未来目标设计。
+> 本文描述 Kyubic v0.1.2 当前已经接线的行为，而不是未来目标设计。
 >
 > Phase 1–6 基本功能均已完成，0.1.0 历史计划见
 > [`archive/PLAN_0.1.0.md`](archive/PLAN_0.1.0.md)。
 
 ## 1. 产品与运行时概览
 
-Kyubey 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用。当前支持 CFOP 和 BLD，
+Kyubic 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用。当前支持 CFOP 和 BLD，
 Roux 仍为禁用占位。键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙魔方最终都会产生统一的
 动作事件，由 `SolveSessionController` 驱动逻辑魔方、会话状态和记录生成；
 `CubingPlayerAdapter` 只负责 3D 动画。
@@ -86,7 +86,7 @@ stateDiagram-v2
 | 当前会话和 3D 动画 | controller / adapter | 内存 |
 
 现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
-本地数据；用户可见项目名为 Kyubey。`cube-pulse` IndexedDB 当前为 v2，包含
+本地数据；用户可见项目名为 Kyubic。`cube-pulse` IndexedDB 当前为 v2，包含
 `solve-records`、`bld-formulas` 和 `bld-mnemonics` 三个 store；升级不会重写历史记录。
 
 ## 3. 统一输入、打乱与计时

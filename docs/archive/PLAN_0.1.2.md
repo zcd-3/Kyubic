@@ -1,4 +1,4 @@
-# Kyubey 0.1.2 功能与实现计划（归档）
+# Kyubic 0.1.2 功能与实现计划（归档）
 
 > 实施状态：已于 2026-08-09 完成实现与验证，随 0.1.2 发布提交归档。
 >
@@ -213,7 +213,7 @@ cube-pulse v2
 
 ```json
 {
-  "schema": "kyubey.bld-formulas",
+  "schema": "kyubic.bld-formulas",
   "version": 1,
   "items": []
 }
@@ -221,7 +221,7 @@ cube-pulse v2
 
 ```json
 {
-  "schema": "kyubey.bld-mnemonics",
+  "schema": "kyubic.bld-mnemonics",
   "version": 1,
   "items": []
 }

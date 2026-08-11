@@ -29,13 +29,13 @@ export interface MnemonicEntryV1 {
 }
 
 export interface FormulaExportV1 {
-  schema: "kyubey.bld-formulas";
+  schema: "kyubic.bld-formulas";
   version: 1;
   items: FormulaEntryV1[];
 }
 
 export interface MnemonicExportV1 {
-  schema: "kyubey.bld-mnemonics";
+  schema: "kyubic.bld-mnemonics";
   version: 1;
   items: MnemonicEntryV1[];
 }

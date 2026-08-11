@@ -1,6 +1,6 @@
 # 本地字体资源
 
-Kyubey 将运行时字体保存在本目录，由 Vite 随应用一起构建。页面不需要访问 Google Fonts、
+Kyubic 将运行时字体保存在本目录，由 Vite 随应用一起构建。页面不需要访问 Google Fonts、
 jsDelivr 或其他字体 CDN。
 
 ## 文件来源

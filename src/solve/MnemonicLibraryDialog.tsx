@@ -63,13 +63,18 @@ export function MnemonicLibraryDialog({
     setBusy(true);
     setMessage(null);
     try {
-      const parsed = JSON.parse(await file.text()) as Partial<MnemonicExportV1>;
+      const parsed = JSON.parse(await file.text()) as {
+        schema?: unknown;
+        version?: unknown;
+        items?: unknown;
+      };
       if (
-        parsed.schema !== "kyubey.bld-mnemonics" ||
+        (parsed.schema !== "kyubic.bld-mnemonics" &&
+          parsed.schema !== "kyubey.bld-mnemonics") ||
         parsed.version !== 1 ||
         !Array.isArray(parsed.items)
       ) {
-        throw new Error("不是有效的 Kyubey 联想词库文件");
+        throw new Error("不是有效的 Kyubic 联想词库文件");
       }
       const normalized: MnemonicEntryV1[] = [];
       const keys = new Set<string>();
@@ -113,7 +118,7 @@ export function MnemonicLibraryDialog({
         <div className="library-header-actions">
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void importFile(file); }} />
           <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>导入</button>
-          <button type="button" disabled={busy} onClick={() => downloadJson(datedJsonFilename("kyubey-bld-mnemonics"), { schema: "kyubey.bld-mnemonics", version: 1, items: [...entries] } satisfies MnemonicExportV1)}>导出</button>
+          <button type="button" disabled={busy} onClick={() => downloadJson(datedJsonFilename("kyubic-bld-mnemonics"), { schema: "kyubic.bld-mnemonics", version: 1, items: [...entries] } satisfies MnemonicExportV1)}>导出</button>
           <button type="button" className="dialog-close" aria-label="关闭联想词库" onClick={onCancel}>×</button>
         </div>
       </header>

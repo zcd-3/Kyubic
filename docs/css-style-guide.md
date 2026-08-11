@@ -1,6 +1,6 @@
-# Kyubey CSS 约束
+# Kyubic CSS 约束
 
-本文档记录 Kyubey `0.1.0` 当前界面的 CSS 约束。它描述已经落在源码中的设计规则，
+本文档记录 Kyubic `0.1.0` 当前界面的 CSS 约束。它描述已经落在源码中的设计规则，
 不是未来改版计划。样式的唯一运行时入口是
 [`src/styles/global.css`](../src/styles/global.css)。字体文件保存在
 [`src/assets/fonts/`](../src/assets/fonts/README.md)，构建和运行时都不依赖外部字体服务。
