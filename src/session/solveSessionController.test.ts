@@ -102,7 +102,7 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
-  it("restores the BLD filter before generating the first scramble", async () => {
+  it("restores both BLD filters before generating the first scramble", async () => {
     const tracker = await createCubeStateTracker();
     const generate = vi.fn<BldScrambleGenerator["generate"]>(
       () => new Promise(() => {}),
@@ -115,6 +115,7 @@ describe("solveSessionController finish transition", () => {
       {
         initialMethod: "bld",
         initialBldFilter: "corners-solved",
+        initialBldCodeLengthLimit: 13,
         bldScrambleGenerator: { generate },
       },
     );
@@ -122,8 +123,45 @@ describe("solveSessionController finish transition", () => {
     expect(generate).toHaveBeenCalledWith(
       "corners-solved",
       expect.any(Object),
+      { codeLengthLimit: 13, recommendation: null },
     );
 
+    controller.destroy();
+  });
+
+  it("falls back to an unlimited BLD code length and persists the reset", async () => {
+    const tracker = await createCubeStateTracker();
+    const pending = new Promise<never>(() => {});
+    const generate = vi.fn<BldScrambleGenerator["generate"]>()
+      .mockRejectedValueOnce(new Error("length limit exhausted"))
+      .mockReturnValueOnce(pending);
+    const onBldCodeLengthLimitReset = vi.fn();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      {
+        onRecordSaved() {},
+        onBldCodeLengthLimitReset,
+      },
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        initialBldCodeLengthLimit: 1,
+        bldScrambleGenerator: { generate },
+      },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate).toHaveBeenLastCalledWith(
+      "none",
+      expect.any(Object),
+      { codeLengthLimit: 0, recommendation: null },
+    );
+    expect(controller.getState().bldCodeLengthLimit).toBe(0);
+    expect(onBldCodeLengthLimitReset).toHaveBeenCalledOnce();
     controller.destroy();
   });
 

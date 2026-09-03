@@ -49,13 +49,15 @@ describe("app settings", () => {
         },
       }),
     ).toEqual({
-      version: 4,
+      version: 5,
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
         bldCodeHover: {
           mnemonicEnabled: false,
           formulaEnabled: false,
+          showFamiliarity: true,
+          showRating: true,
           showAlgorithm: true,
           showCommutator: true,
         },
@@ -69,10 +71,20 @@ describe("app settings", () => {
           orientation: { up: "yellow", front: "green" },
         },
       },
+      learning: {
+        fsrs: {
+          requestRetention: 0.9,
+          maximumIntervalDays: 36500,
+        },
+        bldRecommendation: {
+          formulaEnabled: false,
+          mnemonicEnabled: false,
+        },
+      },
     });
   });
 
-  it("persists V4 display settings", () => {
+  it("persists V5 display and independent BLD recommendation settings", () => {
     const storage = new MemoryStorage();
     const repository = new AppSettingsRepository(storage);
     repository.save({
@@ -83,8 +95,20 @@ describe("app settings", () => {
         bldCodeHover: {
           mnemonicEnabled: true,
           formulaEnabled: true,
+          showFamiliarity: false,
+          showRating: true,
           showAlgorithm: false,
           showCommutator: true,
+        },
+      },
+      learning: {
+        fsrs: {
+          requestRetention: 0.95,
+          maximumIntervalDays: 120,
+        },
+        bldRecommendation: {
+          formulaEnabled: true,
+          mnemonicEnabled: false,
         },
       },
     });
@@ -95,9 +119,19 @@ describe("app settings", () => {
       bldCodeHover: {
         mnemonicEnabled: true,
         formulaEnabled: true,
+        showFamiliarity: false,
+        showRating: true,
         showAlgorithm: false,
         showCommutator: true,
       },
+    });
+    expect(repository.load().learning.bldRecommendation).toEqual({
+      formulaEnabled: true,
+      mnemonicEnabled: false,
+    });
+    expect(repository.load().learning.fsrs).toEqual({
+      requestRetention: 0.95,
+      maximumIntervalDays: 120,
     });
   });
 
@@ -170,6 +204,8 @@ describe("app settings", () => {
         bldCodeHover: {
           mnemonicEnabled: false,
           formulaEnabled: true,
+          showFamiliarity: true,
+          showRating: true,
           showAlgorithm: false,
           showCommutator: false,
         },
@@ -180,6 +216,33 @@ describe("app settings", () => {
       formulaEnabled: true,
       showAlgorithm: true,
       showCommutator: true,
+    });
+  });
+
+  it("repairs FSRS parameters outside the supported range", () => {
+    const custom = structuredClone(DEFAULT_APP_SETTINGS);
+    custom.learning.fsrs = {
+      requestRetention: 1,
+      maximumIntervalDays: 0,
+    };
+
+    expect(normalizeAppSettings(custom).learning.fsrs).toEqual(
+      DEFAULT_APP_SETTINGS.learning.fsrs,
+    );
+  });
+
+  it("migrates the former combined familiarity and rating setting", () => {
+    const custom = structuredClone(DEFAULT_APP_SETTINGS) as unknown as {
+      display: { bldCodeHover: Record<string, unknown> };
+    };
+    custom.display.bldCodeHover.showFamiliarity = false;
+    delete custom.display.bldCodeHover.showRating;
+
+    expect(
+      normalizeAppSettings(custom).display.bldCodeHover,
+    ).toMatchObject({
+      showFamiliarity: false,
+      showRating: false,
     });
   });
 });

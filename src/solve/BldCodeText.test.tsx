@@ -6,6 +6,8 @@ import { BldCodeText } from "./BldCodeText";
 const hoverSettings = {
   mnemonicEnabled: true,
   formulaEnabled: true,
+  showFamiliarity: true,
+  showRating: true,
   showAlgorithm: true,
   showCommutator: true,
 };
@@ -17,7 +19,6 @@ const formula: FormulaEntryV1 = {
   hardCode: ["UR", "UL"],
   algorithm: "M' U2 M U2",
   commutator: "[M', U2]",
-  memoryLevel: 0,
 };
 
 describe("BldCodeText", () => {
@@ -63,7 +64,7 @@ describe("BldCodeText", () => {
         hoverSettings={hoverSettings}
         formulas={[formula]}
         mnemonics={[
-          { version: 1, code: "GC", word: "果茶", memoryLevel: 0 },
+          { version: 1, code: "GC", word: "果茶" },
         ]}
       />,
     );
@@ -73,6 +74,72 @@ describe("BldCodeText", () => {
     expect(html).toContain("交换子：");
     expect(html).not.toContain("新增联想词");
     expect(html).not.toContain("新增公式");
+  });
+
+  it("renders independent formula and mnemonic familiarity ratings", () => {
+    const html = renderToStaticMarkup(
+      <BldCodeText
+        type="edge"
+        letters={["G", "C"]}
+        targets={["UR", "UL"]}
+        buffer="UF"
+        hoverSettings={hoverSettings}
+        formulas={[formula]}
+        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        onReview={async () => {
+          throw new Error("静态渲染不应调用评分");
+        }}
+      />,
+    );
+
+    expect(html).toContain("联想词熟悉度：0%");
+    expect(html).toContain("公式熟悉度：0%");
+    expect(html.match(/>忘记<\/button>/g)).toHaveLength(2);
+    expect(html.match(/>简单<\/button>/g)).toHaveLength(2);
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(8);
+  });
+
+  it("can hide familiarity without hiding rating controls", () => {
+    const html = renderToStaticMarkup(
+      <BldCodeText
+        type="edge"
+        letters={["G", "C"]}
+        targets={["UR", "UL"]}
+        buffer="UF"
+        hoverSettings={{ ...hoverSettings, showFamiliarity: false }}
+        formulas={[formula]}
+        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        onReview={async () => {
+          throw new Error("静态渲染不应调用评分");
+        }}
+      />,
+    );
+
+    expect(html).toContain("联想词：果茶");
+    expect(html).not.toContain("熟悉度：");
+    expect(html.match(/>忘记<\/button>/g)).toHaveLength(2);
+  });
+
+  it("can hide rating controls without hiding familiarity", () => {
+    const html = renderToStaticMarkup(
+      <BldCodeText
+        type="edge"
+        letters={["G", "C"]}
+        targets={["UR", "UL"]}
+        buffer="UF"
+        hoverSettings={{ ...hoverSettings, showRating: false }}
+        formulas={[formula]}
+        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        onReview={async () => {
+          throw new Error("静态渲染不应调用评分");
+        }}
+      />,
+    );
+
+    expect(html).toContain("联想词熟悉度：0%");
+    expect(html).toContain("公式熟悉度：0%");
+    expect(html).not.toContain(">忘记</button>");
+    expect(html).not.toContain("评分：");
   });
 
   it("does not offer a formula for a current buffer target", () => {

@@ -6,7 +6,6 @@ import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import type { SolveRepository } from "../records/SolveRepository";
 import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
 import { ReplayPage } from "../replay/ReplayPage";
-import { CubingScrambleGenerator } from "../scramble/cubingScrambleGenerator";
 import { BldScrambleClient } from "../bld/bldScrambleClient";
 import { BldLibraryRepository } from "../bld/BldLibraryRepository";
 import {
@@ -14,9 +13,14 @@ import {
   type FormulaEntryV1,
   type MnemonicEntryV1,
 } from "../bld/bldLibraryTypes";
+import type {
+  BldReviewCardV1,
+  BldReviewHandler,
+} from "../bld/bldMemory";
+import { createBldRecommendationSnapshot } from "../bld/bldRecommendation";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV4,
+  type AppSettingsV5,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -31,7 +35,7 @@ import {
 import { MnemonicLibraryDialog } from "../solve/MnemonicLibraryDialog";
 import {
   SolvePreferenceRepository,
-  type SolvePreferencesV1,
+  type SolvePreferencesV2,
 } from "../solve/SolvePreferenceRepository";
 import {
   isBldSolveRecord,
@@ -41,6 +45,7 @@ import {
 } from "../types/records";
 import type { SessionStatus } from "../types/session";
 import { getSolveGroup } from "../records/solveResult";
+import { PwaStatus } from "../PwaStatus";
 
 function mergeRecords(
   current: SolveRecord[],
@@ -63,6 +68,7 @@ export function App(): React.JSX.Element {
   }
   const [formulaEntries, setFormulaEntries] = useState<FormulaEntryV1[]>([]);
   const [mnemonicEntries, setMnemonicEntries] = useState<MnemonicEntryV1[]>([]);
+  const [reviewCards, setReviewCards] = useState<BldReviewCardV1[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryDialog, setLibraryDialog] = useState<
     | { kind: "formula"; prefill?: FormulaLibraryPrefill }
@@ -73,7 +79,7 @@ export function App(): React.JSX.Element {
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV4>(() =>
+  const [settings, setSettings] = useState<AppSettingsV5>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -84,12 +90,13 @@ export function App(): React.JSX.Element {
       new SolvePreferenceRepository();
   }
   const [solvePreferences, setSolvePreferences] =
-    useState<SolvePreferencesV1>(() =>
+    useState<SolvePreferencesV2>(() =>
       solvePreferenceRepositoryRef.current?.load() ?? {
-        version: 1,
+        version: 2,
         method: "cfop",
         inputMode: "keyboard",
         bldFilter: "none",
+        bldCodeLengthLimit: 0,
       },
     );
   const [records, setRecords] = useState<SolveRecord[]>([]);
@@ -129,10 +136,12 @@ export function App(): React.JSX.Element {
     void Promise.all([
       repository.listFormulas(),
       repository.listMnemonics(),
-    ]).then(([formulas, mnemonics]) => {
+      repository.listReviewCards(),
+    ]).then(([formulas, mnemonics, cards]) => {
       if (active) {
         setFormulaEntries(formulas);
         setMnemonicEntries(mnemonics);
+        setReviewCards(cards);
         setLibraryError(null);
       }
     }).catch((error: unknown) => {
@@ -146,6 +155,17 @@ export function App(): React.JSX.Element {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    controller?.setBldRecommendation(
+      createBldRecommendationSnapshot(
+        settings.learning.bldRecommendation,
+        formulaEntries,
+        mnemonicEntries,
+        reviewCards,
+      ),
+    );
+  }, [controller, formulaEntries, mnemonicEntries, reviewCards, settings]);
 
   useEffect(() => {
     let active = true;
@@ -181,6 +201,7 @@ export function App(): React.JSX.Element {
         if (!active) {
           return;
         }
+        const scrambleClient = new BldScrambleClient();
         createdController = createSolveSessionController(
           tracker,
           repository,
@@ -213,16 +234,34 @@ export function App(): React.JSX.Element {
               setPendingSave(record);
               setHistoryError(error.message);
             },
+            onBldCodeLengthLimitReset() {
+              if (!active) {
+                return;
+              }
+              setSolvePreferences((current) =>
+                solvePreferenceRepositoryRef.current?.save({
+                  ...current,
+                  version: 2,
+                  bldCodeLengthLimit: 0,
+                }) ?? { ...current, bldCodeLengthLimit: 0 },
+              );
+            },
           },
-          new CubingScrambleGenerator(),
+          {
+            generate: async () =>
+              (await scrambleClient.generate("none", settings.methods.bld))
+                .scramble,
+          },
           {
             cfopCrossColors: settings.methods.cfop.crossColors,
             bldSettings: settings.methods.bld,
-            bldScrambleGenerator: new BldScrambleClient(),
+            bldScrambleGenerator: scrambleClient,
             recordGroup: historyGroup,
             initialMethod: solvePreferences.method,
             initialInputMode: solvePreferences.inputMode,
             initialBldFilter: solvePreferences.bldFilter,
+            initialBldCodeLengthLimit:
+              solvePreferences.bldCodeLengthLimit,
           },
         );
         unsubscribeSession = createdController.subscribe((session) => {
@@ -376,7 +415,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV4,
+    nextSettings: AppSettingsV5,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
@@ -384,6 +423,14 @@ export function App(): React.JSX.Element {
     }
     controller?.setCfopCrossColors(saved.methods.cfop.crossColors);
     controller?.setBldSettings(saved.methods.bld);
+    controller?.setBldRecommendation(
+      createBldRecommendationSnapshot(
+        saved.learning.bldRecommendation,
+        formulaEntries,
+        mnemonicEntries,
+        reviewCards,
+      ),
+    );
     setSettings(saved);
     setSelectedRecord(null);
     setAutoReplayPending(false);
@@ -391,14 +438,14 @@ export function App(): React.JSX.Element {
   };
 
   const saveSolvePreferences = (
-    patch: Partial<SolvePreferencesV1>,
+    patch: Partial<SolvePreferencesV2>,
   ): void => {
     setSolvePreferences((current) =>
       solvePreferenceRepositoryRef.current?.save({
         ...current,
         ...patch,
-        version: 1,
-      }) ?? { ...current, ...patch, version: 1 },
+        version: 2,
+      }) ?? { ...current, ...patch, version: 2 },
     );
   };
 
@@ -473,6 +520,39 @@ export function App(): React.JSX.Element {
     });
   };
 
+  const replaceMnemonicEntries = async (
+    entries: MnemonicEntryV1[],
+  ): Promise<MnemonicEntryV1[]> => {
+    const saved = await bldLibraryRepositoryRef.current!.replaceMnemonics(
+      entries,
+    );
+    setMnemonicEntries(saved);
+    return saved;
+  };
+
+  const reviewBldItem: BldReviewHandler = async (
+    itemType,
+    itemKey,
+    rating,
+    baseCard,
+    reviewedAt,
+  ) => {
+    const result = await bldLibraryRepositoryRef.current!.review(
+      itemType,
+      itemKey,
+      rating,
+      settings.learning.fsrs,
+      reviewedAt,
+      baseCard,
+    );
+    setReviewCards((current) => {
+      const cards = new Map(current.map((card) => [card.id, card]));
+      cards.set(result.card.id, result.card);
+      return [...cards.values()];
+    });
+    return result;
+  };
+
   if (loadError) {
     return (
       <main className="boot-state is-error">
@@ -533,12 +613,17 @@ export function App(): React.JSX.Element {
           onBldFilterChange={(bldFilter) =>
             saveSolvePreferences({ bldFilter })
           }
+          onBldCodeLengthLimitChange={(bldCodeLengthLimit) =>
+            saveSolvePreferences({ bldCodeLengthLimit })
+          }
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
           formulas={formulaEntries}
           mnemonics={mnemonicEntries}
+          reviewCards={reviewCards}
           onOpenFormulaLibrary={openFormulaLibrary}
           onOpenMnemonicLibrary={openMnemonicLibrary}
+          onReviewBldItem={reviewBldItem}
         />
         {selectedRecord ? (
           <ReplayPage
@@ -554,8 +639,10 @@ export function App(): React.JSX.Element {
             offsetForBldGenerator={sessionMethod === "bld"}
             formulas={formulaEntries}
             mnemonics={mnemonicEntries}
+            reviewCards={reviewCards}
             onOpenFormulaLibrary={openFormulaLibrary}
             onOpenMnemonicLibrary={openMnemonicLibrary}
+            onReviewBldItem={reviewBldItem}
           />
         ) : null}
         {pendingSave ? (
@@ -580,14 +667,24 @@ export function App(): React.JSX.Element {
         {libraryDialog?.kind === "mnemonic" ? (
           <MnemonicLibraryDialog
             entries={mnemonicEntries}
+            settings={settings.methods.bld}
             prefill={libraryDialog.prefill}
             loadError={libraryError}
             onSave={saveMnemonicEntry}
             onImport={importMnemonicEntries}
+            onReplace={replaceMnemonicEntries}
             onCancel={closeLibrary}
           />
         ) : null}
       </div>
+      <PwaStatus
+        canUpdate={
+          sessionStatus === "ready" &&
+          !pendingSave &&
+          !autoReplayPending &&
+          libraryDialog === null
+        }
+      />
     </div>
   );
 }

@@ -2,10 +2,81 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { codeToHardCode } from "../bld/bldAlgorithmNotation";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
-import { FormulaLibraryDialog } from "./FormulaLibraryDialog";
+import {
+  FormulaLibraryDialog,
+  getFormulaCoverageCodes,
+} from "./FormulaLibraryDialog";
+import {
+  getBldLibraryLetters,
+  getLibraryCodes,
+  LibraryBrowseTable,
+  LibraryCompletionProgress,
+} from "./LibraryBrowseTable";
 import { MnemonicLibraryDialog } from "./MnemonicLibraryDialog";
 
 describe("BLD library dialogs", () => {
+  it("uses active edge and corner letters and excludes diagonal codes", () => {
+    const edgeLetters = getBldLibraryLetters("edge", DEFAULT_BLD_SETTINGS);
+    const cornerLetters = getBldLibraryLetters("corner", DEFAULT_BLD_SETTINGS);
+    const edgeCodes = getLibraryCodes(edgeLetters);
+    const cornerCodes = getLibraryCodes(cornerLetters);
+
+    expect(new Set(edgeLetters).size).toBe(22);
+    expect(new Set(cornerLetters).size).toBe(21);
+    expect(edgeCodes).toHaveLength(22 * 21);
+    expect(cornerCodes).toHaveLength(21 * 20);
+    expect(edgeCodes.some((code) => code[0] === code[1])).toBe(false);
+    expect(cornerCodes.some((code) => code[0] === code[1])).toBe(false);
+  });
+
+  it("renders completion as a progress bar and percentage", () => {
+    const html = renderToStaticMarkup(
+      <LibraryCompletionProgress completed={231} total={462} />,
+    );
+
+    expect(html).toContain("<progress");
+    expect(html).toContain("完成度 50%");
+    expect(html).toContain("50%");
+  });
+
+  it("greys diagonal cells without rendering editable content", () => {
+    const html = renderToStaticMarkup(
+      <LibraryBrowseTable
+        label="测试资料表"
+        letters={["C", "D"]}
+        renderCell={(code) => <input aria-label={code} />}
+      />,
+    );
+
+    expect(html.match(/class="is-diagonal"/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="CD"');
+    expect(html).toContain('aria-label="DC"');
+    expect(html).not.toContain('aria-label="CC"');
+    expect(html).not.toContain('aria-label="DD"');
+  });
+
+  it("maps formula coverage through the active letter scheme", () => {
+    const formula = {
+      version: 1 as const,
+      type: "corner" as const,
+      buffer: DEFAULT_BLD_SETTINGS.cornerBuffer,
+      hardCode: codeToHardCode("corner", "AB", DEFAULT_BLD_SETTINGS),
+      algorithm: "TEST FORMULA",
+      commutator: "[R, U]",
+    };
+
+    expect(
+      getFormulaCoverageCodes(
+        [formula],
+        "corner",
+        DEFAULT_BLD_SETTINGS,
+      ),
+    ).toEqual(new Set(["AB"]));
+    expect(
+      getFormulaCoverageCodes([formula], "edge", DEFAULT_BLD_SETTINGS),
+    ).toEqual(new Set());
+  });
+
   it("prefills a formula quick-add request and exposes transfer actions", () => {
     const formula = {
       version: 1 as const,
@@ -14,7 +85,6 @@ describe("BLD library dialogs", () => {
       hardCode: codeToHardCode("corner", "AB", DEFAULT_BLD_SETTINGS),
       algorithm: "TEST FORMULA",
       commutator: "[R, U]",
-      memoryLevel: 0,
     };
     const html = renderToStaticMarkup(
       <FormulaLibraryDialog
@@ -39,10 +109,12 @@ describe("BLD library dialogs", () => {
   it("prefills a mnemonic quick-add request", () => {
     const html = renderToStaticMarkup(
       <MnemonicLibraryDialog
-        entries={[{ version: 1, code: "CD", word: "测试联想词", memoryLevel: 0 }]}
+        entries={[{ version: 1, code: "CD", word: "测试联想词" }]}
+        settings={DEFAULT_BLD_SETTINGS}
         prefill="CD"
         onSave={vi.fn()}
         onImport={vi.fn()}
+        onReplace={vi.fn()}
         onCancel={vi.fn()}
       />,
     );

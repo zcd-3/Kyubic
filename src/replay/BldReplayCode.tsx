@@ -7,6 +7,10 @@ import type {
   FormulaEntryV1,
   MnemonicEntryV1,
 } from "../bld/bldLibraryTypes";
+import type {
+  BldReviewCardV1,
+  BldReviewHandler,
+} from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
 import { BldCodeText } from "../solve/BldCodeText";
 
@@ -16,16 +20,20 @@ export function BldReplayCode({
   hoverSettings,
   formulas = [],
   mnemonics = [],
+  reviewCards = [],
   onAddFormula,
   onAddMnemonic,
+  onReview,
 }: {
   record: BldSolveRecord;
   settings: BldSettingsV2;
   hoverSettings: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV1[];
+  reviewCards?: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;
+  onReview?: BldReviewHandler;
 }): React.JSX.Element {
   const letters: BldLetterScheme = settings.letters;
   const units = record.bld.progress.units;
@@ -58,8 +66,10 @@ export function BldReplayCode({
                           hoverSettings={hoverSettings}
                           formulas={formulas}
                           mnemonics={mnemonics}
+                          reviewCards={reviewCards}
                           onAddFormula={onAddFormula}
                           onAddMnemonic={onAddMnemonic}
+                          onReview={onReview}
                         />
                       </>
                     ) : unit.kind === "corner-cycle" ? (
@@ -74,8 +84,10 @@ export function BldReplayCode({
                           hoverSettings={hoverSettings}
                           formulas={formulas}
                           mnemonics={mnemonics}
+                          reviewCards={reviewCards}
                           onAddFormula={onAddFormula}
                           onAddMnemonic={onAddMnemonic}
+                          onReview={onReview}
                         />
                       </>
                     ) : label}

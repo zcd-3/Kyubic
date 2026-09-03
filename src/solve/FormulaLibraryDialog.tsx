@@ -17,10 +17,29 @@ import {
   downloadJson,
 } from "../bld/bldLibraryJson";
 import type { BldSettingsV2 } from "../bld/bldTypes";
+import {
+  getBldLibraryLetters,
+  getLibraryCodes,
+  LibraryBrowseTable,
+  LibraryCompletionProgress,
+} from "./LibraryBrowseTable";
 
 export interface FormulaLibraryPrefill {
   type: FormulaType;
   code: string;
+}
+
+export function getFormulaCoverageCodes(
+  entries: readonly FormulaEntryV1[],
+  type: FormulaType,
+  settings: BldSettingsV2,
+): Set<string> {
+  return new Set(
+    entries
+      .filter((entry) => entry.type === type)
+      .map((entry) => formulaDisplayCode(entry, settings))
+      .filter((value): value is string => value !== null),
+  );
 }
 
 export function FormulaLibraryDialog({
@@ -54,6 +73,10 @@ export function FormulaLibraryDialog({
   const [queryCode, setQueryCode] = useState(prefill?.code ?? "");
   const [message, setMessage] = useState<string | null>(loadError ?? null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"manage" | "browse">("manage");
+  const [browseType, setBrowseType] = useState<FormulaType>(
+    prefill?.type ?? "edge",
+  );
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -65,6 +88,22 @@ export function FormulaLibraryDialog({
   const entryByKey = useMemo(
     () => new Map(entries.map((entry) => [formulaKey(entry), entry])),
     [entries],
+  );
+  const coveredCodes = useMemo(
+    () => getFormulaCoverageCodes(entries, browseType, settings),
+    [browseType, entries, settings],
+  );
+  const browseLetters = useMemo(
+    () => getBldLibraryLetters(browseType, settings),
+    [browseType, settings],
+  );
+  const browseCodes = useMemo(
+    () => getLibraryCodes(browseLetters),
+    [browseLetters],
+  );
+  const completedBrowseCodes = useMemo(
+    () => browseCodes.filter((cellCode) => coveredCodes.has(cellCode)).length,
+    [browseCodes, coveredCodes],
   );
 
   const { result, queryMessage } = useMemo(() => {
@@ -156,7 +195,7 @@ export function FormulaLibraryDialog({
 
   return (
     <dialog
-      className="library-dialog formula-library-dialog"
+      className={`library-dialog formula-library-dialog ${view === "browse" ? "is-browsing" : ""}`}
       ref={dialogRef}
       aria-labelledby="formula-library-title"
       onCancel={(event) => {
@@ -167,41 +206,109 @@ export function FormulaLibraryDialog({
       <header>
         <h2 id="formula-library-title">公式库</h2>
         <div className="library-header-actions">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              if (file) {
-                void importFile(file);
-              }
-            }}
-          />
-          <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>
-            导入
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => downloadJson(
-              datedJsonFilename("kyubic-bld-formulas"),
-              {
-                schema: "kyubic.bld-formulas",
-                version: 1,
-                items: [...entries],
-              } satisfies FormulaExportV1,
-            )}
-          >
-            导出
-          </button>
+          {view === "manage" ? (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) {
+                    void importFile(file);
+                  }
+                }}
+              />
+              <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>
+                导入
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => downloadJson(
+                  datedJsonFilename("kyubic-bld-formulas"),
+                  {
+                    schema: "kyubic.bld-formulas",
+                    version: 1,
+                    items: [...entries],
+                  } satisfies FormulaExportV1,
+                )}
+              >
+                导出
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseType(type);
+                  setView("browse");
+                }}
+              >
+                浏览
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setView("manage")}>返回</button>
+          )}
           <button type="button" className="dialog-close" aria-label="关闭公式库" onClick={onCancel}>
             ×
           </button>
         </div>
       </header>
 
+      {view === "browse" ? (
+        <section className="library-browser" aria-labelledby="formula-browse-title">
+          <div className="library-browse-toolbar">
+            <h3 id="formula-browse-title">公式覆盖状态</h3>
+            <div className="library-browse-toolbar-meta">
+              <LibraryCompletionProgress
+                completed={completedBrowseCodes}
+                total={browseCodes.length}
+              />
+              <label>
+                <span>类型</span>
+                <select
+                  aria-label="浏览公式类型"
+                  value={browseType}
+                  onChange={(event) =>
+                    setBrowseType(event.currentTarget.value as FormulaType)}
+                >
+                  <option value="edge">棱</option>
+                  <option value="corner">角</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <LibraryBrowseTable
+            label={`${browseType === "edge" ? "棱" : "角"}公式覆盖状态`}
+            letters={browseLetters}
+            renderCell={(cellCode) => {
+              const covered = coveredCodes.has(cellCode);
+              const label = `${browseType === "edge" ? "棱" : "角"} ${cellCode} ${covered ? "已有公式" : "暂无公式"}`;
+              return (
+                <span
+                  className="formula-coverage-cell"
+                  role="img"
+                  aria-label={label}
+                >
+                  {covered ? (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="m5 12.5 4.2 4.2L19 7"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : null}
+                </span>
+              );
+            }}
+          />
+        </section>
+      ) : (
       <div className="library-dialog-grid">
         <form
           className="library-editor"
@@ -215,9 +322,6 @@ export function FormulaLibraryDialog({
               algorithm,
               commutator,
               settings,
-              memoryLevel: editingKey
-                ? entryByKey.get(editingKey)?.memoryLevel ?? 0
-                : 0,
             }).then((entry) => onSave(entry, editingKey))
               .then(() => {
                 setMessage(editingKey ? "公式已更新" : "公式已新增");
@@ -291,6 +395,7 @@ export function FormulaLibraryDialog({
           ) : null}
         </section>
       </div>
+      )}
       {message ? <p className="dialog-error" role="status">{message}</p> : null}
     </dialog>
   );

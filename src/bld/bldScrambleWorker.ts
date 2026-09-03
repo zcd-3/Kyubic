@@ -2,6 +2,8 @@
 
 import cubeSolver from "cube-solver";
 import { puzzles } from "cubing/puzzles";
+import { experimentalSolve3x3x3IgnoringCenters } from "cubing/search";
+import { createConstrainedBldState } from "./bldConstrainedState";
 import { encodeBldState } from "./bldEncoder";
 import {
   areBldCornersSolved,
@@ -11,20 +13,80 @@ import type {
   BldGeneratorRequest,
   BldGeneratorResponse,
 } from "./bldGeneratorMessages";
+import {
+  scoreBldRecommendation,
+  selectWeightedCandidate,
+} from "./bldRecommendation";
+import type { GeneratedBldScramble } from "./bldTypes";
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 const MAX_ATTEMPTS = 1000;
+const RECOMMENDATION_CANDIDATES = 24;
 
 async function generate(
   request: BldGeneratorRequest,
 ): Promise<BldGeneratorResponse> {
   const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+  const recommendation = request.recommendation;
+  const candidateTarget = recommendation ? RECOMMENDATION_CANDIDATES : 1;
+
+  if (request.codeLengthLimit > 0) {
+    const candidates = Array.from(
+      { length: candidateTarget },
+      () => {
+        const state = createConstrainedBldState(
+          kpuzzle,
+          request.filter,
+          request.settings,
+          request.codeLengthLimit,
+        );
+        return {
+          state,
+          code: encodeBldState(state, request.settings),
+        };
+      },
+    );
+    const selectedIndex = recommendation
+      ? selectWeightedCandidate(
+          candidates.map((candidate) =>
+            scoreBldRecommendation(
+              candidate.code,
+              request.settings,
+              recommendation,
+            )
+          ),
+        )
+      : 0;
+    const selected = candidates[selectedIndex];
+    const solution = await experimentalSolve3x3x3IgnoringCenters(
+      selected.state,
+    );
+    return {
+      jobId: request.jobId,
+      ok: true,
+      result: {
+        scramble: solution
+          .invert()
+          .experimentalSimplify({
+            cancel: { puzzleSpecificModWrap: "canonical-centered" },
+            puzzleLoader: puzzles["3x3x3"],
+          })
+          .toString()
+          .trim(),
+        filter: request.filter,
+        code: selected.code,
+        attemptCount: 1,
+      },
+    };
+  }
+
   const scrambler =
     request.filter === "edges-solved"
       ? "corners"
       : request.filter === "corners-solved"
         ? "edges"
         : "3x3";
+  const candidates: GeneratedBldScramble[] = [];
 
   for (let attemptCount = 1; attemptCount <= MAX_ATTEMPTS; attemptCount += 1) {
     const scramble = cubeSolver.scramble(scrambler).trim();
@@ -39,16 +101,31 @@ async function generate(
     if (!accepted) {
       continue;
     }
-    return {
-      jobId: request.jobId,
-      ok: true,
-      result: {
-        scramble,
-        filter: request.filter,
-        code: encodeBldState(state, request.settings),
-        attemptCount,
-      },
-    };
+    const code = encodeBldState(state, request.settings);
+    candidates.push({
+      scramble,
+      filter: request.filter,
+      code,
+      attemptCount,
+    });
+    if (candidates.length === candidateTarget) {
+      const selectedIndex = recommendation
+        ? selectWeightedCandidate(
+            candidates.map((candidate) =>
+              scoreBldRecommendation(
+                candidate.code,
+                request.settings,
+                recommendation,
+              )
+            ),
+          )
+        : 0;
+      return {
+        jobId: request.jobId,
+        ok: true,
+        result: candidates[selectedIndex],
+      };
+    }
   }
   return {
     jobId: request.jobId,

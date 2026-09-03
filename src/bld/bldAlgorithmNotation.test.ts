@@ -28,13 +28,21 @@ describe("BLD algorithm notation", () => {
         [...Alg.fromString("[R, U]").expand().experimentalLeafMoves()]
           .map((move) => move.toString()),
       ),
-    ).toBe("[R, U]");
+    ).toBe("[R,U]");
     expect(
       formulaToCommutator(
         [...Alg.fromString("[F: [R, U]]").expand().experimentalLeafMoves()]
           .map((move) => move.toString()),
       ),
-    ).toBe("[F: [R, U]]");
+    ).toBe("F:[R,U]");
+  });
+
+  it("recognizes a setup commutator compacted across its final boundary", () => {
+    expect(
+      formulaToCommutator(
+        "R' U' D' R' D R U' R' D' R U2 D R".split(" "),
+      ),
+    ).toBe("R' U' D':[R' D R,U']");
   });
 
   it("fills an expanded formula from a corner commutator", async () => {
@@ -48,8 +56,21 @@ describe("BLD algorithm notation", () => {
     });
 
     expect(entry.algorithm).toBe(Alg.fromString(commutator).expand().toString());
+    expect(entry.commutator).toBe("[R U R',D]");
+    expect(entry).not.toHaveProperty("memoryLevel");
+  });
+
+  it("accepts a setup commutator without outer brackets", async () => {
+    const commutator = "R' U' D':[R' D R,U']";
+    const entry = await createFormulaEntry({
+      type: "corner",
+      code: await codeFor("corner", "[R' U' D': [R' D R, U']]"),
+      algorithm: "",
+      commutator,
+      settings: structuredClone(DEFAULT_BLD_SETTINGS),
+    });
+
     expect(entry.commutator).toBe(commutator);
-    expect(entry.memoryLevel).toBe(0);
   });
 
   it("recognizes an expanded edge formula and validates its code", async () => {
@@ -64,7 +85,7 @@ describe("BLD algorithm notation", () => {
       settings: structuredClone(DEFAULT_BLD_SETTINGS),
     });
 
-    expect(entry.commutator).toBe(commutator);
+    expect(entry.commutator).toBe("[M',U2]");
     await expect(
       createFormulaEntry({
         type: "edge",

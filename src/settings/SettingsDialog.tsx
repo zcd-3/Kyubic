@@ -14,7 +14,7 @@ import type { CfopCrossColor } from "../types/records";
 import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
 import {
   DEFAULT_BLD_SETTINGS,
-  type AppSettingsV4,
+  type AppSettingsV5,
   type BldCodeHoverSettings,
   type BldRecommendedCodeCloseTime,
 } from "./appSettings";
@@ -38,9 +38,9 @@ export function SettingsDialog({
   onCancel,
   onSave,
 }: {
-  settings: AppSettingsV4;
+  settings: AppSettingsV5;
   onCancel(): void;
-  onSave(settings: AppSettingsV4): Promise<void>;
+  onSave(settings: AppSettingsV5): Promise<void>;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
@@ -71,6 +71,16 @@ export function SettingsDialog({
   const [bldCodeHover, setBldCodeHover] = useState(() => ({
     ...settings.display.bldCodeHover,
   }));
+  const [formulaRecommendationEnabled, setFormulaRecommendationEnabled] =
+    useState(settings.learning.bldRecommendation.formulaEnabled);
+  const [mnemonicRecommendationEnabled, setMnemonicRecommendationEnabled] =
+    useState(settings.learning.bldRecommendation.mnemonicEnabled);
+  const [requestRetentionPercent, setRequestRetentionPercent] = useState(
+    settings.learning.fsrs.requestRetention * 100,
+  );
+  const [maximumIntervalDays, setMaximumIntervalDays] = useState(
+    settings.learning.fsrs.maximumIntervalDays,
+  );
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
@@ -93,7 +103,14 @@ export function SettingsDialog({
       settings.display.bldRecommendedCodeCloseTime ||
     manualScrambleButton !== settings.display.manualScrambleButton ||
     JSON.stringify(bldCodeHover) !==
-      JSON.stringify(settings.display.bldCodeHover);
+      JSON.stringify(settings.display.bldCodeHover) ||
+    formulaRecommendationEnabled !==
+      settings.learning.bldRecommendation.formulaEnabled ||
+    mnemonicRecommendationEnabled !==
+      settings.learning.bldRecommendation.mnemonicEnabled ||
+    requestRetentionPercent !==
+      settings.learning.fsrs.requestRetention * 100 ||
+    maximumIntervalDays !== settings.learning.fsrs.maximumIntervalDays;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -142,10 +159,23 @@ export function SettingsDialog({
             setValidationMessage("公式悬停至少选择显示公式或交换子");
             return;
           }
+          if (
+            !Number.isInteger(requestRetentionPercent) ||
+            requestRetentionPercent < 70 ||
+            requestRetentionPercent > 99 ||
+            !Number.isInteger(maximumIntervalDays) ||
+            maximumIntervalDays < 1 ||
+            maximumIntervalDays > 36500
+          ) {
+            setValidationMessage(
+              "FSRS 目标记忆率需为 70–99%，最大间隔需为 1–36500 天",
+            );
+            return;
+          }
           setSaving(true);
           setValidationMessage(null);
           void onSave({
-            version: 4,
+            version: 5,
             display: {
               bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
               manualScrambleButton,
@@ -159,6 +189,16 @@ export function SettingsDialog({
                 cornerBuffer,
                 orientation: { up: upColor, front: frontColor },
                 letters: structuredClone(letters),
+              },
+            },
+            learning: {
+              fsrs: {
+                requestRetention: requestRetentionPercent / 100,
+                maximumIntervalDays,
+              },
+              bldRecommendation: {
+                formulaEnabled: formulaRecommendationEnabled,
+                mnemonicEnabled: mnemonicRecommendationEnabled,
               },
             },
           }).catch((error: unknown) => {
@@ -351,6 +391,30 @@ export function SettingsDialog({
                 />
                 <span>公式悬停显示</span>
               </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bldCodeHover.showFamiliarity}
+                  onChange={(event) =>
+                    setHoverOption(
+                      "showFamiliarity",
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>显示熟悉度</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bldCodeHover.showRating}
+                  onChange={(event) =>
+                    setHoverOption(
+                      "showRating",
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>显示评分</span>
+              </label>
               <div className="settings-bld-hover-children">
                 <label>
                   <input
@@ -379,6 +443,62 @@ export function SettingsDialog({
                   <span>显示交换子</span>
                 </label>
               </div>
+            </fieldset>
+            <fieldset className="settings-bld-hover">
+              <legend>算法推荐</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={formulaRecommendationEnabled}
+                  onChange={(event) =>
+                    setFormulaRecommendationEnabled(
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>按照公式记忆水平推荐</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={mnemonicRecommendationEnabled}
+                  onChange={(event) =>
+                    setMnemonicRecommendationEnabled(
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span>按照联想词记忆水平推荐</span>
+              </label>
+            </fieldset>
+            <fieldset className="settings-bld-hover settings-bld-fsrs">
+              <legend>FSRS 参数</legend>
+              <label>
+                <span>目标记忆率</span>
+                <input
+                  type="number"
+                  min="70"
+                  max="99"
+                  step="1"
+                  value={requestRetentionPercent}
+                  onChange={(event) =>
+                    setRequestRetentionPercent(event.currentTarget.valueAsNumber)
+                  }
+                />
+                <span>%</span>
+              </label>
+              <label>
+                <span>最大间隔</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="36500"
+                  step="1"
+                  value={maximumIntervalDays}
+                  onChange={(event) =>
+                    setMaximumIntervalDays(event.currentTarget.valueAsNumber)
+                  }
+                />
+                <span>天</span>
+              </label>
             </fieldset>
           </div>
           {validationMessage ? (

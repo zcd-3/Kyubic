@@ -487,10 +487,10 @@ select:disabled {
 
 .bld-generator-panel {
   display: grid;
-  width: min(520px, 92vw);
-  max-width: min(820px, 92vw);
+  width: min(760px, 92vw);
   gap: 8px 12px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto auto auto;
+  justify-content: center;
   align-items: center;
 }
 
@@ -1328,6 +1328,48 @@ select:disabled {
   font-size: 0.72rem;
 }
 
+.pwa-status {
+  position: fixed;
+  z-index: 60;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  padding: 9px 10px;
+  border: 1px solid var(--absolute-border);
+  border-radius: var(--radius);
+  gap: 8px;
+  align-items: center;
+  background: var(--absolute-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  color: var(--absolute-muted);
+  font-size: 0.72rem;
+}
+
+.pwa-status.is-error {
+  color: var(--danger);
+}
+
+.pwa-status button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--absolute-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pwa-status button.is-primary {
+  border-color: var(--absolute-accent);
+  background: var(--absolute-accent);
+  color: #fff;
+}
+
+.pwa-status button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
 .mac-dialog,
 .manual-scramble-dialog,
 .settings-dialog {
@@ -1549,6 +1591,10 @@ select:disabled {
   gap: 14px;
 }
 
+.settings-bld-fsrs input[type="number"] {
+  width: 92px;
+}
+
 .library-dialog {
   width: min(960px, calc(100vw - 32px));
   max-height: calc(100vh - 40px);
@@ -1691,6 +1737,156 @@ select:disabled {
   padding: 0 20px 18px;
 }
 
+.library-dialog.is-browsing {
+  width: min(1460px, calc(100vw - 32px));
+  overflow: hidden;
+}
+
+.library-browser {
+  display: grid;
+  height: calc(100vh - 112px);
+  min-height: 0;
+  padding: 16px;
+  gap: 12px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.library-browse-toolbar {
+  display: flex;
+  min-height: 34px;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--absolute-muted);
+  font-size: 0.72rem;
+}
+
+.library-browse-toolbar label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.library-browse-toolbar-meta,
+.library-completion {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.library-completion progress {
+  width: 112px;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--absolute-hover);
+  accent-color: var(--absolute-accent);
+}
+
+.library-completion progress::-webkit-progress-bar {
+  background: var(--absolute-hover);
+}
+
+.library-completion progress::-webkit-progress-value {
+  background: var(--absolute-accent);
+}
+
+.library-completion progress::-moz-progress-bar {
+  background: var(--absolute-accent);
+}
+
+.library-completion strong {
+  min-width: 3ch;
+  color: var(--absolute-fg);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.library-browse-table-wrap {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--absolute-border);
+  border-radius: var(--radius);
+}
+
+.library-browse-table {
+  border-spacing: 0;
+  table-layout: fixed;
+  font-family: var(--font-sequence);
+  font-size: 0.7rem;
+}
+
+.library-browse-table th,
+.library-browse-table td {
+  height: 32px;
+  padding: 0;
+  border-right: 1px solid var(--absolute-border);
+  border-bottom: 1px solid var(--absolute-border);
+  text-align: center;
+}
+
+.library-browse-table th {
+  z-index: 1;
+  min-width: 32px;
+  background: var(--absolute-bg);
+  color: var(--absolute-muted);
+  font-weight: 600;
+}
+
+.library-browse-table thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+
+.library-browse-table tbody th {
+  position: sticky;
+  left: 0;
+}
+
+.library-browse-table td.is-diagonal {
+  background: var(--absolute-hover);
+}
+
+.library-browse-table .library-browse-corner {
+  z-index: 3;
+  left: 0;
+}
+
+.formula-library-dialog .library-browse-table td {
+  width: 36px;
+  min-width: 36px;
+}
+
+.formula-coverage-cell {
+  display: grid;
+  width: 36px;
+  height: 31px;
+  color: var(--success);
+  place-items: center;
+}
+
+.formula-coverage-cell svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mnemonic-library-dialog .library-browse-table td {
+  width: 96px;
+  min-width: 96px;
+}
+
+.mnemonic-library-dialog .library-browse-table input {
+  width: 100%;
+  min-height: 31px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 0;
+  outline-offset: -2px;
+}
+
 .bld-code-token {
   display: inline-block;
   position: relative;
@@ -1755,6 +1951,46 @@ select:disabled {
   color: inherit;
   cursor: pointer;
   font-size: 0.68rem;
+}
+
+.bld-memory-review {
+  display: grid;
+  padding-top: 6px;
+  border-top: 1px solid var(--absolute-border);
+  gap: 5px;
+  color: var(--absolute-muted);
+}
+
+.bld-memory-rating {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.bld-memory-rating button {
+  min-height: 26px;
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+
+.bld-memory-rating button:hover:not(:disabled) {
+  border-color: var(--absolute-accent);
+  color: var(--absolute-accent);
+}
+
+.bld-memory-rating button.is-selected {
+  border-color: var(--absolute-accent);
+  background: var(--absolute-accent);
+  color: #fff;
+}
+
+.bld-memory-rating button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.bld-memory-error {
+  color: var(--danger);
 }
 
 .bld-letter-dialog {

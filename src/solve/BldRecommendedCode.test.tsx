@@ -72,11 +72,13 @@ describe("BLD recommended code visibility", () => {
         hoverSettings={{
           mnemonicEnabled: true,
           formulaEnabled: true,
+          showFamiliarity: true,
+          showRating: true,
           showAlgorithm: true,
           showCommutator: true,
         }}
         mnemonics={[
-          { version: 1, code: "ML", word: "测试", memoryLevel: 0 },
+          { version: 1, code: "ML", word: "测试" },
         ]}
       />,
     );
@@ -155,9 +157,31 @@ describe("BLD recommended code visibility", () => {
     expect(html).toContain("公式悬停显示");
     expect(html).toContain("显示公式");
     expect(html).toContain("显示交换子");
+    expect(html).toContain("显示熟悉度");
+    expect(html).toContain("显示评分");
+    expect(html).toContain("按照公式记忆水平推荐");
+    expect(html).toContain("按照联想词记忆水平推荐");
+    expect(html).toContain("FSRS 参数");
+    expect(html).toContain("目标记忆率");
+    expect(html).toContain("最大间隔");
     expect(html).toContain("打乱完成");
     expect(html).toContain("结束观察");
     expect(html).toContain("不关闭");
+  });
+
+  it("renders the BLD code length filter as the second selector", () => {
+    const session = bldSession();
+    const html = renderToStaticMarkup(
+      <SolvePage
+        controller={{ getState: () => session } as SolveSessionController}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onSaveSettings={async () => {}}
+      />,
+    );
+
+    expect(html.indexOf("筛选")).toBeLessThan(html.indexOf("code 长度"));
+    expect(html).toContain("不超过 13");
+    expect(html).not.toContain("不超过 14");
   });
 
   it("shows Manual only when enabled and keeps libraries between Reset and Settings", () => {

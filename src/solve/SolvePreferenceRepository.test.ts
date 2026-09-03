@@ -32,22 +32,45 @@ describe("solve preference persistence", () => {
     expect(repository.load()).toEqual(DEFAULT_SOLVE_PREFERENCES);
   });
 
-  it("restores the last solve method, input mode, and BLD filter", () => {
+  it("restores the solve controls, including the BLD code length", () => {
     const storage = new MemoryStorage();
     const repository = new SolvePreferenceRepository(storage);
 
     repository.save({
-      version: 1,
+      version: 2,
       method: "bld",
       inputMode: "bluetooth",
       bldFilter: "corners-solved",
+      bldCodeLengthLimit: 13,
     });
 
     expect(repository.load()).toEqual({
-      version: 1,
+      version: 2,
       method: "bld",
       inputMode: "bluetooth",
       bldFilter: "corners-solved",
+      bldCodeLengthLimit: 13,
+    });
+  });
+
+  it("migrates v1 preferences with no code length limit", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(
+      "cube-pulse.solve-preferences.v1",
+      JSON.stringify({
+        version: 1,
+        method: "bld",
+        inputMode: "keyboard",
+        bldFilter: "edges-solved",
+      }),
+    );
+
+    expect(new SolvePreferenceRepository(storage).load()).toEqual({
+      version: 2,
+      method: "bld",
+      inputMode: "keyboard",
+      bldFilter: "edges-solved",
+      bldCodeLengthLimit: 0,
     });
   });
 });

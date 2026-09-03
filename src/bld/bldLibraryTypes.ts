@@ -18,14 +18,12 @@ export interface FormulaEntryV1 {
   ];
   algorithm: string;
   commutator: string;
-  memoryLevel: number;
 }
 
 export interface MnemonicEntryV1 {
   version: 1;
   code: string;
   word: string;
-  memoryLevel: number;
 }
 
 export interface FormulaExportV1 {
@@ -42,10 +40,6 @@ export interface MnemonicExportV1 {
 
 function samePiece(left: string, right: string): boolean {
   return [...left].sort().join("") === [...right].sort().join("");
-}
-
-function isMemoryLevel(value: unknown): value is number {
-  return Number.isInteger(value) && Number(value) >= 0;
 }
 
 export function formulaKey(
@@ -101,8 +95,7 @@ export function normalizeFormulaEntry(
     typeof candidate.algorithm !== "string" ||
     candidate.algorithm.trim() === "" ||
     typeof candidate.commutator !== "string" ||
-    candidate.commutator.trim() === "" ||
-    !isMemoryLevel(candidate.memoryLevel)
+    candidate.commutator.trim() === ""
   ) {
     return null;
   }
@@ -113,7 +106,6 @@ export function normalizeFormulaEntry(
     hardCode: [candidate.hardCode[0], candidate.hardCode[1]],
     algorithm: candidate.algorithm.trim(),
     commutator: candidate.commutator.trim(),
-    memoryLevel: candidate.memoryLevel,
   } as FormulaEntryV1;
 }
 
@@ -137,8 +129,7 @@ export function normalizeMnemonicEntry(
   if (
     candidate.version !== 1 ||
     !/^[A-Z]{2}$/.test(code) ||
-    !word ||
-    !isMemoryLevel(candidate.memoryLevel)
+    !word
   ) {
     return null;
   }
@@ -146,6 +137,5 @@ export function normalizeMnemonicEntry(
     version: 1,
     code,
     word,
-    memoryLevel: candidate.memoryLevel,
   };
 }

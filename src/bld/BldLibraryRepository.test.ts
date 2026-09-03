@@ -8,9 +8,7 @@ import {
   type FormulaEntryV1,
 } from "./bldLibraryTypes";
 
-function formula(
-  secondTarget = "UL",
-): FormulaEntryV1 {
+function formula(secondTarget = "UL"): FormulaEntryV1 {
   return {
     version: 1,
     type: "edge",
@@ -18,7 +16,6 @@ function formula(
     hardCode: ["UR", secondTarget as "UL"],
     algorithm: "R U R' U'",
     commutator: "[R, U]",
-    memoryLevel: 0,
   };
 }
 
@@ -28,22 +25,12 @@ describe("BldLibraryRepository", () => {
     const databaseName = "bld-libraries";
     const first = new BldLibraryRepository(factory, databaseName);
     await first.saveFormula(formula());
-    await first.saveMnemonic({
-      version: 1,
-      code: "AB",
-      word: "苹果",
-      memoryLevel: 0,
-    });
+    await first.saveMnemonic({ version: 1, code: "AB", word: "苹果" });
 
     const restored = new BldLibraryRepository(factory, databaseName);
     expect(await restored.listFormulas()).toEqual([formula()]);
     expect(await restored.listMnemonics()).toEqual([
-      {
-        version: 1,
-        code: "AB",
-        word: "苹果",
-        memoryLevel: 0,
-      },
+      { version: 1, code: "AB", word: "苹果" },
     ]);
   });
 
@@ -54,9 +41,7 @@ describe("BldLibraryRepository", () => {
     );
     const original = formula();
     await repository.saveFormula(original);
-    await expect(repository.saveFormula(original)).rejects.toThrow(
-      /已有公式/,
-    );
+    await expect(repository.saveFormula(original)).rejects.toThrow(/已有公式/);
 
     const edited = formula("UB");
     await repository.saveFormula(edited, formulaKey(original));
@@ -68,23 +53,104 @@ describe("BldLibraryRepository", () => {
       new IDBFactory(),
       "bld-library-import",
     );
-    await repository.saveMnemonic({
-      version: 1,
-      code: "AB",
-      word: "旧词",
-      memoryLevel: 0,
-    });
+    await repository.saveMnemonic({ version: 1, code: "AB", word: "旧词" });
     await repository.importMnemonics([
-      { version: 1, code: "AB", word: "新词", memoryLevel: 2 },
-      { version: 1, code: "CD", word: "测试", memoryLevel: 0 },
+      { version: 1, code: "AB", word: "新词" },
+      { version: 1, code: "CD", word: "测试" },
     ]);
 
     expect(await repository.listMnemonics()).toEqual(
       expect.arrayContaining([
-        { version: 1, code: "AB", word: "新词", memoryLevel: 2 },
-        { version: 1, code: "CD", word: "测试", memoryLevel: 0 },
+        { version: 1, code: "AB", word: "新词" },
+        { version: 1, code: "CD", word: "测试" },
       ]),
     );
+  });
+
+  it("atomically replaces the complete mnemonic library", async () => {
+    const repository = new BldLibraryRepository(
+      new IDBFactory(),
+      "bld-library-replace",
+    );
+    await repository.importMnemonics([
+      { version: 1, code: "AA", word: "旧词" },
+      { version: 1, code: "BB", word: "将被删除" },
+    ]);
+
+    const saved = await repository.replaceMnemonics([
+      { version: 1, code: "AA", word: "新词" },
+      { version: 1, code: "CC", word: "新增" },
+    ]);
+
+    expect(saved).toEqual([
+      { version: 1, code: "AA", word: "新词" },
+      { version: 1, code: "CC", word: "新增" },
+    ]);
+    expect(await repository.listMnemonics()).toEqual(expect.arrayContaining(saved));
+    expect(await repository.listMnemonics()).toHaveLength(2);
+    await expect(
+      repository.replaceMnemonics([
+        { version: 1, code: "AA", word: "重复一" },
+        { version: 1, code: "AA", word: "重复二" },
+      ]),
+    ).rejects.toThrow(/重复 code/);
+    expect(await repository.listMnemonics()).toHaveLength(2);
+  });
+
+  it("persists FSRS review cards independently from library content", async () => {
+    const factory = new IDBFactory();
+    const databaseName = "bld-review-cards";
+    const repository = new BldLibraryRepository(factory, databaseName);
+    const reviewed = await repository.review(
+      "mnemonic",
+      "AB",
+      "good",
+      { requestRetention: 0.9, maximumIntervalDays: 36500 },
+      new Date("2026-08-31T00:00:00.000Z"),
+    );
+
+    expect(reviewed.card).toMatchObject({
+      id: "mnemonic:AB",
+      itemType: "mnemonic",
+      itemKey: "AB",
+      reps: 1,
+    });
+    expect(
+      await new BldLibraryRepository(factory, databaseName).listReviewCards(),
+    ).toEqual([reviewed.card]);
+  });
+
+  it("replaces a rating from the same occurrence without adding a review", async () => {
+    const repository = new BldLibraryRepository(
+      new IDBFactory(),
+      "bld-review-replacement",
+    );
+    const parameters = {
+      requestRetention: 0.9,
+      maximumIntervalDays: 36500,
+    };
+    const reviewedAt = new Date("2026-08-31T00:00:00.000Z");
+    const first = await repository.review(
+      "mnemonic",
+      "AB",
+      "again",
+      parameters,
+      reviewedAt,
+      null,
+    );
+    const replaced = await repository.review(
+      "mnemonic",
+      "AB",
+      "easy",
+      parameters,
+      reviewedAt,
+      first.baseCard,
+    );
+
+    expect(first.card.reps).toBe(1);
+    expect(replaced.card.reps).toBe(1);
+    expect(replaced.card.stability).toBeGreaterThan(first.card.stability);
+    expect(await repository.listReviewCards()).toEqual([replaced.card]);
   });
 });
 
@@ -92,30 +158,22 @@ describe("BLD library normalization", () => {
   it("rejects entries from an unknown schema version", () => {
     expect(normalizeFormulaEntry({ ...formula(), version: 2 })).toBeNull();
     expect(
-      normalizeMnemonicEntry({
-        version: 2,
-        code: "AB",
-        word: "苹果",
-        memoryLevel: 0,
-      }),
+      normalizeMnemonicEntry({ version: 2, code: "AB", word: "苹果" }),
     ).toBeNull();
   });
 
-  it("rejects buffer targets and invalid memory levels", () => {
+  it("rejects buffer targets and ignores legacy memoryLevel", () => {
     expect(
-      normalizeFormulaEntry({
-        ...formula(),
-        hardCode: ["UF", "UR"],
-      }),
+      normalizeFormulaEntry({ ...formula(), hardCode: ["UF", "UR"] }),
     ).toBeNull();
     expect(
       normalizeMnemonicEntry({
         version: 1,
-        code: "A",
+        code: "AB",
         word: "词",
         memoryLevel: -1,
       }),
-    ).toBeNull();
+    ).toEqual({ version: 1, code: "AB", word: "词" });
   });
 
   it("normalizes mnemonic code and whitespace", () => {
@@ -124,13 +182,8 @@ describe("BLD library normalization", () => {
         version: 1,
         code: " a b ",
         word: "  苹果  ",
-        memoryLevel: 0,
+        memoryLevel: 9,
       }),
-    ).toEqual({
-      version: 1,
-      code: "AB",
-      word: "苹果",
-      memoryLevel: 0,
-    });
+    ).toEqual({ version: 1, code: "AB", word: "苹果" });
   });
 });

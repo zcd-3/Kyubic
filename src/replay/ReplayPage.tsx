@@ -5,7 +5,7 @@ import {
   isBldSolveRecord,
   isCfopSolveRecord,
 } from "../types/records";
-import type { AppSettingsV4 } from "../settings/appSettings";
+import type { AppSettingsV5 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -24,6 +24,10 @@ import type {
   FormulaEntryV1,
   MnemonicEntryV1,
 } from "../bld/bldLibraryTypes";
+import type {
+  BldReviewCardV1,
+  BldReviewHandler,
+} from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
 
 function formatCompletedAt(value: string): string {
@@ -48,11 +52,13 @@ export function ReplayPage({
   offsetForBldGenerator = false,
   formulas = [],
   mnemonics = [],
+  reviewCards = [],
   onOpenFormulaLibrary,
   onOpenMnemonicLibrary,
+  onReviewBldItem,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV4;
+  settings: AppSettingsV5;
   onClose(): void;
   onReanalyze?(): void;
   reanalyzing?: boolean;
@@ -60,8 +66,10 @@ export function ReplayPage({
   offsetForBldGenerator?: boolean;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV1[];
+  reviewCards?: readonly BldReviewCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
+  onReviewBldItem?: BldReviewHandler;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -241,8 +249,10 @@ export function ReplayPage({
             hoverSettings={settings.display.bldCodeHover}
             formulas={formulas}
             mnemonics={mnemonics}
+            reviewCards={reviewCards}
             onAddFormula={onOpenFormulaLibrary}
             onAddMnemonic={onOpenMnemonicLibrary}
+            onReview={onReviewBldItem}
           />
         ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />

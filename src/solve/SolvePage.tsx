@@ -6,16 +6,22 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV4 } from "../settings/appSettings";
+import type { AppSettingsV5 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import type {
   FormulaEntryV1,
   MnemonicEntryV1,
 } from "../bld/bldLibraryTypes";
+import type {
+  BldReviewCardV1,
+  BldReviewHandler,
+} from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import {
+  BLD_CODE_LENGTH_LABELS,
   BLD_FILTER_LABELS,
+  type BldCodeLengthLimit,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
 import { SettingsDialog } from "../settings/SettingsDialog";
@@ -41,25 +47,31 @@ export function SolvePage({
   onMethodChange,
   onInputModeChange,
   onBldFilterChange,
+  onBldCodeLengthLimitChange,
   replayOpen = false,
   suppressScramble = false,
   formulas = [],
   mnemonics = [],
+  reviewCards = [],
   onOpenFormulaLibrary,
   onOpenMnemonicLibrary,
+  onReviewBldItem,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV4;
-  onSaveSettings(settings: AppSettingsV4): Promise<void>;
+  settings: AppSettingsV5;
+  onSaveSettings(settings: AppSettingsV5): Promise<void>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
   onBldFilterChange?(filter: BldScrambleFilter): void;
+  onBldCodeLengthLimitChange?(limit: BldCodeLengthLimit): void;
   replayOpen?: boolean;
   suppressScramble?: boolean;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV1[];
+  reviewCards?: readonly BldReviewCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
+  onReviewBldItem?: BldReviewHandler;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
@@ -214,6 +226,28 @@ export function SolvePage({
                     )}
                   </select>
                 </label>
+                <label>
+                  <span>code 长度</span>
+                  <select
+                    value={session.bldCodeLengthLimit}
+                    disabled={!canReplace}
+                    onChange={(event) => {
+                      const limit = Number(
+                        event.currentTarget.value,
+                      ) as BldCodeLengthLimit;
+                      controller.setBldCodeLengthLimit(limit);
+                      onBldCodeLengthLimitChange?.(limit);
+                    }}
+                  >
+                    {Object.entries(BLD_CODE_LENGTH_LABELS).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
                 <button
                   type="button"
                   disabled={!canReplace}
@@ -228,8 +262,10 @@ export function SolvePage({
                     hoverSettings={settings.display.bldCodeHover}
                     formulas={formulas}
                     mnemonics={mnemonics}
+                    reviewCards={reviewCards}
                     onAddFormula={onOpenFormulaLibrary}
                     onAddMnemonic={onOpenMnemonicLibrary}
+                    onReview={onReviewBldItem}
                   />
                 ) : null}
               </div>
@@ -246,8 +282,10 @@ export function SolvePage({
             hoverSettings={settings.display.bldCodeHover}
             formulas={formulas}
             mnemonics={mnemonics}
+            reviewCards={reviewCards}
             onAddFormula={onOpenFormulaLibrary}
             onAddMnemonic={onOpenMnemonicLibrary}
+            onReview={onReviewBldItem}
           />
         ) : null}
         <TimerDisplay session={session} />

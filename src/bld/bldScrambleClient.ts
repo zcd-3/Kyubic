@@ -1,4 +1,5 @@
 import type {
+  BldCodeLengthLimit,
   BldScrambleFilter,
   BldScrambleGenerator,
   BldSettingsV2,
@@ -8,6 +9,7 @@ import type {
   BldGeneratorRequest,
   BldGeneratorResponse,
 } from "./bldGeneratorMessages";
+import type { BldRecommendationSnapshot } from "./bldRecommendation";
 
 interface PendingRequest {
   resolve(value: GeneratedBldScramble): void;
@@ -56,12 +58,18 @@ export class BldScrambleClient implements BldScrambleGenerator {
   generate(
     filter: BldScrambleFilter,
     settings: BldSettingsV2,
+    options: {
+      codeLengthLimit: BldCodeLengthLimit;
+      recommendation: BldRecommendationSnapshot | null;
+    } = { codeLengthLimit: 0, recommendation: null },
   ): Promise<GeneratedBldScramble> {
     const jobId = this.nextJobId++;
     const request: BldGeneratorRequest = {
       jobId,
       filter,
+      codeLengthLimit: options.codeLengthLimit,
       settings: structuredClone(settings),
+      recommendation: structuredClone(options.recommendation),
     };
     return new Promise((resolve, reject) => {
       this.pending.set(jobId, { resolve, reject });

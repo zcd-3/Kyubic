@@ -10,6 +10,7 @@ import type {
   ScrambleToken,
 } from "./scramble";
 import type {
+  BldCodeLengthLimit,
   BldRecordScrambleFilter,
   BldScrambleFilter,
   BldSettingsV2,
@@ -41,6 +42,7 @@ export interface SolveSession {
   scrambleLoadState: ScrambleLoadState;
   method: SolveMethod;
   bldFilter: BldScrambleFilter;
+  bldCodeLengthLimit: BldCodeLengthLimit;
   bld: BldSessionState | null;
   inputMode: InputMode;
   bluetoothConnectionState: BluetoothConnectionState;

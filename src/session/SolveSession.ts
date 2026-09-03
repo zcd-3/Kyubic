@@ -12,6 +12,7 @@ export function createInitialSession(
     scrambleLoadState,
     method: "cfop",
     bldFilter: "none",
+    bldCodeLengthLimit: 0,
     bld: null,
     inputMode: "keyboard",
     bluetoothConnectionState:

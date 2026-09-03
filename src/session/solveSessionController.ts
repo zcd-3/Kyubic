@@ -19,11 +19,13 @@ import type { SolveRepository } from "../records/SolveRepository";
 import { encodeBldScramble } from "../bld/bldEncoder";
 import { analyzeBldProgress } from "../bld/bldProgressAnalyzer";
 import type {
+  BldCodeLengthLimit,
   BldScrambleFilter,
   BldScrambleGenerator,
   BldSettingsV2,
   BldSolveCode,
 } from "../bld/bldTypes";
+import type { BldRecommendationSnapshot } from "../bld/bldRecommendation";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { resolveFixedOrientation } from "../orientation/fixedOrientation";
 import {
@@ -71,7 +73,9 @@ export interface SolveSessionController {
   setMethod(method: SolveMethod): void;
   setCfopCrossColors(colors: readonly CfopCrossColor[]): void;
   setBldSettings(settings: BldSettingsV2): void;
+  setBldRecommendation(recommendation: BldRecommendationSnapshot | null): void;
   setBldFilter(filter: BldScrambleFilter): void;
+  setBldCodeLengthLimit(limit: BldCodeLengthLimit): void;
   setRecordGroup(group: SolveGroup): void;
   setInputSuspended(suspended: boolean): void;
   setInputMode(mode: InputMode): void;
@@ -99,6 +103,7 @@ export interface SolveSessionEvents {
   onRecordCreated?(record: SolveRecord): void;
   onRecordSaved(record: SolveRecord): void;
   onRecordSaveFailed?(record: SolveRecord, error: Error): void;
+  onBldCodeLengthLimitReset?(): void;
 }
 
 export interface SolveSessionControllerOptions {
@@ -109,6 +114,8 @@ export interface SolveSessionControllerOptions {
   initialMethod?: SolveMethod;
   initialInputMode?: InputMode;
   initialBldFilter?: BldScrambleFilter;
+  initialBldCodeLengthLimit?: BldCodeLengthLimit;
+  initialBldRecommendation?: BldRecommendationSnapshot | null;
 }
 
 export function createSolveSessionController(
@@ -126,6 +133,8 @@ export function createSolveSessionController(
     method: options.initialMethod ?? state.method,
     inputMode: options.initialInputMode ?? state.inputMode,
     bldFilter: options.initialBldFilter ?? state.bldFilter,
+    bldCodeLengthLimit:
+      options.initialBldCodeLengthLimit ?? state.bldCodeLengthLimit,
   };
   let playerAdapter: CubingPlayerAdapter | null = null;
   let transitionTimer: number | null = null;
@@ -145,6 +154,9 @@ export function createSolveSessionController(
   let activeCfopCrossColors: CfopCrossColor[] | null = null;
   let pendingBldSettings = structuredClone(
     options.bldSettings ?? DEFAULT_BLD_SETTINGS,
+  );
+  let pendingBldRecommendation = structuredClone(
+    options.initialBldRecommendation ?? null,
   );
   let recordGroup: SolveGroup = options.recordGroup ?? 1;
   let inputSuspended = false;
@@ -184,6 +196,12 @@ export function createSolveSessionController(
   function notifyRecordCreated(record: SolveRecord): void {
     if (typeof events !== "function") {
       events.onRecordCreated?.(record);
+    }
+  }
+
+  function notifyBldCodeLengthLimitReset(): void {
+    if (typeof events !== "function") {
+      events.onBldCodeLengthLimitReset?.();
     }
   }
 
@@ -236,6 +254,7 @@ export function createSolveSessionController(
       ...initial,
       method: state.method,
       bldFilter: state.bldFilter,
+      bldCodeLengthLimit: state.bldCodeLengthLimit,
       inputMode: state.inputMode,
       bluetoothConnectionState: state.bluetoothConnectionState,
       connectedDevice: state.connectedDevice,
@@ -285,11 +304,25 @@ export function createSolveSessionController(
     pendingBldSettings = structuredClone(settings);
   }
 
+  function setBldRecommendation(
+    recommendation: BldRecommendationSnapshot | null,
+  ): void {
+    pendingBldRecommendation = structuredClone(recommendation);
+  }
+
   function setBldFilter(filter: BldScrambleFilter): void {
     if (state.method !== "bld" || state.bldFilter === filter) {
       return;
     }
     state = { ...state, bldFilter: filter };
+    emit();
+  }
+
+  function setBldCodeLengthLimit(limit: BldCodeLengthLimit): void {
+    if (state.method !== "bld" || state.bldCodeLengthLimit === limit) {
+      return;
+    }
+    state = { ...state, bldCodeLengthLimit: limit };
     emit();
   }
 
@@ -441,6 +474,10 @@ export function createSolveSessionController(
         ? options.bldScrambleGenerator.generate(
             state.bldFilter,
             pendingBldSettings,
+            {
+              codeLengthLimit: state.bldCodeLengthLimit,
+              recommendation: pendingBldRecommendation,
+            },
           )
         : randomScrambleGenerator!.generate().then((scramble) => ({
             scramble,
@@ -458,6 +495,16 @@ export function createSolveSessionController(
       })
       .catch((error: unknown) => {
         if (destroyed || requestId !== scrambleRequestId) {
+          return;
+        }
+        if (
+          state.method === "bld" &&
+          state.bldCodeLengthLimit > 0 &&
+          options.bldScrambleGenerator
+        ) {
+          state = { ...state, bldCodeLengthLimit: 0 };
+          notifyBldCodeLengthLimitReset();
+          generateRandomScramble(true);
           return;
         }
         state = {
@@ -1068,7 +1115,9 @@ export function createSolveSessionController(
     setMethod,
     setCfopCrossColors,
     setBldSettings,
+    setBldRecommendation,
     setBldFilter,
+    setBldCodeLengthLimit,
     setRecordGroup,
     setInputSuspended,
     setInputMode,
@@ -1094,7 +1143,8 @@ export function createSolveSessionController(
   } else if (
     options.initialMethod ||
     options.initialInputMode ||
-    options.initialBldFilter
+    options.initialBldFilter ||
+    options.initialBldCodeLengthLimit !== undefined
   ) {
     resetRuntime(state.scrambleLoadState);
   }

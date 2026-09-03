@@ -106,6 +106,14 @@ function stickerPosition(
   return { position, stickerIndex };
 }
 
+export function getEdgeBufferPosition(buffer: EdgeBufferSticker): number {
+  return stickerPosition(buffer, EDGE_NAMES).position;
+}
+
+export function getCornerBufferPosition(buffer: CornerBufferSticker): number {
+  return stickerPosition(buffer, CORNER_NAMES).position;
+}
+
 function orbitTargets(
   data: OrbitPatternData,
   names: readonly string[],

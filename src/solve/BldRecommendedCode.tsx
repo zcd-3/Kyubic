@@ -9,12 +9,18 @@ import type {
   FormulaEntryV1,
   MnemonicEntryV1,
 } from "../bld/bldLibraryTypes";
+import type {
+  BldReviewCardV1,
+  BldReviewHandler,
+} from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import { BldCodeText } from "./BldCodeText";
 
 const NO_HOVER: BldCodeHoverSettings = {
   mnemonicEnabled: false,
   formulaEnabled: false,
+  showFamiliarity: true,
+  showRating: true,
   showAlgorithm: true,
   showCommutator: true,
 };
@@ -59,16 +65,20 @@ export function BldRecommendedCode({
   hoverSettings = NO_HOVER,
   formulas = [],
   mnemonics = [],
+  reviewCards = [],
   onAddFormula,
   onAddMnemonic,
+  onReview,
 }: {
   code: BldSolveCode;
   bldSettings?: BldSettingsV2;
   hoverSettings?: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV1[];
+  reviewCards?: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;
+  onReview?: BldReviewHandler;
 }): React.JSX.Element {
   const hoverEnabled = hoverSettings.mnemonicEnabled ||
     hoverSettings.formulaEnabled;
@@ -97,8 +107,10 @@ export function BldRecommendedCode({
               hoverSettings={hoverSettings}
               formulas={formulas}
               mnemonics={mnemonics}
+              reviewCards={reviewCards}
               onAddFormula={onAddFormula}
               onAddMnemonic={onAddMnemonic}
+              onReview={onReview}
             />
           ) : code.display.edges}</dd>
         </div>
@@ -113,8 +125,10 @@ export function BldRecommendedCode({
               hoverSettings={hoverSettings}
               formulas={formulas}
               mnemonics={mnemonics}
+              reviewCards={reviewCards}
               onAddFormula={onAddFormula}
               onAddMnemonic={onAddMnemonic}
+              onReview={onReview}
             />
           ) : code.display.corners}</dd>
         </div>

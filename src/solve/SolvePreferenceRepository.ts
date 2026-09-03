@@ -1,22 +1,30 @@
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
-import type { BldScrambleFilter } from "../bld/bldTypes";
+import {
+  BLD_CODE_LENGTH_LIMITS,
+  type BldCodeLengthLimit,
+  type BldScrambleFilter,
+} from "../bld/bldTypes";
 
 export const SOLVE_PREFERENCE_STORAGE_KEY =
+  "cube-pulse.solve-preferences.v2";
+const LEGACY_SOLVE_PREFERENCE_STORAGE_KEY =
   "cube-pulse.solve-preferences.v1";
 
-export interface SolvePreferencesV1 {
-  version: 1;
+export interface SolvePreferencesV2 {
+  version: 2;
   method: Exclude<SolveMethod, "roux">;
   inputMode: InputMode;
   bldFilter: BldScrambleFilter;
+  bldCodeLengthLimit: BldCodeLengthLimit;
 }
 
-export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV1 = {
-  version: 1,
+export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV2 = {
+  version: 2,
   method: "cfop",
   inputMode: "keyboard",
   bldFilter: "none",
+  bldCodeLengthLimit: 0,
 };
 
 type SolvePreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -29,13 +37,13 @@ function browserStorage(): SolvePreferenceStorage | null {
   }
 }
 
-function normalizeSolvePreferences(value: unknown): SolvePreferencesV1 {
+function normalizeSolvePreferences(value: unknown): SolvePreferencesV2 {
   const candidate =
     value && typeof value === "object"
-      ? (value as Partial<SolvePreferencesV1>)
+      ? (value as Partial<SolvePreferencesV2>)
       : {};
   return {
-    version: 1,
+    version: 2,
     method:
       candidate.method === "bld" || candidate.method === "cfop"
         ? candidate.method
@@ -50,6 +58,13 @@ function normalizeSolvePreferences(value: unknown): SolvePreferencesV1 {
       candidate.bldFilter === "corners-solved"
         ? candidate.bldFilter
         : DEFAULT_SOLVE_PREFERENCES.bldFilter,
+    bldCodeLengthLimit:
+      candidate.bldCodeLengthLimit === 0 ||
+      BLD_CODE_LENGTH_LIMITS.includes(
+        candidate.bldCodeLengthLimit as (typeof BLD_CODE_LENGTH_LIMITS)[number],
+      )
+        ? candidate.bldCodeLengthLimit as BldCodeLengthLimit
+        : DEFAULT_SOLVE_PREFERENCES.bldCodeLengthLimit,
   };
 }
 
@@ -59,12 +74,14 @@ export class SolvePreferenceRepository {
       browserStorage(),
   ) {}
 
-  load(): SolvePreferencesV1 {
+  load(): SolvePreferencesV2 {
     if (!this.storage) {
       return { ...DEFAULT_SOLVE_PREFERENCES };
     }
     try {
-      const raw = this.storage.getItem(SOLVE_PREFERENCE_STORAGE_KEY);
+      const raw =
+        this.storage.getItem(SOLVE_PREFERENCE_STORAGE_KEY) ??
+        this.storage.getItem(LEGACY_SOLVE_PREFERENCE_STORAGE_KEY);
       return raw
         ? normalizeSolvePreferences(JSON.parse(raw) as unknown)
         : { ...DEFAULT_SOLVE_PREFERENCES };
@@ -73,7 +90,7 @@ export class SolvePreferenceRepository {
     }
   }
 
-  save(preferences: SolvePreferencesV1): SolvePreferencesV1 {
+  save(preferences: SolvePreferencesV2): SolvePreferencesV2 {
     const normalized = normalizeSolvePreferences(preferences);
     try {
       this.storage?.setItem(

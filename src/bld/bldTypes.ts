@@ -57,6 +57,13 @@ export type BldRecordScrambleFilter =
   | BldScrambleFilter
   | "manual";
 
+export const BLD_CODE_LENGTH_LIMITS = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+] as const;
+export type BldCodeLengthLimit =
+  | 0
+  | (typeof BLD_CODE_LENGTH_LIMITS)[number];
+
 export interface BldSolveCode {
   version: 2;
   scheme: "chichu" | "custom";
@@ -81,6 +88,10 @@ export interface BldScrambleGenerator {
   generate(
     filter: BldScrambleFilter,
     settings: BldSettingsV2,
+    options?: {
+      codeLengthLimit: BldCodeLengthLimit;
+      recommendation: import("./bldRecommendation").BldRecommendationSnapshot | null;
+    },
   ): Promise<GeneratedBldScramble>;
   destroy?(): void;
 }
@@ -116,3 +127,13 @@ export const BLD_FILTER_LABELS: Record<BldScrambleFilter, string> = {
   "edges-solved": "棱块全复原（只练角）",
   "corners-solved": "角块全复原（只练棱）",
 };
+
+export const BLD_CODE_LENGTH_LABELS = Object.fromEntries([
+  [0, "不限制"],
+  ...BLD_CODE_LENGTH_LIMITS.map((limit) => [limit, `不超过 ${limit}`]),
+]) as Record<BldCodeLengthLimit, string>;
+
+export function getBldCodeLength(code: BldSolveCode): number {
+  return Math.ceil(code.edgeTargets.length / 2) +
+    Math.ceil(code.cornerTargets.length / 2);
+}

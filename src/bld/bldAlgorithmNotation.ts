@@ -26,6 +26,21 @@ function parseAlg(value: string, label: string): Alg {
   }
 }
 
+function parseCommutator(value: string): Alg {
+  const trimmed = value.trim();
+  return parseAlg(trimmed.startsWith("[") ? trimmed : `[${trimmed}]`, "交换子");
+}
+
+function formatCommutator(setup: readonly string[], a: readonly string[], b: readonly string[]): string {
+  const commutator = `[${a.join(" ")},${b.join(" ")}]`;
+  return setup.length > 0 ? `${setup.join(" ")}:${commutator}` : commutator;
+}
+
+function formatParsedCommutator(value: string): string {
+  const compact = value.replace(/,\s+/g, ",").replace(/:\s+/g, ":");
+  return /^\[[^,]+:\[/.test(compact) ? compact.slice(1, -1) : compact;
+}
+
 function expandedMoves(alg: Alg, source: string): string[] {
   if (/\/\/|(^|\s)\.(?=\s|$)/.test(source)) {
     throw new Error("公式不能包含注释或暂停");
@@ -56,6 +71,57 @@ function sameMoves(
     left.every((move, index) => move === right[index]);
 }
 
+const OUTER_FACE_AXIS = {
+  U: "UD",
+  D: "UD",
+  F: "FB",
+  B: "FB",
+  R: "RL",
+  L: "RL",
+} as const;
+
+function outerFaceNormalForm(moves: readonly string[]): string {
+  const result: string[] = [];
+  let axis = "";
+  let turns = new Map<string, number>();
+  const flush = () => {
+    for (const face of axis) {
+      const amount = turns.get(face) ?? 0;
+      if (amount !== 0) {
+        result.push(`${face}${amount === 2 ? "2" : amount === 3 ? "'" : ""}`);
+      }
+    }
+    axis = "";
+    turns = new Map();
+  };
+
+  for (const move of moves) {
+    const match = /^([UDFBRL])(2|')?$/.exec(move);
+    const moveAxis = match
+      ? OUTER_FACE_AXIS[match[1] as keyof typeof OUTER_FACE_AXIS]
+      : "";
+    if (!match || (axis && axis !== moveAxis)) {
+      flush();
+    }
+    if (!match) {
+      result.push(move);
+      continue;
+    }
+    axis = moveAxis;
+    const amount = match[2] === "2" ? 2 : match[2] === "'" ? 3 : 1;
+    turns.set(match[1], ((turns.get(match[1]) ?? 0) + amount) % 4);
+  }
+  flush();
+  return result.join(" ");
+}
+
+function equivalentOuterFaceMoves(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return outerFaceNormalForm(left) === outerFaceNormalForm(right);
+}
+
 export function formulaToCommutator(
   moves: readonly string[],
 ): string | null {
@@ -79,10 +145,28 @@ export function formulaToCommutator(
       ) {
         continue;
       }
-      const commutator = `[${a.join(" ")}, ${b.join(" ")}]`;
-      return setup.length > 0
-        ? `[${setup.join(" ")}: ${commutator}]`
-        : commutator;
+      return formatCommutator(setup, a, b);
+    }
+  }
+  for (let prefixLength = Math.ceil(moves.length / 2); prefixLength < moves.length; prefixLength += 1) {
+    for (let setupLength = prefixLength - 2; setupLength >= 0; setupLength -= 1) {
+      const setup = moves.slice(0, setupLength);
+      for (let aEnd = setupLength + 1; aEnd < prefixLength; aEnd += 1) {
+        const a = moves.slice(setupLength, aEnd);
+        const b = moves.slice(aEnd, prefixLength);
+        const expanded = [
+          ...setup,
+          ...a,
+          ...b,
+          ...invertMoves(a),
+          ...invertMoves(b),
+          ...invertMoves(setup),
+        ];
+        if (!equivalentOuterFaceMoves(expanded, moves)) {
+          continue;
+        }
+        return formatCommutator(setup, a, b);
+      }
     }
   }
   return null;
@@ -135,12 +219,12 @@ async function normalizeAlgorithms(
     algorithmMoves = expandedMoves(parsed, algorithmText);
   }
   if (hasCommutator) {
-    const parsed = parseAlg(commutatorText, "交换子");
+    const parsed = parseCommutator(commutatorText);
     if (!/\[[\s\S]*,/.test(parsed.toString())) {
       throw new Error("交换子必须包含 [A, B] 结构");
     }
     commutatorMoves = expandedMoves(parsed, commutatorText);
-    commutator = parsed.toString();
+    commutator = formatParsedCommutator(parsed.toString());
   }
   if (!algorithmMoves) {
     algorithmMoves = commutatorMoves!;
@@ -203,14 +287,12 @@ export async function createFormulaEntry({
   algorithm,
   commutator,
   settings,
-  memoryLevel = 0,
 }: {
   type: FormulaType;
   code: string;
   algorithm: string;
   commutator: string;
   settings: BldSettingsV2;
-  memoryLevel?: number;
 }): Promise<FormulaEntryV1> {
   const hardCode = codeToHardCode(type, code, settings);
   const normalized = await normalizeAlgorithms(algorithm, commutator);
@@ -221,7 +303,6 @@ export async function createFormulaEntry({
     hardCode,
     algorithm: normalized.algorithm,
     commutator: normalized.commutator,
-    memoryLevel,
   };
   await validateTargets(entry, normalized.alg, settings);
   return entry;

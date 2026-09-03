@@ -1,6 +1,7 @@
 import {
   BLD_FORMULA_STORE,
   BLD_MNEMONIC_STORE,
+  BLD_REVIEW_CARD_STORE,
   LOCAL_DATABASE_NAME,
   openLocalDatabase,
   requestResult,
@@ -13,6 +14,16 @@ import {
   type FormulaEntryV1,
   type MnemonicEntryV1,
 } from "./bldLibraryTypes";
+import {
+  bldReviewCardId,
+  normalizeBldReviewCard,
+  reviewBldCard,
+  type BldFsrsParameters,
+  type BldReviewCardV1,
+  type BldReviewItemType,
+  type BldReviewRating,
+  type BldReviewResult,
+} from "./bldMemory";
 
 export class BldLibraryRepository {
   private databasePromise: Promise<IDBDatabase> | null = null;
@@ -63,6 +74,58 @@ export class BldLibraryRepository {
       .map((entry) => structuredClone(entry));
   }
 
+  async listReviewCards(): Promise<BldReviewCardV1[]> {
+    const database = await this.openDatabase();
+    const values = await requestResult(
+      database
+        .transaction(BLD_REVIEW_CARD_STORE, "readonly")
+        .objectStore(BLD_REVIEW_CARD_STORE)
+        .getAll(),
+    );
+    return values
+      .map(normalizeBldReviewCard)
+      .filter((card): card is BldReviewCardV1 => card !== null)
+      .map((card) => structuredClone(card));
+  }
+
+  async review(
+    itemType: BldReviewItemType,
+    itemKey: string,
+    rating: BldReviewRating,
+    parameters: BldFsrsParameters,
+    now = new Date(),
+    baseCard?: BldReviewCardV1 | null,
+  ): Promise<BldReviewResult> {
+    const database = await this.openDatabase();
+    const transaction = database.transaction(
+      BLD_REVIEW_CARD_STORE,
+      "readwrite",
+    );
+    const completion = transactionComplete(transaction);
+    const store = transaction.objectStore(BLD_REVIEW_CARD_STORE);
+    const id = bldReviewCardId(itemType, itemKey);
+    const persisted = normalizeBldReviewCard(
+      await requestResult(store.get(id)),
+    );
+    const current = baseCard === undefined
+      ? persisted
+      : normalizeBldReviewCard(baseCard);
+    const next = reviewBldCard(
+      current,
+      itemType,
+      itemKey,
+      rating,
+      parameters,
+      now,
+    );
+    store.put(structuredClone(next), next.id);
+    await completion;
+    return {
+      card: structuredClone(next),
+      baseCard: current ? structuredClone(current) : null,
+    };
+  }
+
   async saveFormula(
     entry: FormulaEntryV1,
     previousKey?: string,
@@ -95,6 +158,31 @@ export class BldLibraryRepository {
       previousKey,
       "该 code 已有联想词",
     );
+  }
+
+  async replaceMnemonics(
+    entries: readonly MnemonicEntryV1[],
+  ): Promise<MnemonicEntryV1[]> {
+    const normalized = entries.map((entry) => normalizeMnemonicEntry(entry));
+    if (normalized.some((entry) => entry === null)) {
+      throw new Error("联想词数据无效");
+    }
+    const prepared = normalized as MnemonicEntryV1[];
+    const keys = new Set(prepared.map((entry) => entry.code));
+    if (keys.size !== prepared.length) {
+      throw new Error("联想词包含重复 code");
+    }
+
+    const database = await this.openDatabase();
+    const transaction = database.transaction(BLD_MNEMONIC_STORE, "readwrite");
+    const completion = transactionComplete(transaction);
+    const store = transaction.objectStore(BLD_MNEMONIC_STORE);
+    store.clear();
+    for (const entry of prepared) {
+      store.put(structuredClone(entry), entry.code);
+    }
+    await completion;
+    return prepared.map((entry) => structuredClone(entry));
   }
 
   async importFormulas(entries: readonly FormulaEntryV1[]): Promise<void> {
