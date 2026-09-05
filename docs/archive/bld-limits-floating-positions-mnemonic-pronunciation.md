@@ -1,6 +1,6 @@
-# Kyubic 0.1.5 功能与实现计划
+# BLD 长度、叠加位与联想词读音（历史记录）
 
-> 状态：已完成实施。
+> 状态：已完成实施。原开发节点为 `0.1.5`。
 >
 > 规划基线：`main` 分支，提交 `d465a5e`（0.1.4，2026-09-03）。
 >
@@ -174,7 +174,7 @@ interface MnemonicEntryV2 {
 3. **联想词 schema**：完成 V1 -> V2 归一化、JSON 兼容与带调拼音纯函数，再让 repository 和 App 内存统一使用 V2。
 4. **单条管理 UI**：接入拼音/声调新增、旧记录编辑和查询显示。
 5. **浏览 UI**：扩展共享草稿为 word + pronunciation，渲染两张列字母优先的矩阵并保持原子替换。
-6. **文档与版本**：实现完成后更新 `docs/feature-flows.md`、README、CHANGELOG 和包版本，并将本计划移入 `docs/archive/PLAN_0.1.5.md`。
+6. **文档与版本**：当时的流程要求实现完成后更新 `docs/feature-flows.md`、README、CHANGELOG 和包版本，并将本计划归档；这项按版本维护计划的方式现已停止使用。
 
 ## 9. 最小回归集
 

@@ -1,9 +1,9 @@
 # Kyubic 功能流程
 
-> 本文描述 Kyubic v0.1.5 当前已经接线的行为，而不是未来目标设计。
+> 本文描述 Kyubic 当前已经接线的行为，而不是未来目标设计。
 >
-> Phase 1–6 基本功能均已完成，0.1.0 历史计划见
-> [`archive/PLAN_0.1.0.md`](archive/PLAN_0.1.0.md)。
+> 后续方向按功能主题记录在 [`ROADMAP.md`](ROADMAP.md)，历史设计与实施记录见
+> [`archive/README.md`](archive/README.md)。
 
 ## 1. 产品与运行时概览
 

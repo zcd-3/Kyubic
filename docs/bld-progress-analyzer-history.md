@@ -104,7 +104,7 @@ slice 合并发生在 [`handleInput()`](../src/session/solveSessionController.ts
 
 ---
 
-## 4. 当前版本维护的状态
+## 4. 当前实现维护的状态
 
 主函数从 [`analyzeBldProgress()`](../src/bld/bldProgressAnalyzer.ts#L299) 开始。循环前最重要的
 状态如下。
@@ -517,7 +517,7 @@ expect(detectedLabels).not.toEqual(
 
 ## 8. 当前设计为何不会重演同一个 Bug
 
-当前版本仍然会使用 encoder，但“使用 encoder”与“依赖预生成 code”不是一回事。
+当前实现仍然会使用 encoder，但“使用 encoder”与“依赖预生成 code”不是一回事。
 
 | 当前路径 | 输入是否包含玩家已经做出的动作 | 标签证据 |
 |---|---:|---|

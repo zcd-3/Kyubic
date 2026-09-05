@@ -1,6 +1,6 @@
 # Kyubic CSS 约束
 
-本文档记录 Kyubic `0.1.0` 当前界面的 CSS 约束。它描述已经落在源码中的设计规则，
+本文档记录 Kyubic 当前界面的 CSS 约束。它描述已经落在源码中的设计规则，
 不是未来改版计划。样式的唯一运行时入口是
 [`src/styles/global.css`](../src/styles/global.css)。字体文件保存在
 [`src/assets/fonts/`](../src/assets/fonts/README.md)，构建和运行时都不依赖外部字体服务。
@@ -87,7 +87,7 @@ font-variant-numeric: tabular-nums;
 
 ## 4. 页面骨架与间距
 
-- `body` 最小宽度为 `860px`，当前版本不提供手机布局；
+- `body` 最小宽度为 `860px`，当前实现不提供手机布局；
 - `.app-shell` 使用“历史侧栏 + 主内容”的两列 Grid；
 - `.app-header` 高度以 `64px` 为基准，保持 sticky 和单像素底边框；
 - `.solve-workspace` 默认内边距为 `36px 48px 52px`，主要纵向间距为 `18px`；

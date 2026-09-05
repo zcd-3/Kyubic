@@ -5,7 +5,7 @@ React、TypeScript、Vite 与 `cubing.js`，当前支持 CFOP 和 BLD（盲拧�
 记录保存在浏览器 IndexedDB，设置、当前模式、输入方式和历史组别保存在
 `localStorage`。
 
-当前版本为 **0.1.5**，Phase 1–6 的基本功能已经完成：
+核心求解、记录与回放流程已经完成，当前功能状态如下：
 
 - CFOP：白底/黄底阶段检测、DNF，以及完全在本地运行的 Cross/XCross 局后分析。
 - BLD：固定朝向、棱/角 buffer、可自定义彳亍字母表、筛选打乱、推荐 code、动态阶段判定、
@@ -29,9 +29,10 @@ code 上悬停查看；缺失时可从悬停提示直接进入预填好的新增
 生产构建注册 PWA Service Worker。首次联网打开并完成资源缓存后，应用可在断网状态重新
 加载；CFOP、BLD、历史、回放、设置和两套资料库继续使用浏览器本地数据运行。
 
-详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)。0.1.0–0.1.5 的
-历史计划收录在 [`docs/archive/`](docs/archive/)。界面实现需遵守
-[`docs/css-style-guide.md`](docs/css-style-guide.md)，版本内容见
+详细的当前源码流程见 [`docs/feature-flows.md`](docs/feature-flows.md)，后续方向见
+[`docs/ROADMAP.md`](docs/ROADMAP.md)，已完成的历史设计记录见
+[`docs/archive/README.md`](docs/archive/README.md)。界面实现需遵守
+[`docs/css-style-guide.md`](docs/css-style-guide.md)，明确发布节点和开发中摘要见
 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 运行
@@ -47,6 +48,13 @@ npm run dev
 npm run build
 npm test
 ```
+
+## 开发记录与发布
+
+项目当前处于快速开发阶段。日常开发历史以 Git commit 为准，提交说明应包含功能主题；
+跨提交方向记录在 roadmap，不为每批功能预先分配 `0.1.x`。`package.json` 保留固定的
+`0.0.0-development`，只在形成明确 release 节点时再确定语义化版本、更新发布记录并创建
+Git tag / release。
 
 ## 基本使用
 
@@ -64,7 +72,7 @@ npm test
 ## BLD 使用与阶段判定
 
 BLD 设置包含可修改或重置的彳亍字母表、棱 buffer、角 buffer、棱/角叠加位，以及固定的
-朝上/朝前颜色。叠加位会保存和展示，但 0.1.5 尚不用于编码、打乱或阶段识别。
+朝上/朝前颜色。叠加位会保存和展示，但当前尚不用于编码、打乱或阶段识别。
 编码修改窗口不显示当前棱、角缓冲块的全部贴纸，其余 22 个棱位置和 21 个角位置分别要求
 使用不重复的大写字母。自定义字母用于推荐 code、实际阶段识别和 DNF 补全。固定朝向是
 打乱、蓝牙映射、编码、记录和回放共同使用的逻辑坐标，不只是 3D 相机方向。

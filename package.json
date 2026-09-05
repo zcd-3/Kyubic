@@ -1,7 +1,7 @@
 {
   "name": "kyubic",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.0.0-development",
   "type": "module",
   "scripts": {
     "dev": "vite",
