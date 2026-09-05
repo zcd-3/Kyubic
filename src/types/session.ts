@@ -13,7 +13,7 @@ import type {
   BldCodeLengthLimit,
   BldRecordScrambleFilter,
   BldScrambleFilter,
-  BldSettingsV2,
+  BldSettingsV3,
   BldSolveCode,
 } from "../bld/bldTypes";
 
@@ -31,7 +31,7 @@ export type ScrambleLoadState =
   | "error";
 
 export interface BldSessionState {
-  settings: BldSettingsV2;
+  settings: BldSettingsV3;
   solveCode: BldSolveCode | null;
   scrambleFilter: BldRecordScrambleFilter;
 }

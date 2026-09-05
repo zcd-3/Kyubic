@@ -2,6 +2,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { BldLibraryRepository } from "./BldLibraryRepository";
 import {
+  formatPinyin,
   formulaKey,
   normalizeFormulaEntry,
   normalizeMnemonicEntry,
@@ -25,12 +26,22 @@ describe("BldLibraryRepository", () => {
     const databaseName = "bld-libraries";
     const first = new BldLibraryRepository(factory, databaseName);
     await first.saveFormula(formula());
-    await first.saveMnemonic({ version: 1, code: "AB", word: "苹果" });
+    await first.saveMnemonic({
+      version: 2,
+      code: "AB",
+      word: "苹果",
+      initialPronunciation: { pinyin: "ping", tone: 2 },
+    });
 
     const restored = new BldLibraryRepository(factory, databaseName);
     expect(await restored.listFormulas()).toEqual([formula()]);
     expect(await restored.listMnemonics()).toEqual([
-      { version: 1, code: "AB", word: "苹果" },
+      {
+        version: 2,
+        code: "AB",
+        word: "苹果",
+        initialPronunciation: { pinyin: "ping", tone: 2 },
+      },
     ]);
   });
 
@@ -53,16 +64,16 @@ describe("BldLibraryRepository", () => {
       new IDBFactory(),
       "bld-library-import",
     );
-    await repository.saveMnemonic({ version: 1, code: "AB", word: "旧词" });
+    await repository.saveMnemonic({ version: 2, code: "AB", word: "旧词" });
     await repository.importMnemonics([
-      { version: 1, code: "AB", word: "新词" },
-      { version: 1, code: "CD", word: "测试" },
+      { version: 2, code: "AB", word: "新词" },
+      { version: 2, code: "CD", word: "测试" },
     ]);
 
     expect(await repository.listMnemonics()).toEqual(
       expect.arrayContaining([
-        { version: 1, code: "AB", word: "新词" },
-        { version: 1, code: "CD", word: "测试" },
+        { version: 2, code: "AB", word: "新词" },
+        { version: 2, code: "CD", word: "测试" },
       ]),
     );
   });
@@ -73,27 +84,35 @@ describe("BldLibraryRepository", () => {
       "bld-library-replace",
     );
     await repository.importMnemonics([
-      { version: 1, code: "AA", word: "旧词" },
-      { version: 1, code: "BB", word: "将被删除" },
+      { version: 2, code: "AA", word: "旧词" },
+      { version: 2, code: "BB", word: "将被删除" },
     ]);
 
     const saved = await repository.replaceMnemonics([
-      { version: 1, code: "AA", word: "新词" },
-      { version: 1, code: "CC", word: "新增" },
+      { version: 2, code: "AA", word: "新词" },
+      { version: 2, code: "CC", word: "新增" },
     ]);
 
     expect(saved).toEqual([
-      { version: 1, code: "AA", word: "新词" },
-      { version: 1, code: "CC", word: "新增" },
+      { version: 2, code: "AA", word: "新词" },
+      { version: 2, code: "CC", word: "新增" },
     ]);
     expect(await repository.listMnemonics()).toEqual(expect.arrayContaining(saved));
     expect(await repository.listMnemonics()).toHaveLength(2);
     await expect(
       repository.replaceMnemonics([
-        { version: 1, code: "AA", word: "重复一" },
-        { version: 1, code: "AA", word: "重复二" },
+        { version: 2, code: "AA", word: "重复一" },
+        { version: 2, code: "AA", word: "重复二" },
       ]),
     ).rejects.toThrow(/重复 code/);
+    await expect(
+      repository.replaceMnemonics([{
+        version: 2,
+        code: "DD",
+        word: "无效",
+        initialPronunciation: { pinyin: "lǜ", tone: 4 },
+      }]),
+    ).rejects.toThrow(/数据无效/);
     expect(await repository.listMnemonics()).toHaveLength(2);
   });
 
@@ -118,6 +137,28 @@ describe("BldLibraryRepository", () => {
     expect(
       await new BldLibraryRepository(factory, databaseName).listReviewCards(),
     ).toEqual([reviewed.card]);
+  });
+
+  it("keeps the mnemonic review card when pronunciation changes", async () => {
+    const repository = new BldLibraryRepository(
+      new IDBFactory(),
+      "bld-pronunciation-review-card",
+    );
+    await repository.saveMnemonic({ version: 2, code: "AB", word: "苹果" });
+    const reviewed = await repository.review(
+      "mnemonic",
+      "AB",
+      "good",
+      { requestRetention: 0.9, maximumIntervalDays: 36500 },
+    );
+    await repository.saveMnemonic({
+      version: 2,
+      code: "AB",
+      word: "苹果",
+      initialPronunciation: { pinyin: "ping", tone: 2 },
+    }, "AB");
+
+    expect(await repository.listReviewCards()).toEqual([reviewed.card]);
   });
 
   it("replaces a rating from the same occurrence without adding a review", async () => {
@@ -158,7 +199,7 @@ describe("BLD library normalization", () => {
   it("rejects entries from an unknown schema version", () => {
     expect(normalizeFormulaEntry({ ...formula(), version: 2 })).toBeNull();
     expect(
-      normalizeMnemonicEntry({ version: 2, code: "AB", word: "苹果" }),
+      normalizeMnemonicEntry({ version: 3, code: "AB", word: "苹果" }),
     ).toBeNull();
   });
 
@@ -173,7 +214,7 @@ describe("BLD library normalization", () => {
         word: "词",
         memoryLevel: -1,
       }),
-    ).toEqual({ version: 1, code: "AB", word: "词" });
+    ).toEqual({ version: 2, code: "AB", word: "词" });
   });
 
   it("normalizes mnemonic code and whitespace", () => {
@@ -184,6 +225,33 @@ describe("BLD library normalization", () => {
         word: "  苹果  ",
         memoryLevel: 9,
       }),
-    ).toEqual({ version: 1, code: "AB", word: "苹果" });
+    ).toEqual({ version: 2, code: "AB", word: "苹果" });
+  });
+
+  it("validates V2 pronunciation and formats tone marks", () => {
+    expect(normalizeMnemonicEntry({
+      version: 2,
+      code: "AB",
+      word: "旧记录",
+    })).toEqual({ version: 2, code: "AB", word: "旧记录" });
+    expect(normalizeMnemonicEntry({
+      version: 2,
+      code: "AB",
+      word: "苹果",
+      initialPronunciation: { pinyin: " PING ", tone: 2 },
+    })).toEqual({
+      version: 2,
+      code: "AB",
+      word: "苹果",
+      initialPronunciation: { pinyin: "ping", tone: 2 },
+    });
+    expect(normalizeMnemonicEntry({
+      version: 2,
+      code: "AB",
+      word: "苹果",
+      initialPronunciation: { pinyin: "ping" },
+    })).toBeNull();
+    expect(formatPinyin("ping", 2)).toBe("píng");
+    expect(formatPinyin("lv", 4)).toBe("lǜ");
   });
 });

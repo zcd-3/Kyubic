@@ -1,17 +1,14 @@
 import {
+  areSameBldPiece,
   CORNER_BUFFER_STICKERS,
   EDGE_BUFFER_STICKERS,
-  type BldSettingsV2,
+  type BldSettings,
 } from "../bld/bldTypes";
 import type { FormulaType } from "../bld/bldLibraryTypes";
 
-function samePiece(left: string, right: string): boolean {
-  return [...left].sort().join("") === [...right].sort().join("");
-}
-
 export function getBldLibraryLetters(
   type: FormulaType,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): string[] {
   const stickers: readonly string[] = type === "edge"
     ? EDGE_BUFFER_STICKERS
@@ -23,7 +20,7 @@ export function getBldLibraryLetters(
     ? settings.letters.edges
     : settings.letters.corners;
   return stickers
-    .filter((sticker) => !samePiece(sticker, buffer))
+    .filter((sticker) => !areSameBldPiece(sticker, buffer))
     .map((sticker) => letters[sticker])
     .sort();
 }
@@ -32,7 +29,7 @@ export function getLibraryCodes(letters: readonly string[]): string[] {
   return letters.flatMap((row) =>
     letters
       .filter((column) => column !== row)
-      .map((column) => `${row}${column}`)
+      .map((column) => `${column}${row}`)
   );
 }
 
@@ -82,7 +79,7 @@ export function LibraryBrowseTable({
             <tr key={row}>
               <th scope="row">{row}</th>
               {letters.map((column) => {
-                const code = `${row}${column}`;
+                const code = `${column}${row}`;
                 const diagonal = row === column;
                 return (
                   <td

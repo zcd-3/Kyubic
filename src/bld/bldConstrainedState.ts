@@ -6,7 +6,7 @@ import {
 import type {
   BldCodeLengthLimit,
   BldScrambleFilter,
-  BldSettingsV2,
+  BldSettings,
 } from "./bldTypes";
 
 type Parity = 0 | 1;
@@ -206,13 +206,10 @@ function buildOrbitState(
 export function createConstrainedBldState(
   kpuzzle: KPuzzle,
   filter: BldScrambleFilter,
-  settings: BldSettingsV2,
+  settings: BldSettings,
   limit: BldCodeLengthLimit,
   random: () => number = Math.random,
 ): KPattern {
-  if (limit === 0) {
-    throw new Error("受约束盲拧状态需要有效的 code 长度上限");
-  }
   const pair = chooseShapePair(filter, limit, random);
   const data = structuredClone(
     kpuzzle.defaultPattern().patternData,

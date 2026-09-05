@@ -1,6 +1,6 @@
 # Kyubic 功能流程
 
-> 本文描述 Kyubic v0.1.4 当前已经接线的行为，而不是未来目标设计。
+> 本文描述 Kyubic v0.1.5 当前已经接线的行为，而不是未来目标设计。
 >
 > Phase 1–6 基本功能均已完成，0.1.0 历史计划见
 > [`archive/PLAN_0.1.0.md`](archive/PLAN_0.1.0.md)。
@@ -79,7 +79,7 @@ stateDiagram-v2
 |---|---|---|
 | CFOP/BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
 | BLD 公式、交换子、联想词与 FSRS 复习卡 | `BldLibraryRepository` | IndexedDB |
-| CFOP 底色、BLD buffer/固定朝向/字母表、Manual、悬停与记忆推荐开关、FSRS 参数、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、悬停与记忆推荐开关、FSRS 参数、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
 | 当前 CFOP/BLD 方法、键盘/蓝牙输入、棱角筛选与 code 长度上限 | `SolvePreferenceRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
 | Moyu 命名设备档案与已验证 MAC | 蓝牙 identity 模块 | `localStorage` |
@@ -88,7 +88,8 @@ stateDiagram-v2
 现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
 本地数据；用户可见项目名为 Kyubic。`cube-pulse` IndexedDB 当前为 v3，包含
 `solve-records`、`bld-formulas`、`bld-mnemonics` 和 `bld-review-cards` 四个 store；
-升级不会重写历史记录。公式与联想词内容不再保存 `memoryLevel`，旧导入字段会被忽略。
+升级不会重写历史记录。联想词内容使用 V2，可选保存首字基础拼音与 1–4 声；V1 读取后保留
+缺失读音状态，旧 `memoryLevel` 字段仍会被忽略。
 
 生产构建由根 scope Service Worker 预缓存入口、JS/Worker chunk、CSS、图片、SVG、字体和
 wasm 资源。首次联网完成缓存后，断网冷启动仍可装载应用；用户记录继续由 IndexedDB 与
@@ -162,6 +163,7 @@ BLD 设置包含：
 
 - 可修改并重置为默认值的彳亍字母表；
 - 有方向的棱 buffer 与角 buffer；
+- 只保存和展示、尚未接入算法的棱叠加位与角叠加位，且不能与对应 buffer 属于同一物理块；
 - 固定的朝上颜色和相邻的朝前颜色；
 - 推荐 code 在打乱完成、观察结束或永不自动关闭。
 
@@ -372,16 +374,18 @@ Inspect、Execute、步数、TPS、状态。
 不会重复增加 `reps`。保存成功后当前按钮高亮；关闭任一显示开关只隐藏对应控件，不关闭推荐。
 
 打乱栏的 code 长度按二字母单元计数，而不是按字母 target 数计数：棱、角 target 数分别除以
-2 并向上取整后相加，理论上限为 8 + 5 = 13。
-长度限制采用最多 1000 次随机拒绝采样；未命中时 controller 将会话和持久化偏好重置为
-“不限制”，立即重新生成，避免极低上限让页面进入错误状态或反复卡住。
+2 并向上取整后相加，理论上限为 8 + 5 = 13。界面只提供 1–13，其中 1–12 走受约束状态
+构造，13 表示不限制并走普通随机路径。受限生成失败时 controller 将会话和持久化偏好改为
+13 并只重试一次；13 下再次失败会进入可重试的错误状态。
 
 两套资料库还提供原生表格浏览。公式浏览按当前 buffer 和玩家字母表显示棱 22×22 或角
-21×21 矩阵，有数据的格子只显示 SVG 勾选；联想词浏览固定使用当前棱编码的 22×22 矩阵。
+21×21 矩阵，有数据的格子只显示 SVG 勾选；联想词浏览固定使用当前棱编码的两张 22×22
+矩阵，分别编辑 word 与首字基础拼音/声调，并在读音格显示带调预览。
+矩阵 code 按“列字母 + 行字母”组成，例如 A 行 C 列对应 `CA`。
 玩家编码中不存在的字母不生成行列，对角组合灰置且不计入有效格或完成度；工具栏以原生
 进度条和整数百分比显示已填写有效格占比。
-联想词编辑先停留在窗口草稿中，保存时预先验证非空记录，再在 `bld-mnemonics` 的单个
-`readwrite` 事务中清空并重写；失败会保留草稿，成功后一次替换 App 内存数据。
+两张联想词矩阵共用记录草稿和快照，保存时组合并验证 word 与读音，再在 `bld-mnemonics`
+的单个 `readwrite` 事务中清空并重写；失败会保留草稿，成功后一次替换 App 内存数据。
 
 ### 8.2 PWA 离线与更新
 

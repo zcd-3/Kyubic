@@ -10,7 +10,10 @@ import {
   AppSettingsRepository,
   type SettingsStorage,
 } from "./appSettingsRepository";
-import { EDGE_BUFFER_STICKERS } from "../bld/bldTypes";
+import {
+  areSameBldPiece,
+  EDGE_BUFFER_STICKERS,
+} from "../bld/bldTypes";
 
 class MemoryStorage implements SettingsStorage {
   readonly values = new Map<string, string>();
@@ -30,6 +33,11 @@ describe("app settings", () => {
 
     expect(loaded).toEqual(DEFAULT_APP_SETTINGS);
     expect(loaded.display.manualScrambleButton).toBe(false);
+    expect(loaded.methods.bld).toMatchObject({
+      version: 3,
+      edgeFloatingPosition: "UB",
+      cornerFloatingPosition: "URB",
+    });
   });
 
   it("migrates V1/V2 settings without retaining AI", () => {
@@ -49,7 +57,7 @@ describe("app settings", () => {
         },
       }),
     ).toEqual({
-      version: 5,
+      version: 6,
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
@@ -84,7 +92,7 @@ describe("app settings", () => {
     });
   });
 
-  it("persists V5 display and independent BLD recommendation settings", () => {
+  it("persists V6 display and independent BLD recommendation settings", () => {
     const storage = new MemoryStorage();
     const repository = new AppSettingsRepository(storage);
     repository.save({
@@ -135,6 +143,34 @@ describe("app settings", () => {
     });
   });
 
+  it("loads V5 settings and fills the new floating positions", () => {
+    const storage = new MemoryStorage();
+    const legacy = structuredClone(DEFAULT_APP_SETTINGS) as unknown as {
+      version: number;
+      methods: {
+        bld: Record<string, unknown>;
+      };
+    };
+    legacy.version = 5;
+    legacy.methods.bld.version = 2;
+    legacy.methods.bld.edgeBuffer = "FU";
+    delete legacy.methods.bld.edgeFloatingPosition;
+    delete legacy.methods.bld.cornerFloatingPosition;
+    storage.values.set("cube-pulse.settings.v5", JSON.stringify(legacy));
+
+    expect(new AppSettingsRepository(storage).load()).toMatchObject({
+      version: 6,
+      methods: {
+        bld: {
+          version: 3,
+          edgeBuffer: "FU",
+          edgeFloatingPosition: "UB",
+          cornerFloatingPosition: "URB",
+        },
+      },
+    });
+  });
+
   it("falls back when persisted JSON or a letter column is invalid", () => {
     const storage = new MemoryStorage();
     storage.values.set(APP_SETTINGS_STORAGE_KEY, "{broken");
@@ -175,6 +211,28 @@ describe("app settings", () => {
     );
   });
 
+  it("compares BLD positions by physical piece", () => {
+    expect(areSameBldPiece("UB", "BU")).toBe(true);
+    expect(areSameBldPiece("URB", "RBU")).toBe(true);
+    expect(areSameBldPiece("URB", "BUR")).toBe(true);
+    expect(areSameBldPiece("UB", "UF")).toBe(false);
+  });
+
+  it("persists valid floating positions", () => {
+    const storage = new MemoryStorage();
+    const custom = structuredClone(DEFAULT_APP_SETTINGS);
+    custom.methods.bld.edgeFloatingPosition = "UR";
+    custom.methods.bld.cornerFloatingPosition = "UBL";
+
+    const repository = new AppSettingsRepository(storage);
+    repository.save(custom);
+
+    expect(repository.load().methods.bld).toMatchObject({
+      edgeFloatingPosition: "UR",
+      cornerFloatingPosition: "UBL",
+    });
+  });
+
   it("repairs invalid colors, orientation and close time", () => {
     const normalized = normalizeAppSettings({
       version: 3,
@@ -194,6 +252,19 @@ describe("app settings", () => {
     expect(normalized.display.bldRecommendedCodeCloseTime).toBe(
       "scramble-complete",
     );
+  });
+
+  it("repairs invalid floating positions", () => {
+    const custom = structuredClone(DEFAULT_APP_SETTINGS) as unknown as {
+      methods: { bld: Record<string, unknown> };
+    };
+    custom.methods.bld.edgeFloatingPosition = "invalid";
+    custom.methods.bld.cornerFloatingPosition = "UBR";
+
+    expect(normalizeAppSettings(custom).methods.bld).toMatchObject({
+      edgeFloatingPosition: "UB",
+      cornerFloatingPosition: "URB",
+    });
   });
 
   it("repairs a formula hover setting with no selected content", () => {

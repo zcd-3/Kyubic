@@ -24,7 +24,7 @@ export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV2 = {
   method: "cfop",
   inputMode: "keyboard",
   bldFilter: "none",
-  bldCodeLengthLimit: 0,
+  bldCodeLengthLimit: 13,
 };
 
 type SolvePreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -42,6 +42,9 @@ function normalizeSolvePreferences(value: unknown): SolvePreferencesV2 {
     value && typeof value === "object"
       ? (value as Partial<SolvePreferencesV2>)
       : {};
+  const storedCodeLength = (candidate as {
+    bldCodeLengthLimit?: unknown;
+  }).bldCodeLengthLimit;
   return {
     version: 2,
     method:
@@ -58,12 +61,12 @@ function normalizeSolvePreferences(value: unknown): SolvePreferencesV2 {
       candidate.bldFilter === "corners-solved"
         ? candidate.bldFilter
         : DEFAULT_SOLVE_PREFERENCES.bldFilter,
-    bldCodeLengthLimit:
-      candidate.bldCodeLengthLimit === 0 ||
-      BLD_CODE_LENGTH_LIMITS.includes(
-        candidate.bldCodeLengthLimit as (typeof BLD_CODE_LENGTH_LIMITS)[number],
+    bldCodeLengthLimit: storedCodeLength === 0
+      ? 13
+      : BLD_CODE_LENGTH_LIMITS.includes(
+        storedCodeLength as (typeof BLD_CODE_LENGTH_LIMITS)[number],
       )
-        ? candidate.bldCodeLengthLimit as BldCodeLengthLimit
+        ? storedCodeLength as BldCodeLengthLimit
         : DEFAULT_SOLVE_PREFERENCES.bldCodeLengthLimit,
   };
 }

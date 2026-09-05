@@ -6,7 +6,7 @@ import {
 } from "./bldTypes";
 import type {
   BldLetterScheme,
-  BldSettingsV2,
+  BldSettings,
   BldSolveCode,
   CornerBufferSticker,
   EdgeBufferSticker,
@@ -301,7 +301,7 @@ export function isDefaultBldLetterScheme(
 export function detectBldTransitionCode(
   before: CubeState,
   after: CubeState,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): BldTransitionCode | null {
   const beforeEdges = before.patternData.EDGES as OrbitPatternData;
   const afterEdges = after.patternData.EDGES as OrbitPatternData;
@@ -346,7 +346,7 @@ function formatPairs(code: readonly string[]): string {
 
 export function encodeBldState(
   state: CubeState,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): BldSolveCode {
   const edgeTargets = orbitTargets(
     state.patternData.EDGES as OrbitPatternData,
@@ -392,7 +392,7 @@ export function encodeBldState(
 
 export async function encodeBldScramble(
   scramble: string,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): Promise<BldSolveCode> {
   const kpuzzle = await puzzles["3x3x3"].kpuzzle();
   return encodeBldState(

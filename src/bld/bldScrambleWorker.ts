@@ -17,7 +17,10 @@ import {
   scoreBldRecommendation,
   selectWeightedCandidate,
 } from "./bldRecommendation";
-import type { GeneratedBldScramble } from "./bldTypes";
+import {
+  isRestrictedBldCodeLength,
+  type GeneratedBldScramble,
+} from "./bldTypes";
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 const MAX_ATTEMPTS = 1000;
@@ -30,7 +33,7 @@ async function generate(
   const recommendation = request.recommendation;
   const candidateTarget = recommendation ? RECOMMENDATION_CANDIDATES : 1;
 
-  if (request.codeLengthLimit > 0) {
+  if (isRestrictedBldCodeLength(request.codeLengthLimit)) {
     const candidates = Array.from(
       { length: candidateTarget },
       () => {

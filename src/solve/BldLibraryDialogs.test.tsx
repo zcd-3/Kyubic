@@ -29,6 +29,34 @@ describe("BLD library dialogs", () => {
     expect(cornerCodes.some((code) => code[0] === code[1])).toBe(false);
   });
 
+  it("builds matrix codes as column plus row", () => {
+    const letters = ["A", "B", "C"];
+    const html = renderToStaticMarkup(
+      <LibraryBrowseTable
+        label="测试资料表"
+        letters={letters}
+        renderCell={(code) => <input aria-label={code} />}
+      />,
+    );
+    const firstRow = html.match(
+      /<tbody><tr><th scope="row">A<\/th>(.*?)<\/tr>/,
+    )?.[1];
+
+    expect(getLibraryCodes(letters)).toEqual([
+      "BA",
+      "CA",
+      "AB",
+      "CB",
+      "AC",
+      "BC",
+    ]);
+    expect(firstRow).toContain('aria-label="BA"');
+    expect(firstRow).toContain('aria-label="CA"');
+    expect(firstRow!.indexOf('aria-label="BA"')).toBeLessThan(
+      firstRow!.indexOf('aria-label="CA"'),
+    );
+  });
+
   it("renders completion as a progress bar and percentage", () => {
     const html = renderToStaticMarkup(
       <LibraryCompletionProgress completed={231} total={462} />,
@@ -109,7 +137,12 @@ describe("BLD library dialogs", () => {
   it("prefills a mnemonic quick-add request", () => {
     const html = renderToStaticMarkup(
       <MnemonicLibraryDialog
-        entries={[{ version: 1, code: "CD", word: "测试联想词" }]}
+        entries={[{
+          version: 2,
+          code: "CD",
+          word: "测试联想词",
+          initialPronunciation: { pinyin: "ce", tone: 4 },
+        }]}
         settings={DEFAULT_BLD_SETTINGS}
         prefill="CD"
         onSave={vi.fn()}
@@ -124,6 +157,8 @@ describe("BLD library dialogs", () => {
     expect(html).toContain("导出");
     expect(html).toContain('value="CD"');
     expect(html).toContain("测试联想词");
+    expect(html).toContain("首字拼音");
+    expect(html).toContain("cè");
     expect(html).not.toContain(">查询</button>");
   });
 });

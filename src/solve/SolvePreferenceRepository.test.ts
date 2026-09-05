@@ -70,7 +70,24 @@ describe("solve preference persistence", () => {
       method: "bld",
       inputMode: "keyboard",
       bldFilter: "edges-solved",
-      bldCodeLengthLimit: 0,
+      bldCodeLengthLimit: 13,
     });
+  });
+
+  it("maps the former unlimited sentinel to 13", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(
+      SOLVE_PREFERENCE_STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        method: "bld",
+        inputMode: "keyboard",
+        bldFilter: "none",
+        bldCodeLengthLimit: 0,
+      }),
+    );
+
+    expect(new SolvePreferenceRepository(storage).load().bldCodeLengthLimit)
+      .toBe(13);
   });
 });

@@ -1,9 +1,10 @@
 import {
+  areSameBldPiece,
   CORNER_BUFFER_STICKERS,
   EDGE_BUFFER_STICKERS,
   type CornerBufferSticker,
   type EdgeBufferSticker,
-  type BldSettingsV2,
+  type BldSettings,
 } from "./bldTypes";
 
 export type FormulaType = "edge" | "corner";
@@ -26,20 +27,30 @@ export interface MnemonicEntryV1 {
   word: string;
 }
 
+export type MnemonicTone = 1 | 2 | 3 | 4;
+
+export interface InitialPronunciation {
+  pinyin: string;
+  tone: MnemonicTone;
+}
+
+export interface MnemonicEntryV2 {
+  version: 2;
+  code: string;
+  word: string;
+  initialPronunciation?: InitialPronunciation;
+}
+
 export interface FormulaExportV1 {
   schema: "kyubic.bld-formulas";
   version: 1;
   items: FormulaEntryV1[];
 }
 
-export interface MnemonicExportV1 {
+export interface MnemonicExportV2 {
   schema: "kyubic.bld-mnemonics";
-  version: 1;
-  items: MnemonicEntryV1[];
-}
-
-function samePiece(left: string, right: string): boolean {
-  return [...left].sort().join("") === [...right].sort().join("");
+  version: 2;
+  items: MnemonicEntryV2[];
 }
 
 export function formulaKey(
@@ -50,7 +61,7 @@ export function formulaKey(
 
 export function formulaDisplayCode(
   entry: FormulaEntryV1,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): string | null {
   const currentBuffer = entry.type === "edge"
     ? settings.edgeBuffer
@@ -90,7 +101,7 @@ export function normalizeFormulaEntry(
       (target) =>
         typeof target !== "string" ||
         !(stickers as readonly string[]).includes(target) ||
-        samePiece(target, candidate.buffer as string),
+        areSameBldPiece(target, candidate.buffer as string),
     ) ||
     typeof candidate.algorithm !== "string" ||
     candidate.algorithm.trim() === "" ||
@@ -115,11 +126,16 @@ export function normalizeMnemonicCode(value: string): string {
 
 export function normalizeMnemonicEntry(
   value: unknown,
-): MnemonicEntryV1 | null {
+): MnemonicEntryV2 | null {
   if (!value || typeof value !== "object") {
     return null;
   }
-  const candidate = value as Partial<MnemonicEntryV1>;
+  const candidate = value as {
+    version?: unknown;
+    code?: unknown;
+    word?: unknown;
+    initialPronunciation?: unknown;
+  };
   const code = typeof candidate.code === "string"
     ? normalizeMnemonicCode(candidate.code)
     : "";
@@ -127,15 +143,76 @@ export function normalizeMnemonicEntry(
     ? candidate.word.trim()
     : "";
   if (
-    candidate.version !== 1 ||
+    (candidate.version !== 1 && candidate.version !== 2) ||
     !/^[A-Z]{2}$/.test(code) ||
     !word
   ) {
     return null;
   }
-  return {
-    version: 1,
+  const base: MnemonicEntryV2 = {
+    version: 2,
     code,
     word,
   };
+  if (candidate.version === 1) {
+    return base;
+  }
+  if (candidate.initialPronunciation === undefined) {
+    return base;
+  }
+  const pronunciation = normalizeInitialPronunciation(
+    candidate.initialPronunciation,
+  );
+  return pronunciation
+    ? { ...base, initialPronunciation: pronunciation }
+    : null;
+}
+
+export function normalizeInitialPronunciation(
+  value: unknown,
+): InitialPronunciation | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const candidate = value as Partial<InitialPronunciation>;
+  const pinyin = typeof candidate.pinyin === "string"
+    ? candidate.pinyin.trim().toLowerCase()
+    : "";
+  if (
+    !/^[a-z]+$/.test(pinyin) ||
+    ![1, 2, 3, 4].includes(candidate.tone as number)
+  ) {
+    return null;
+  }
+  return { pinyin, tone: candidate.tone as MnemonicTone };
+}
+
+const TONE_MARKS: Readonly<Record<string, string>> = {
+  a: "āáǎà",
+  e: "ēéěè",
+  i: "īíǐì",
+  o: "ōóǒò",
+  u: "ūúǔù",
+  ü: "ǖǘǚǜ",
+};
+
+export function formatPinyin(
+  pinyin: string,
+  tone: MnemonicTone,
+): string {
+  const syllable = pinyin.toLowerCase().replaceAll("v", "ü");
+  const markIndex = syllable.indexOf("a") >= 0
+    ? syllable.indexOf("a")
+    : syllable.indexOf("e") >= 0
+      ? syllable.indexOf("e")
+      : syllable.includes("ou")
+        ? syllable.indexOf("o")
+        : Math.max(...[...syllable].map(
+            (letter, index) => TONE_MARKS[letter] ? index : -1,
+          ));
+  if (markIndex < 0) {
+    return syllable;
+  }
+  const vowel = syllable[markIndex];
+  return `${syllable.slice(0, markIndex)}${TONE_MARKS[vowel][tone - 1]}${syllable.slice(markIndex + 1)}`;
 }

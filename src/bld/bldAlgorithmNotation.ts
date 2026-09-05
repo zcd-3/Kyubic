@@ -3,7 +3,7 @@ import { experimentalCountMoves } from "cubing/notation";
 import { puzzles } from "cubing/puzzles";
 import { encodeBldState } from "./bldEncoder";
 import type {
-  BldSettingsV2,
+  BldSettings,
   CornerBufferSticker,
   EdgeBufferSticker,
 } from "./bldTypes";
@@ -175,7 +175,7 @@ export function formulaToCommutator(
 export function codeToHardCode(
   type: FormulaType,
   rawCode: string,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): [EdgeBufferSticker, EdgeBufferSticker] |
   [CornerBufferSticker, CornerBufferSticker] {
   const code = rawCode.replace(/\s/g, "").toUpperCase();
@@ -254,7 +254,7 @@ async function normalizeAlgorithms(
 async function validateTargets(
   entry: FormulaEntryV1,
   alg: Alg,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): Promise<void> {
   const kpuzzle = await puzzles["3x3x3"].kpuzzle();
   const solved = kpuzzle.defaultPattern();
@@ -292,7 +292,7 @@ export async function createFormulaEntry({
   code: string;
   algorithm: string;
   commutator: string;
-  settings: BldSettingsV2;
+  settings: BldSettings;
 }): Promise<FormulaEntryV1> {
   const hardCode = codeToHardCode(type, code, settings);
   const normalized = await normalizeAlgorithms(algorithm, commutator);
@@ -310,7 +310,7 @@ export async function createFormulaEntry({
 
 export async function validateImportedFormula(
   entry: FormulaEntryV1,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): Promise<FormulaEntryV1> {
   const importedSettings = structuredClone(settings);
   if (entry.type === "edge") {

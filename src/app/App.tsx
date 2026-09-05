@@ -11,7 +11,7 @@ import { BldLibraryRepository } from "../bld/BldLibraryRepository";
 import {
   formulaKey,
   type FormulaEntryV1,
-  type MnemonicEntryV1,
+  type MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
   BldReviewCardV1,
@@ -20,7 +20,7 @@ import type {
 import { createBldRecommendationSnapshot } from "../bld/bldRecommendation";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV5,
+  type AppSettingsV6,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -67,7 +67,7 @@ export function App(): React.JSX.Element {
     bldLibraryRepositoryRef.current = new BldLibraryRepository();
   }
   const [formulaEntries, setFormulaEntries] = useState<FormulaEntryV1[]>([]);
-  const [mnemonicEntries, setMnemonicEntries] = useState<MnemonicEntryV1[]>([]);
+  const [mnemonicEntries, setMnemonicEntries] = useState<MnemonicEntryV2[]>([]);
   const [reviewCards, setReviewCards] = useState<BldReviewCardV1[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryDialog, setLibraryDialog] = useState<
@@ -79,7 +79,7 @@ export function App(): React.JSX.Element {
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV5>(() =>
+  const [settings, setSettings] = useState<AppSettingsV6>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -96,7 +96,7 @@ export function App(): React.JSX.Element {
         method: "cfop",
         inputMode: "keyboard",
         bldFilter: "none",
-        bldCodeLengthLimit: 0,
+        bldCodeLengthLimit: 13,
       },
     );
   const [records, setRecords] = useState<SolveRecord[]>([]);
@@ -242,8 +242,8 @@ export function App(): React.JSX.Element {
                 solvePreferenceRepositoryRef.current?.save({
                   ...current,
                   version: 2,
-                  bldCodeLengthLimit: 0,
-                }) ?? { ...current, bldCodeLengthLimit: 0 },
+                  bldCodeLengthLimit: 13,
+                }) ?? { ...current, bldCodeLengthLimit: 13 },
               );
             },
           },
@@ -415,7 +415,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV5,
+    nextSettings: AppSettingsV6,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
@@ -480,7 +480,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveMnemonicEntry = async (
-    entry: MnemonicEntryV1,
+    entry: MnemonicEntryV2,
     previousKey?: string,
   ): Promise<void> => {
     await bldLibraryRepositoryRef.current!.saveMnemonic(entry, previousKey);
@@ -508,7 +508,7 @@ export function App(): React.JSX.Element {
   };
 
   const importMnemonicEntries = async (
-    entries: MnemonicEntryV1[],
+    entries: MnemonicEntryV2[],
   ): Promise<void> => {
     await bldLibraryRepositoryRef.current!.importMnemonics(entries);
     setMnemonicEntries((current) => {
@@ -521,8 +521,8 @@ export function App(): React.JSX.Element {
   };
 
   const replaceMnemonicEntries = async (
-    entries: MnemonicEntryV1[],
-  ): Promise<MnemonicEntryV1[]> => {
+    entries: MnemonicEntryV2[],
+  ): Promise<MnemonicEntryV2[]> => {
     const saved = await bldLibraryRepositoryRef.current!.replaceMnemonics(
       entries,
     );

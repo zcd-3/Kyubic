@@ -12,7 +12,7 @@ import {
   normalizeFormulaEntry,
   normalizeMnemonicEntry,
   type FormulaEntryV1,
-  type MnemonicEntryV1,
+  type MnemonicEntryV2,
 } from "./bldLibraryTypes";
 import {
   bldReviewCardId,
@@ -60,7 +60,7 @@ export class BldLibraryRepository {
       .map((entry) => structuredClone(entry));
   }
 
-  async listMnemonics(): Promise<MnemonicEntryV1[]> {
+  async listMnemonics(): Promise<MnemonicEntryV2[]> {
     const database = await this.openDatabase();
     const values = await requestResult(
       database
@@ -70,7 +70,7 @@ export class BldLibraryRepository {
     );
     return values
       .map(normalizeMnemonicEntry)
-      .filter((entry): entry is MnemonicEntryV1 => entry !== null)
+      .filter((entry): entry is MnemonicEntryV2 => entry !== null)
       .map((entry) => structuredClone(entry));
   }
 
@@ -144,7 +144,7 @@ export class BldLibraryRepository {
   }
 
   async saveMnemonic(
-    entry: MnemonicEntryV1,
+    entry: MnemonicEntryV2,
     previousKey?: string,
   ): Promise<void> {
     const normalized = normalizeMnemonicEntry(entry);
@@ -161,13 +161,13 @@ export class BldLibraryRepository {
   }
 
   async replaceMnemonics(
-    entries: readonly MnemonicEntryV1[],
-  ): Promise<MnemonicEntryV1[]> {
+    entries: readonly MnemonicEntryV2[],
+  ): Promise<MnemonicEntryV2[]> {
     const normalized = entries.map((entry) => normalizeMnemonicEntry(entry));
     if (normalized.some((entry) => entry === null)) {
       throw new Error("联想词数据无效");
     }
-    const prepared = normalized as MnemonicEntryV1[];
+    const prepared = normalized as MnemonicEntryV2[];
     const keys = new Set(prepared.map((entry) => entry.code));
     if (keys.size !== prepared.length) {
       throw new Error("联想词包含重复 code");
@@ -192,7 +192,7 @@ export class BldLibraryRepository {
     );
   }
 
-  async importMnemonics(entries: readonly MnemonicEntryV1[]): Promise<void> {
+  async importMnemonics(entries: readonly MnemonicEntryV2[]): Promise<void> {
     await this.importEntries(
       BLD_MNEMONIC_STORE,
       entries.map((entry) => [entry.code, entry] as const),

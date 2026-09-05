@@ -47,7 +47,7 @@ describe("BLD recommendation scoring", () => {
     const snapshot = createBldRecommendationSnapshot(
       { formulaEnabled: true, mnemonicEnabled: true },
       [formula],
-      [{ version: 1, code: "AB", word: "测试" }],
+      [{ version: 2, code: "AB", word: "测试" }],
       [reviewedFormula],
       now,
     );

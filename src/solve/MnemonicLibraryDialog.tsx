@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  formatPinyin,
+  normalizeInitialPronunciation,
   normalizeMnemonicCode,
   normalizeMnemonicEntry,
-  type MnemonicEntryV1,
-  type MnemonicExportV1,
+  type MnemonicEntryV2,
+  type MnemonicExportV2,
+  type MnemonicTone,
 } from "../bld/bldLibraryTypes";
 import {
   datedJsonFilename,
@@ -15,12 +18,24 @@ import {
   LibraryBrowseTable,
   LibraryCompletionProgress,
 } from "./LibraryBrowseTable";
-import type { BldSettingsV2 } from "../bld/bldTypes";
+import type { BldSettings } from "../bld/bldTypes";
 
-function wordsFromEntries(
-  entries: readonly MnemonicEntryV1[],
-): Record<string, string> {
-  return Object.fromEntries(entries.map((entry) => [entry.code, entry.word]));
+type ToneDraft = "" | MnemonicTone;
+
+interface MnemonicDraft {
+  word: string;
+  pinyin: string;
+  tone: ToneDraft;
+}
+
+function draftsFromEntries(
+  entries: readonly MnemonicEntryV2[],
+): Record<string, MnemonicDraft> {
+  return Object.fromEntries(entries.map((entry) => [entry.code, {
+    word: entry.word,
+    pinyin: entry.initialPronunciation?.pinyin ?? "",
+    tone: entry.initialPronunciation?.tone ?? "",
+  }]));
 }
 
 export function MnemonicLibraryDialog({
@@ -33,13 +48,13 @@ export function MnemonicLibraryDialog({
   onReplace,
   onCancel,
 }: {
-  entries: readonly MnemonicEntryV1[];
-  settings: BldSettingsV2;
+  entries: readonly MnemonicEntryV2[];
+  settings: BldSettings;
   prefill?: string;
   loadError?: string | null;
-  onSave(entry: MnemonicEntryV1, previousKey?: string): Promise<void>;
-  onImport(entries: MnemonicEntryV1[]): Promise<void>;
-  onReplace(entries: MnemonicEntryV1[]): Promise<MnemonicEntryV1[]>;
+  onSave(entry: MnemonicEntryV2, previousKey?: string): Promise<void>;
+  onImport(entries: MnemonicEntryV2[]): Promise<void>;
+  onReplace(entries: MnemonicEntryV2[]): Promise<MnemonicEntryV2[]>;
   onCancel(): void;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -47,13 +62,15 @@ export function MnemonicLibraryDialog({
   const wordRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState(prefill ?? "");
   const [word, setWord] = useState("");
+  const [pinyin, setPinyin] = useState("");
+  const [tone, setTone] = useState<ToneDraft>("");
   const [editingKey, setEditingKey] = useState<string | undefined>();
   const [queryCode, setQueryCode] = useState(prefill ?? "");
   const [message, setMessage] = useState<string | null>(loadError ?? null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"manage" | "browse">("manage");
-  const [browseDraft, setBrowseDraft] = useState<Record<string, string>>({});
-  const [browseSnapshot, setBrowseSnapshot] = useState<Record<string, string>>({});
+  const [browseDraft, setBrowseDraft] = useState<Record<string, MnemonicDraft>>({});
+  const [browseSnapshot, setBrowseSnapshot] = useState<Record<string, MnemonicDraft>>({});
   const entryByCode = useMemo(
     () => new Map(entries.map((entry) => [entry.code, entry])),
     [entries],
@@ -71,8 +88,8 @@ export function MnemonicLibraryDialog({
       ...Object.keys(browseSnapshot),
     ])].some(
       (cellCode) =>
-        (browseDraft[cellCode] ?? "") !==
-        (browseSnapshot[cellCode] ?? ""),
+        JSON.stringify(browseDraft[cellCode] ?? null) !==
+        JSON.stringify(browseSnapshot[cellCode] ?? null),
     ),
     [browseDraft, browseSnapshot],
   );
@@ -86,7 +103,7 @@ export function MnemonicLibraryDialog({
   );
   const completedBrowseCodes = useMemo(
     () => browseCodes.filter(
-      (cellCode) => (browseDraft[cellCode] ?? "").trim(),
+      (cellCode) => (browseDraft[cellCode]?.word ?? "").trim(),
     ).length,
     [browseCodes, browseDraft],
   );
@@ -101,6 +118,8 @@ export function MnemonicLibraryDialog({
   const resetForm = (): void => {
     setCode(prefill ?? "");
     setWord("");
+    setPinyin("");
+    setTone("");
     setEditingKey(undefined);
   };
 
@@ -114,11 +133,26 @@ export function MnemonicLibraryDialog({
   };
 
   const openBrowse = (): void => {
-    const words = wordsFromEntries(entries);
-    setBrowseDraft(words);
-    setBrowseSnapshot(words);
+    const drafts = draftsFromEntries(entries);
+    setBrowseDraft(drafts);
+    setBrowseSnapshot(drafts);
     setMessage(null);
     setView("browse");
+  };
+
+  const updateBrowseDraft = (
+    cellCode: string,
+    patch: Partial<MnemonicDraft>,
+  ): void => {
+    setBrowseDraft((current) => ({
+      ...current,
+      [cellCode]: {
+        word: current[cellCode]?.word ?? "",
+        pinyin: current[cellCode]?.pinyin ?? "",
+        tone: current[cellCode]?.tone ?? "",
+        ...patch,
+      },
+    }));
   };
 
   const saveBrowse = async (): Promise<void> => {
@@ -126,26 +160,53 @@ export function MnemonicLibraryDialog({
     setMessage(null);
     try {
       const replacements = Object.entries(browseDraft).flatMap(
-        ([cellCode, draftWord]) => {
-          const nextWord = draftWord.trim();
+        ([cellCode, draft]) => {
+          const nextWord = draft.word.trim();
+          const hasPinyin = Boolean(draft.pinyin.trim());
+          const hasTone = draft.tone !== "";
           if (!nextWord) {
+            if (
+              (hasPinyin || hasTone) &&
+              !browseSnapshot[cellCode]?.word.trim()
+            ) {
+              throw new Error(`${cellCode} 有读音但没有联想词`);
+            }
             return [];
           }
+          const legacyWithoutPronunciation = Boolean(
+            browseSnapshot[cellCode]?.word.trim() &&
+            !browseSnapshot[cellCode]?.pinyin &&
+            browseSnapshot[cellCode]?.tone === "",
+          );
+          if (!hasPinyin && !hasTone && !legacyWithoutPronunciation) {
+            throw new Error(`${cellCode} 必须填写首字拼音和声调`);
+          }
+          if (hasPinyin !== hasTone) {
+            throw new Error(`${cellCode} 的首字拼音和声调必须同时填写`);
+          }
           const entry = normalizeMnemonicEntry({
-            version: 1,
+            version: 2,
             code: cellCode,
             word: nextWord,
+            ...(hasPinyin && hasTone
+              ? {
+                  initialPronunciation: {
+                    pinyin: draft.pinyin,
+                    tone: draft.tone,
+                  },
+                }
+              : {}),
           });
           if (!entry) {
-            throw new Error(`${cellCode} 的联想词无效`);
+            throw new Error(`${cellCode} 的联想词或首字读音无效`);
           }
           return [entry];
         }
       ).sort((left, right) => left.code.localeCompare(right.code));
       const saved = await onReplace(replacements);
-      const words = wordsFromEntries(saved);
-      setBrowseDraft(words);
-      setBrowseSnapshot(words);
+      const drafts = draftsFromEntries(saved);
+      setBrowseDraft(drafts);
+      setBrowseSnapshot(drafts);
       setMessage(`已保存 ${saved.length} 条联想词`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "无法保存联想词库");
@@ -166,12 +227,12 @@ export function MnemonicLibraryDialog({
       if (
         (parsed.schema !== "kyubic.bld-mnemonics" &&
           parsed.schema !== "kyubey.bld-mnemonics") ||
-        parsed.version !== 1 ||
+        (parsed.version !== 1 && parsed.version !== 2) ||
         !Array.isArray(parsed.items)
       ) {
         throw new Error("不是有效的 Kyubic 联想词库文件");
       }
-      const normalized: MnemonicEntryV1[] = [];
+      const normalized: MnemonicEntryV2[] = [];
       const keys = new Set<string>();
       for (const item of parsed.items) {
         const entry = normalizeMnemonicEntry(item);
@@ -206,6 +267,50 @@ export function MnemonicLibraryDialog({
     }
   };
 
+  const submitEntry = async (): Promise<void> => {
+    const hasPinyin = Boolean(pinyin.trim());
+    const hasTone = tone !== "";
+    const existingMayStayEmpty = Boolean(
+      editingKey && !entryByCode.get(editingKey)?.initialPronunciation,
+    );
+    if (!hasPinyin && !hasTone && !existingMayStayEmpty) {
+      setMessage("新增联想词必须填写首字拼音和声调");
+      return;
+    }
+    if (hasPinyin !== hasTone) {
+      setMessage("首字拼音和声调必须同时填写");
+      return;
+    }
+    const pronunciation = hasPinyin && hasTone
+      ? normalizeInitialPronunciation({ pinyin, tone })
+      : null;
+    if (hasPinyin && !pronunciation) {
+      setMessage("首字拼音只能包含英文字母，声调必须为 1–4");
+      return;
+    }
+    const entry = normalizeMnemonicEntry({
+      version: 2,
+      code,
+      word,
+      ...(pronunciation ? { initialPronunciation: pronunciation } : {}),
+    });
+    if (!entry) {
+      setMessage("code 必须是两个字母，word 不能为空");
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      await onSave(entry, editingKey);
+      setMessage(editingKey ? "联想词已更新" : "联想词已新增");
+      resetForm();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "无法保存联想词");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <dialog
       className={`library-dialog mnemonic-library-dialog ${view === "browse" ? "is-browsing" : ""}`}
@@ -223,7 +328,7 @@ export function MnemonicLibraryDialog({
             <>
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void importFile(file); }} />
               <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>导入</button>
-              <button type="button" disabled={busy} onClick={() => downloadJson(datedJsonFilename("kyubic-bld-mnemonics"), { schema: "kyubic.bld-mnemonics", version: 1, items: [...entries] } satisfies MnemonicExportV1)}>导出</button>
+              <button type="button" disabled={busy} onClick={() => downloadJson(datedJsonFilename("kyubic-bld-mnemonics"), { schema: "kyubic.bld-mnemonics", version: 2, items: [...entries] } satisfies MnemonicExportV2)}>导出</button>
               <button type="button" onClick={openBrowse}>浏览</button>
             </>
           ) : (
@@ -255,43 +360,110 @@ export function MnemonicLibraryDialog({
               <span>{browseDirty ? "有未保存修改" : "所有修改已保存"}</span>
             </div>
           </div>
-          <LibraryBrowseTable
-            label="联想词一览"
-            letters={browseLetters}
-            renderCell={(cellCode) => (
-              <input
-                aria-label={`${cellCode} 联想词`}
-                value={browseDraft[cellCode] ?? ""}
-                onChange={(event) => {
-                  const nextWord = event.currentTarget.value;
-                  setBrowseDraft((current) => ({
-                    ...current,
-                    [cellCode]: nextWord,
-                  }));
-                }}
-              />
-            )}
-          />
+          <section className="mnemonic-browse-section">
+            <h4>联想词</h4>
+            <LibraryBrowseTable
+              label="联想词"
+              letters={browseLetters}
+              renderCell={(cellCode) => (
+                <input
+                  aria-label={`${cellCode} 联想词`}
+                  value={browseDraft[cellCode]?.word ?? ""}
+                  onChange={(event) => updateBrowseDraft(
+                    cellCode,
+                    { word: event.currentTarget.value },
+                  )}
+                />
+              )}
+            />
+          </section>
+          <section className="mnemonic-browse-section pronunciation-browser">
+            <h4>首字读音</h4>
+            <LibraryBrowseTable
+              label="首字读音"
+              letters={browseLetters}
+              renderCell={(cellCode) => {
+                const draft = browseDraft[cellCode] ?? {
+                  word: "",
+                  pinyin: "",
+                  tone: "",
+                };
+                const pronunciation = draft.pinyin && draft.tone
+                  ? normalizeInitialPronunciation({
+                      pinyin: draft.pinyin,
+                      tone: draft.tone,
+                    })
+                  : null;
+                return (
+                  <div className="mnemonic-pronunciation-cell">
+                    <input
+                      aria-label={`${cellCode} 首字拼音`}
+                      value={draft.pinyin}
+                      spellCheck={false}
+                      onChange={(event) => updateBrowseDraft(
+                        cellCode,
+                        { pinyin: event.currentTarget.value },
+                      )}
+                    />
+                    <select
+                      aria-label={`${cellCode} 声调`}
+                      value={draft.tone}
+                      onChange={(event) => updateBrowseDraft(
+                        cellCode,
+                        {
+                          tone: event.currentTarget.value
+                            ? Number(event.currentTarget.value) as MnemonicTone
+                            : "",
+                        },
+                      )}
+                    >
+                      <option value="">—</option>
+                      {[1, 2, 3, 4].map((value) => (
+                        <option key={value} value={value}>{value}</option>
+                      ))}
+                    </select>
+                    <span aria-hidden="true">
+                      {pronunciation
+                        ? formatPinyin(pronunciation.pinyin, pronunciation.tone)
+                        : "—"}
+                    </span>
+                  </div>
+                );
+              }}
+            />
+          </section>
         </section>
       ) : (
       <div className="library-dialog-grid">
         <form className="library-editor" onSubmit={(event) => {
           event.preventDefault();
-          const entry = normalizeMnemonicEntry({ version: 1, code, word });
-          if (!entry) {
-            setMessage("code 必须是两个字母，word 不能为空");
-            return;
-          }
-          setBusy(true);
-          setMessage(null);
-          void onSave(entry, editingKey).then(() => {
-            setMessage(editingKey ? "联想词已更新" : "联想词已新增");
-            resetForm();
-          }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "无法保存联想词")).finally(() => setBusy(false));
+          void submitEntry();
         }}>
           <h3>{editingKey ? "编辑联想词" : "新增联想词"}</h3>
           <label><span>code</span><input value={code} maxLength={4} spellCheck={false} onChange={(event) => setCode(event.currentTarget.value.toUpperCase())} /></label>
           <label><span>word</span><input ref={wordRef} value={word} onChange={(event) => setWord(event.currentTarget.value)} /></label>
+          <label><span>首字拼音</span><input value={pinyin} spellCheck={false} onChange={(event) => setPinyin(event.currentTarget.value)} /></label>
+          <label>
+            <span>声调</span>
+            <select
+              value={tone}
+              onChange={(event) => setTone(
+                event.currentTarget.value
+                  ? Number(event.currentTarget.value) as MnemonicTone
+                  : "",
+              )}
+            >
+              <option value="">请选择</option>
+              {[1, 2, 3, 4].map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+          {pinyin && tone && normalizeInitialPronunciation({ pinyin, tone }) ? (
+            <p className="mnemonic-pronunciation-preview" aria-hidden="true">
+              {formatPinyin(pinyin, tone)}
+            </p>
+          ) : null}
           <div className="library-form-actions">
             {editingKey ? <button type="button" onClick={resetForm}>取消编辑</button> : null}
             <button type="submit" className="is-primary" disabled={busy}>{busy ? "处理中…" : editingKey ? "保存修改" : "确认新增"}</button>
@@ -307,7 +479,22 @@ export function MnemonicLibraryDialog({
           {result ? (
             <article className="library-result">
               <strong>{result.code}</strong><p>{result.word}</p>
-              <button type="button" onClick={() => { setCode(result.code); setWord(result.word); setEditingKey(result.code); wordRef.current?.focus(); }}>编辑</button>
+              <p>
+                {result.initialPronunciation
+                  ? formatPinyin(
+                      result.initialPronunciation.pinyin,
+                      result.initialPronunciation.tone,
+                    )
+                  : "未填写"}
+              </p>
+              <button type="button" onClick={() => {
+                setCode(result.code);
+                setWord(result.word);
+                setPinyin(result.initialPronunciation?.pinyin ?? "");
+                setTone(result.initialPronunciation?.tone ?? "");
+                setEditingKey(result.code);
+                wordRef.current?.focus();
+              }}>编辑</button>
             </article>
           ) : null}
         </section>

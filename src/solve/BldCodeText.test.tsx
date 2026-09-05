@@ -64,7 +64,7 @@ describe("BldCodeText", () => {
         hoverSettings={hoverSettings}
         formulas={[formula]}
         mnemonics={[
-          { version: 1, code: "GC", word: "果茶" },
+          { version: 2, code: "GC", word: "果茶" },
         ]}
       />,
     );
@@ -85,7 +85,7 @@ describe("BldCodeText", () => {
         buffer="UF"
         hoverSettings={hoverSettings}
         formulas={[formula]}
-        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        mnemonics={[{ version: 2, code: "GC", word: "果茶" }]}
         onReview={async () => {
           throw new Error("静态渲染不应调用评分");
         }}
@@ -108,7 +108,7 @@ describe("BldCodeText", () => {
         buffer="UF"
         hoverSettings={{ ...hoverSettings, showFamiliarity: false }}
         formulas={[formula]}
-        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        mnemonics={[{ version: 2, code: "GC", word: "果茶" }]}
         onReview={async () => {
           throw new Error("静态渲染不应调用评分");
         }}
@@ -129,7 +129,7 @@ describe("BldCodeText", () => {
         buffer="UF"
         hoverSettings={{ ...hoverSettings, showRating: false }}
         formulas={[formula]}
-        mnemonics={[{ version: 1, code: "GC", word: "果茶" }]}
+        mnemonics={[{ version: 2, code: "GC", word: "果茶" }]}
         onReview={async () => {
           throw new Error("静态渲染不应调用评分");
         }}

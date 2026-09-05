@@ -48,6 +48,14 @@ export interface BldSettingsV2 {
   letters: BldLetterScheme;
 }
 
+export interface BldSettingsV3 extends Omit<BldSettingsV2, "version"> {
+  version: 3;
+  edgeFloatingPosition: EdgeBufferSticker;
+  cornerFloatingPosition: CornerBufferSticker;
+}
+
+export type BldSettings = BldSettingsV2 | BldSettingsV3;
+
 export type BldScrambleFilter =
   | "none"
   | "edges-solved"
@@ -60,9 +68,7 @@ export type BldRecordScrambleFilter =
 export const BLD_CODE_LENGTH_LIMITS = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
 ] as const;
-export type BldCodeLengthLimit =
-  | 0
-  | (typeof BLD_CODE_LENGTH_LIMITS)[number];
+export type BldCodeLengthLimit = (typeof BLD_CODE_LENGTH_LIMITS)[number];
 
 export interface BldSolveCode {
   version: 2;
@@ -87,7 +93,7 @@ export interface GeneratedBldScramble {
 export interface BldScrambleGenerator {
   generate(
     filter: BldScrambleFilter,
-    settings: BldSettingsV2,
+    settings: BldSettingsV3,
     options?: {
       codeLengthLimit: BldCodeLengthLimit;
       recommendation: import("./bldRecommendation").BldRecommendationSnapshot | null;
@@ -128,10 +134,22 @@ export const BLD_FILTER_LABELS: Record<BldScrambleFilter, string> = {
   "corners-solved": "角块全复原（只练棱）",
 };
 
-export const BLD_CODE_LENGTH_LABELS = Object.fromEntries([
-  [0, "不限制"],
-  ...BLD_CODE_LENGTH_LIMITS.map((limit) => [limit, `不超过 ${limit}`]),
-]) as Record<BldCodeLengthLimit, string>;
+export const BLD_CODE_LENGTH_LABELS = Object.fromEntries(
+  BLD_CODE_LENGTH_LIMITS.map((limit) => [
+    limit,
+    limit === 13 ? "13（不限制）" : String(limit),
+  ]),
+) as Record<BldCodeLengthLimit, string>;
+
+export function isRestrictedBldCodeLength(
+  limit: BldCodeLengthLimit,
+): boolean {
+  return limit < 13;
+}
+
+export function areSameBldPiece(left: string, right: string): boolean {
+  return [...left].sort().join("") === [...right].sort().join("");
+}
 
 export function getBldCodeLength(code: BldSolveCode): number {
   return Math.ceil(code.edgeTargets.length / 2) +

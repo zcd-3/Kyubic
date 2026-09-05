@@ -5,7 +5,7 @@ import {
   isBldSolveRecord,
   isCfopSolveRecord,
 } from "../types/records";
-import type { AppSettingsV5 } from "../settings/appSettings";
+import type { AppSettingsV6 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -22,7 +22,7 @@ import { BldReplayCode } from "./BldReplayCode";
 import { formatTime } from "./replayUtils";
 import type {
   FormulaEntryV1,
-  MnemonicEntryV1,
+  MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
   BldReviewCardV1,
@@ -58,14 +58,14 @@ export function ReplayPage({
   onReviewBldItem,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV5;
+  settings: AppSettingsV6;
   onClose(): void;
   onReanalyze?(): void;
   reanalyzing?: boolean;
   reanalysisMessage?: string | null;
   offsetForBldGenerator?: boolean;
   formulas?: readonly FormulaEntryV1[];
-  mnemonics?: readonly MnemonicEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
   reviewCards?: readonly BldReviewCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;

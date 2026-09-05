@@ -6,12 +6,12 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV5 } from "../settings/appSettings";
+import type { AppSettingsV6 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import type {
   FormulaEntryV1,
-  MnemonicEntryV1,
+  MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
   BldReviewCardV1,
@@ -58,8 +58,8 @@ export function SolvePage({
   onReviewBldItem,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV5;
-  onSaveSettings(settings: AppSettingsV5): Promise<void>;
+  settings: AppSettingsV6;
+  onSaveSettings(settings: AppSettingsV6): Promise<void>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
   onBldFilterChange?(filter: BldScrambleFilter): void;
@@ -67,7 +67,7 @@ export function SolvePage({
   replayOpen?: boolean;
   suppressScramble?: boolean;
   formulas?: readonly FormulaEntryV1[];
-  mnemonics?: readonly MnemonicEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
   reviewCards?: readonly BldReviewCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
@@ -227,7 +227,7 @@ export function SolvePage({
                   </select>
                 </label>
                 <label>
-                  <span>code 长度</span>
+                  <span>code 长度 ≤</span>
                   <select
                     value={session.bldCodeLengthLimit}
                     disabled={!canReplace}

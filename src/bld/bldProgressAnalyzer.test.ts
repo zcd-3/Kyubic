@@ -7,7 +7,7 @@ import { calculateCorrection } from "../scramble/correctionCalculator";
 import type { TimedMove } from "../types/moves";
 import {
   CUBE_COLORS,
-  type BldSettingsV2,
+  type BldSettings,
   type CornerBufferSticker,
   type EdgeBufferSticker,
 } from "./bldTypes";
@@ -1085,7 +1085,7 @@ describe("BLD progress analyzer", () => {
     const solved = kpuzzle.defaultPattern();
     const initial = solved.applyAlg(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
     const moves = timedMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
-    const settingsCases: BldSettingsV2[] = [
+    const settingsCases: BldSettings[] = [
       ...CUBE_COLORS.flatMap((up) =>
         validFrontColors(up).map((front) => ({
           ...structuredClone(DEFAULT_BLD_SETTINGS),

@@ -10,6 +10,7 @@ import {
 import {
   BLD_CODE_LENGTH_LIMITS,
   getBldCodeLength,
+  isRestrictedBldCodeLength,
   type BldScrambleFilter,
 } from "./bldTypes";
 
@@ -34,6 +35,12 @@ function permutationParity(pieces: readonly number[]): number {
 }
 
 describe("constrained BLD state generation", () => {
+  it("only treats limits below the theoretical maximum as restricted", () => {
+    expect(isRestrictedBldCodeLength(1)).toBe(true);
+    expect(isRestrictedBldCodeLength(12)).toBe(true);
+    expect(isRestrictedBldCodeLength(13)).toBe(false);
+  });
+
   it("constructs legal states inside every selectable code limit", async () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const filters: BldScrambleFilter[] = [

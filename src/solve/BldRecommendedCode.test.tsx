@@ -78,7 +78,7 @@ describe("BLD recommended code visibility", () => {
           showCommutator: true,
         }}
         mnemonics={[
-          { version: 1, code: "ML", word: "测试" },
+          { version: 2, code: "ML", word: "测试" },
         ]}
       />,
     );
@@ -180,7 +180,9 @@ describe("BLD recommended code visibility", () => {
     );
 
     expect(html.indexOf("筛选")).toBeLessThan(html.indexOf("code 长度"));
-    expect(html).toContain("不超过 13");
+    expect(html).toContain("code 长度 ≤");
+    expect(html).toContain("13（不限制）");
+    expect(html).not.toContain('<option value="0"');
     expect(html).not.toContain("不超过 14");
   });
 

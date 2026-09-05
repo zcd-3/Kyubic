@@ -2,7 +2,7 @@ import type {
   BldCodeLengthLimit,
   BldScrambleFilter,
   BldScrambleGenerator,
-  BldSettingsV2,
+  BldSettingsV3,
   GeneratedBldScramble,
 } from "./bldTypes";
 import type {
@@ -57,11 +57,11 @@ export class BldScrambleClient implements BldScrambleGenerator {
 
   generate(
     filter: BldScrambleFilter,
-    settings: BldSettingsV2,
+    settings: BldSettingsV3,
     options: {
       codeLengthLimit: BldCodeLengthLimit;
       recommendation: BldRecommendationSnapshot | null;
-    } = { codeLengthLimit: 0, recommendation: null },
+    } = { codeLengthLimit: 13, recommendation: null },
   ): Promise<GeneratedBldScramble> {
     const jobId = this.nextJobId++;
     const request: BldGeneratorRequest = {

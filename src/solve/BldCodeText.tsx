@@ -3,7 +3,7 @@ import {
   formulaKey,
   FormulaEntryV1,
   FormulaType,
-  MnemonicEntryV1,
+  MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import {
   bldReviewCardId,
@@ -130,7 +130,7 @@ function BldCodeToken({
   buffer: string;
   hoverSettings: BldCodeHoverSettings;
   formulas: readonly FormulaEntryV1[];
-  mnemonics: readonly MnemonicEntryV1[];
+  mnemonics: readonly MnemonicEntryV2[];
   reviewCards: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;
@@ -252,7 +252,7 @@ export function BldCodeText({
   buffer: string;
   hoverSettings: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
-  mnemonics?: readonly MnemonicEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
   reviewCards?: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;

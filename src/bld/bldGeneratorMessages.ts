@@ -1,7 +1,7 @@
 import type {
   BldCodeLengthLimit,
   BldScrambleFilter,
-  BldSettingsV2,
+  BldSettingsV3,
   GeneratedBldScramble,
 } from "./bldTypes";
 import type { BldRecommendationSnapshot } from "./bldRecommendation";
@@ -10,7 +10,7 @@ export interface BldGeneratorRequest {
   jobId: number;
   filter: BldScrambleFilter;
   codeLengthLimit: BldCodeLengthLimit;
-  settings: BldSettingsV2;
+  settings: BldSettingsV3;
   recommendation: BldRecommendationSnapshot | null;
 }
 

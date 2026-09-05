@@ -10,7 +10,7 @@ import type {
   BldProgressAnalysisResult,
   BldProgressAnalysisV1,
 } from "../bld/bldProgressTypes";
-import type { BldSettingsV2 } from "../bld/bldTypes";
+import type { BldSettings } from "../bld/bldTypes";
 import type {
   SolveOutcome,
   SolvePause,
@@ -180,7 +180,7 @@ export async function reanalyzeAndSaveBldSolveRecord(
 
 function createPersistedProgress(
   progress: BldProgressAnalysisV1,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): BldProgressAnalysisV1 {
   const edgeByLetter = targetStickersByLetter(
     settings.letters.edges,

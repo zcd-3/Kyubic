@@ -2,14 +2,14 @@ import {
   formulaKey,
   type FormulaEntryV1,
   type FormulaType,
-  type MnemonicEntryV1,
+  type MnemonicEntryV2,
 } from "./bldLibraryTypes";
 import {
   bldReviewCardId,
   getBldFamiliarity,
   type BldReviewCardV1,
 } from "./bldMemory";
-import type { BldSettingsV2, BldSolveCode } from "./bldTypes";
+import type { BldSettings, BldSolveCode } from "./bldTypes";
 
 export interface BldRecommendationSettings {
   formulaEnabled: boolean;
@@ -36,7 +36,7 @@ function weakness(
 export function createBldRecommendationSnapshot(
   recommendation: BldRecommendationSettings,
   formulas: readonly FormulaEntryV1[],
-  mnemonics: readonly MnemonicEntryV1[],
+  mnemonics: readonly MnemonicEntryV2[],
   reviewCards: readonly BldReviewCardV1[],
   now = new Date(),
 ): BldRecommendationSnapshot | null {
@@ -95,7 +95,7 @@ function scorePairs(
 
 export function scoreBldRecommendation(
   code: BldSolveCode,
-  settings: BldSettingsV2,
+  settings: BldSettings,
   recommendation: BldRecommendationSnapshot,
 ): number {
   const edges = scorePairs(

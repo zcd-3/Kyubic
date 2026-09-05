@@ -3,11 +3,12 @@ import {
   DEFAULT_EDGE_LETTERS,
 } from "../bld/bldEncoder";
 import {
+  areSameBldPiece,
   CORNER_BUFFER_STICKERS,
   CUBE_COLORS,
   EDGE_BUFFER_STICKERS,
   type BldLetterScheme,
-  type BldSettingsV2,
+  type BldSettingsV3,
   type CornerBufferSticker,
   type CubeColor,
   type EdgeBufferSticker,
@@ -19,8 +20,9 @@ import {
 import type { CfopCrossColor } from "../types/records";
 import type { BldFsrsParameters } from "../bld/bldMemory";
 
-export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v5";
+export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v6";
 export const LEGACY_APP_SETTINGS_STORAGE_KEYS = [
+  "cube-pulse.settings.v5",
   "cube-pulse.settings.v4",
   "cube-pulse.settings.v3",
   "cube-pulse.settings.v2",
@@ -41,8 +43,8 @@ export interface BldCodeHoverSettings {
   showCommutator: boolean;
 }
 
-export interface AppSettingsV5 {
-  version: 5;
+export interface AppSettingsV6 {
+  version: 6;
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
     manualScrambleButton: boolean;
@@ -52,7 +54,7 @@ export interface AppSettingsV5 {
     cfop: {
       crossColors: CfopCrossColor[];
     };
-    bld: BldSettingsV2;
+    bld: BldSettingsV3;
   };
   learning: {
     fsrs: BldFsrsParameters;
@@ -63,10 +65,12 @@ export interface AppSettingsV5 {
   };
 }
 
-export const DEFAULT_BLD_SETTINGS: BldSettingsV2 = {
-  version: 2,
+export const DEFAULT_BLD_SETTINGS: BldSettingsV3 = {
+  version: 3,
   edgeBuffer: "UF",
   cornerBuffer: "UFR",
+  edgeFloatingPosition: "UB",
+  cornerFloatingPosition: "URB",
   orientation: {
     up: "white",
     front: "green",
@@ -77,8 +81,8 @@ export const DEFAULT_BLD_SETTINGS: BldSettingsV2 = {
   },
 };
 
-export const DEFAULT_APP_SETTINGS: AppSettingsV5 = {
-  version: 5,
+export const DEFAULT_APP_SETTINGS: AppSettingsV6 = {
+  version: 6,
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
     manualScrambleButton: false,
@@ -208,9 +212,8 @@ export function getEditableBldStickers<T extends string>(
   stickers: readonly T[],
   buffer: string,
 ): T[] {
-  const bufferPiece = [...buffer].sort().join("");
   return stickers.filter(
-    (sticker) => [...sticker].sort().join("") !== bufferPiece,
+    (sticker) => !areSameBldPiece(sticker, buffer),
   );
 }
 
@@ -260,13 +263,15 @@ export function normalizeCrossColors(value: unknown): CfopCrossColor[] {
     : [...DEFAULT_APP_SETTINGS.methods.cfop.crossColors];
 }
 
-export function normalizeBldSettings(value: unknown): BldSettingsV2 {
+export function normalizeBldSettings(value: unknown): BldSettingsV3 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_BLD_SETTINGS);
   }
   const candidate = value as {
     edgeBuffer?: unknown;
     cornerBuffer?: unknown;
+    edgeFloatingPosition?: unknown;
+    cornerFloatingPosition?: unknown;
     orientation?: { up?: unknown; front?: unknown };
     letters?: { edges?: unknown; corners?: unknown };
   };
@@ -285,6 +290,12 @@ export function normalizeBldSettings(value: unknown): BldSettingsV2 {
   const cornerBuffer = isCornerBuffer(candidate.cornerBuffer)
     ? candidate.cornerBuffer
     : DEFAULT_BLD_SETTINGS.cornerBuffer;
+  const edgeFloatingPosition = isEdgeBuffer(candidate.edgeFloatingPosition)
+    ? candidate.edgeFloatingPosition
+    : DEFAULT_BLD_SETTINGS.edgeFloatingPosition;
+  const cornerFloatingPosition = isCornerBuffer(candidate.cornerFloatingPosition)
+    ? candidate.cornerFloatingPosition
+    : DEFAULT_BLD_SETTINGS.cornerFloatingPosition;
   const letters: BldLetterScheme = {
     edges: normalizeLetterColumn(
       candidate.letters?.edges,
@@ -300,15 +311,17 @@ export function normalizeBldSettings(value: unknown): BldSettingsV2 {
     ),
   };
   return {
-    version: 2,
+    version: 3,
     edgeBuffer,
     cornerBuffer,
+    edgeFloatingPosition,
+    cornerFloatingPosition,
     orientation: { up, front },
     letters,
   };
 }
 
-export function normalizeAppSettings(value: unknown): AppSettingsV5 {
+export function normalizeAppSettings(value: unknown): AppSettingsV6 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
@@ -338,11 +351,11 @@ export function normalizeAppSettings(value: unknown): AppSettingsV5 {
       };
     };
   };
-  if (![1, 2, 3, 4, 5].includes(candidate.version as number)) {
+  if (![1, 2, 3, 4, 5, 6].includes(candidate.version as number)) {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
   return {
-    version: 5,
+    version: 6,
     display: {
       bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
         candidate.display?.bldRecommendedCodeCloseTime,
@@ -352,9 +365,13 @@ export function normalizeAppSettings(value: unknown): AppSettingsV5 {
       manualScrambleButton:
         (candidate.version === 3 ||
           candidate.version === 4 ||
-          candidate.version === 5) &&
+          candidate.version === 5 ||
+          candidate.version === 6) &&
         candidate.display?.manualScrambleButton === true,
-      bldCodeHover: candidate.version === 4 || candidate.version === 5
+      bldCodeHover:
+        candidate.version === 4 ||
+        candidate.version === 5 ||
+        candidate.version === 6
         ? normalizeBldCodeHover(candidate.display?.bldCodeHover)
         : structuredClone(DEFAULT_APP_SETTINGS.display.bldCodeHover),
     },
@@ -370,15 +387,15 @@ export function normalizeAppSettings(value: unknown): AppSettingsV5 {
           : normalizeBldSettings(candidate.methods?.bld),
     },
     learning: {
-      fsrs: candidate.version === 5
+      fsrs: candidate.version === 5 || candidate.version === 6
         ? normalizeFsrsParameters(candidate.learning?.fsrs)
         : structuredClone(DEFAULT_APP_SETTINGS.learning.fsrs),
       bldRecommendation: {
         formulaEnabled:
-          candidate.version === 5 &&
+          (candidate.version === 5 || candidate.version === 6) &&
           candidate.learning?.bldRecommendation?.formulaEnabled === true,
         mnemonicEnabled:
-          candidate.version === 5 &&
+          (candidate.version === 5 || candidate.version === 6) &&
           candidate.learning?.bldRecommendation?.mnemonicEnabled === true,
       },
     },

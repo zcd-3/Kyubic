@@ -1,11 +1,11 @@
 import { formatBldCodeUnitLabel } from "../bld/bldCodeUnits";
 import type { BldLetterScheme } from "../bld/bldTypes";
 import type { BldSolveRecord } from "../types/records";
-import type { BldSettingsV2 } from "../bld/bldTypes";
+import type { BldSettings } from "../bld/bldTypes";
 import type { BldCodeHoverSettings } from "../settings/appSettings";
 import type {
   FormulaEntryV1,
-  MnemonicEntryV1,
+  MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
   BldReviewCardV1,
@@ -26,10 +26,10 @@ export function BldReplayCode({
   onReview,
 }: {
   record: BldSolveRecord;
-  settings: BldSettingsV2;
+  settings: BldSettings;
   hoverSettings: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
-  mnemonics?: readonly MnemonicEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
   reviewCards?: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;

@@ -16,7 +16,7 @@ import {
   datedJsonFilename,
   downloadJson,
 } from "../bld/bldLibraryJson";
-import type { BldSettingsV2 } from "../bld/bldTypes";
+import type { BldSettings } from "../bld/bldTypes";
 import {
   getBldLibraryLetters,
   getLibraryCodes,
@@ -32,7 +32,7 @@ export interface FormulaLibraryPrefill {
 export function getFormulaCoverageCodes(
   entries: readonly FormulaEntryV1[],
   type: FormulaType,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): Set<string> {
   return new Set(
     entries
@@ -52,7 +52,7 @@ export function FormulaLibraryDialog({
   onCancel,
 }: {
   entries: readonly FormulaEntryV1[];
-  settings: BldSettingsV2;
+  settings: BldSettings;
   prefill?: FormulaLibraryPrefill;
   loadError?: string | null;
   onSave(entry: FormulaEntryV1, previousKey?: string): Promise<void>;

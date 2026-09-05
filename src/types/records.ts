@@ -2,7 +2,7 @@ import type { TimedMove } from "./moves";
 import type { InputMode } from "./input";
 import type {
   BldRecordScrambleFilter,
-  BldSettingsV2,
+  BldSettings,
 } from "../bld/bldTypes";
 import type {
   BldProgressAnalysisV1,
@@ -65,7 +65,7 @@ export interface SolvePause {
 
 export interface BldRecordSnapshot {
   version: 3;
-  settings: BldSettingsV2;
+  settings: BldSettings;
   scrambleFilter: BldRecordScrambleFilter;
   progress: BldProgressAnalysisV1;
 }

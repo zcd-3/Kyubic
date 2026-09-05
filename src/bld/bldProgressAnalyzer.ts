@@ -16,7 +16,7 @@ import type {
   BldDetectedStepKind,
   BldProgressAnalysisResult,
 } from "./bldProgressTypes";
-import type { BldSettingsV2 } from "./bldTypes";
+import type { BldSettings } from "./bldTypes";
 
 interface OrbitPatternData {
   pieces: readonly number[];
@@ -146,7 +146,7 @@ function detectCandidateUnit(
   segmentDelta: CubeState,
   segmentMoves: readonly string[],
   orientationCorrectionMoves: readonly string[],
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): CandidateUnit | null {
   const changedEdges = changedCubieCount(
     orbitData(segmentDelta, "EDGES"),
@@ -247,7 +247,7 @@ function codeUnitKind(
 function candidateFromStateTransition(
   before: CubeState,
   after: CubeState,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): CandidateUnit | null {
   const transition = detectBldTransitionCode(before, after, settings);
   if (transition?.edgeTargets.length === 2 &&
@@ -271,7 +271,7 @@ function candidateFromStateTransition(
 
 function stateCodeUnits(
   state: CubeState,
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): BldCodeUnit[] {
   return createBldCodeUnitsFromSolveCode(
     encodeBldState(normalizeCubeOrientation(state).state, settings),
@@ -307,7 +307,7 @@ function canConsumeRemainingUnitsInOrder(
   state: CubeState,
   moves: readonly TimedMove[],
   units: readonly BldCodeUnit[],
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): boolean {
   let currentState = state;
   let currentUnits = units;
@@ -341,7 +341,7 @@ function recoverCompletedSuffixBoundaries(
   state: CubeState,
   moves: readonly TimedMove[],
   units: readonly BldCodeUnit[],
-  settings: BldSettingsV2,
+  settings: BldSettings,
 ): number[] | null {
   const states: CubeState[] = [];
   let currentState = state;
@@ -382,7 +382,7 @@ export interface AnalyzeBldProgressInput {
   moves: readonly TimedMove[];
   durationMs: number;
   outcome: SolveOutcome;
-  settings: BldSettingsV2;
+  settings: BldSettings;
 }
 
 export function analyzeBldProgress({

@@ -22,7 +22,7 @@ import type {
   BldCodeLengthLimit,
   BldScrambleFilter,
   BldScrambleGenerator,
-  BldSettingsV2,
+  BldSettingsV3,
   BldSolveCode,
 } from "../bld/bldTypes";
 import type { BldRecommendationSnapshot } from "../bld/bldRecommendation";
@@ -72,7 +72,7 @@ export interface SolveSessionController {
   setPlayerAdapter(adapter: CubingPlayerAdapter | null): void;
   setMethod(method: SolveMethod): void;
   setCfopCrossColors(colors: readonly CfopCrossColor[]): void;
-  setBldSettings(settings: BldSettingsV2): void;
+  setBldSettings(settings: BldSettingsV3): void;
   setBldRecommendation(recommendation: BldRecommendationSnapshot | null): void;
   setBldFilter(filter: BldScrambleFilter): void;
   setBldCodeLengthLimit(limit: BldCodeLengthLimit): void;
@@ -108,7 +108,7 @@ export interface SolveSessionEvents {
 
 export interface SolveSessionControllerOptions {
   cfopCrossColors?: readonly CfopCrossColor[];
-  bldSettings?: BldSettingsV2;
+  bldSettings?: BldSettingsV3;
   bldScrambleGenerator?: BldScrambleGenerator;
   recordGroup?: SolveGroup;
   initialMethod?: SolveMethod;
@@ -300,7 +300,7 @@ export function createSolveSessionController(
     pendingCfopCrossColors = normalized;
   }
 
-  function setBldSettings(settings: BldSettingsV2): void {
+  function setBldSettings(settings: BldSettingsV3): void {
     pendingBldSettings = structuredClone(settings);
   }
 
@@ -499,10 +499,10 @@ export function createSolveSessionController(
         }
         if (
           state.method === "bld" &&
-          state.bldCodeLengthLimit > 0 &&
+          state.bldCodeLengthLimit < 13 &&
           options.bldScrambleGenerator
         ) {
-          state = { ...state, bldCodeLengthLimit: 0 };
+          state = { ...state, bldCodeLengthLimit: 13 };
           notifyBldCodeLengthLimitReset();
           generateRandomScramble(true);
           return;

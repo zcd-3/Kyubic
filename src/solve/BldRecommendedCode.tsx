@@ -4,10 +4,10 @@ import type {
   BldRecommendedCodeCloseTime,
 } from "../settings/appSettings";
 import type { SolveSession } from "../types/session";
-import type { BldSettingsV2 } from "../bld/bldTypes";
+import type { BldSettings } from "../bld/bldTypes";
 import type {
   FormulaEntryV1,
-  MnemonicEntryV1,
+  MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
   BldReviewCardV1,
@@ -71,10 +71,10 @@ export function BldRecommendedCode({
   onReview,
 }: {
   code: BldSolveCode;
-  bldSettings?: BldSettingsV2;
+  bldSettings?: BldSettings;
   hoverSettings?: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
-  mnemonics?: readonly MnemonicEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
   reviewCards?: readonly BldReviewCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;

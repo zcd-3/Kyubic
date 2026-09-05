@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isDefaultBldLetterScheme } from "../bld/bldEncoder";
 import {
+  areSameBldPiece,
   CORNER_BUFFER_STICKERS,
   CUBE_COLORS,
   EDGE_BUFFER_STICKERS,
@@ -14,7 +15,7 @@ import type { CfopCrossColor } from "../types/records";
 import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
 import {
   DEFAULT_BLD_SETTINGS,
-  type AppSettingsV5,
+  type AppSettingsV6,
   type BldCodeHoverSettings,
   type BldRecommendedCodeCloseTime,
 } from "./appSettings";
@@ -38,9 +39,9 @@ export function SettingsDialog({
   onCancel,
   onSave,
 }: {
-  settings: AppSettingsV5;
+  settings: AppSettingsV6;
   onCancel(): void;
-  onSave(settings: AppSettingsV5): Promise<void>;
+  onSave(settings: AppSettingsV6): Promise<void>;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
@@ -51,6 +52,12 @@ export function SettingsDialog({
   );
   const [cornerBuffer, setCornerBuffer] =
     useState<CornerBufferSticker>(settings.methods.bld.cornerBuffer);
+  const [edgeFloatingPosition, setEdgeFloatingPosition] =
+    useState<EdgeBufferSticker>(settings.methods.bld.edgeFloatingPosition);
+  const [cornerFloatingPosition, setCornerFloatingPosition] =
+    useState<CornerBufferSticker>(
+      settings.methods.bld.cornerFloatingPosition,
+    );
   const [upColor, setUpColor] = useState<CubeColor>(
     settings.methods.bld.orientation.up,
   );
@@ -95,6 +102,8 @@ export function SettingsDialog({
     colors.join(",") !== settings.methods.cfop.crossColors.join(",") ||
     edgeBuffer !== settings.methods.bld.edgeBuffer ||
     cornerBuffer !== settings.methods.bld.cornerBuffer ||
+    edgeFloatingPosition !== settings.methods.bld.edgeFloatingPosition ||
+    cornerFloatingPosition !== settings.methods.bld.cornerFloatingPosition ||
     upColor !== settings.methods.bld.orientation.up ||
     frontColor !== settings.methods.bld.orientation.front ||
     JSON.stringify(letters) !==
@@ -111,6 +120,14 @@ export function SettingsDialog({
     requestRetentionPercent !==
       settings.learning.fsrs.requestRetention * 100 ||
     maximumIntervalDays !== settings.learning.fsrs.maximumIntervalDays;
+  const floatingPositionError = areSameBldPiece(
+    edgeBuffer,
+    edgeFloatingPosition,
+  )
+    ? "棱叠加位不能与棱缓冲块属于同一个块"
+    : areSameBldPiece(cornerBuffer, cornerFloatingPosition)
+      ? "角叠加位不能与角缓冲块属于同一个块"
+      : null;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -151,6 +168,9 @@ export function SettingsDialog({
           if (!changed) {
             return;
           }
+          if (floatingPositionError) {
+            return;
+          }
           if (
             bldCodeHover.formulaEnabled &&
             !bldCodeHover.showAlgorithm &&
@@ -175,7 +195,7 @@ export function SettingsDialog({
           setSaving(true);
           setValidationMessage(null);
           void onSave({
-            version: 5,
+            version: 6,
             display: {
               bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
               manualScrambleButton,
@@ -184,9 +204,11 @@ export function SettingsDialog({
             methods: {
               cfop: { crossColors: [...colors] },
               bld: {
-                version: 2,
+                version: 3,
                 edgeBuffer,
                 cornerBuffer,
+                edgeFloatingPosition,
+                cornerFloatingPosition,
                 orientation: { up: upColor, front: frontColor },
                 letters: structuredClone(letters),
               },
@@ -301,11 +323,41 @@ export function SettingsDialog({
               </select>
             </label>
             <label>
+              <span>棱叠加位</span>
+              <select
+                value={edgeFloatingPosition}
+                onChange={(event) =>
+                  setEdgeFloatingPosition(
+                    event.currentTarget.value as EdgeBufferSticker,
+                  )
+                }
+              >
+                {EDGE_BUFFER_STICKERS.map((sticker) => (
+                  <option key={sticker} value={sticker}>{sticker}</option>
+                ))}
+              </select>
+            </label>
+            <label>
               <span>角缓冲块</span>
               <select
                 value={cornerBuffer}
                 onChange={(event) =>
                   setCornerBuffer(
+                    event.currentTarget.value as CornerBufferSticker,
+                  )
+                }
+              >
+                {CORNER_BUFFER_STICKERS.map((sticker) => (
+                  <option key={sticker} value={sticker}>{sticker}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>角叠加位</span>
+              <select
+                value={cornerFloatingPosition}
+                onChange={(event) =>
+                  setCornerFloatingPosition(
                     event.currentTarget.value as CornerBufferSticker,
                   )
                 }
@@ -501,6 +553,11 @@ export function SettingsDialog({
               </label>
             </fieldset>
           </div>
+          {floatingPositionError ? (
+            <p className="dialog-error" role="status">
+              {floatingPositionError}
+            </p>
+          ) : null}
           {validationMessage ? (
             <p className="dialog-error" role="status">
               {validationMessage}
@@ -515,7 +572,7 @@ export function SettingsDialog({
           <button
             type="submit"
             className="is-primary"
-            disabled={saving || !changed}
+            disabled={saving || !changed || Boolean(floatingPositionError)}
           >
             {saving ? "保存中…" : "保存"}
           </button>

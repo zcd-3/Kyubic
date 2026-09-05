@@ -158,10 +158,40 @@ describe("solveSessionController finish transition", () => {
     expect(generate).toHaveBeenLastCalledWith(
       "none",
       expect.any(Object),
-      { codeLengthLimit: 0, recommendation: null },
+      { codeLengthLimit: 13, recommendation: null },
     );
-    expect(controller.getState().bldCodeLengthLimit).toBe(0);
+    expect(controller.getState().bldCodeLengthLimit).toBe(13);
     expect(onBldCodeLengthLimitReset).toHaveBeenCalledOnce();
+    controller.destroy();
+  });
+
+  it("does not retry an unlimited BLD generation failure", async () => {
+    const tracker = await createCubeStateTracker();
+    const generate = vi.fn<BldScrambleGenerator["generate"]>()
+      .mockRejectedValue(new Error("worker failed"));
+    const onBldCodeLengthLimitReset = vi.fn();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      { onRecordSaved() {}, onBldCodeLengthLimitReset },
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        initialBldCodeLengthLimit: 13,
+        bldScrambleGenerator: { generate },
+      },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(generate).toHaveBeenCalledOnce();
+    expect(onBldCodeLengthLimitReset).not.toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({
+      bldCodeLengthLimit: 13,
+      scrambleLoadState: "error",
+      errorMessage: "worker failed",
+    });
     controller.destroy();
   });
 
