@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   areSameBldPiece,
   CORNER_BUFFER_STICKERS,
@@ -58,22 +59,33 @@ export function LibraryBrowseTable({
   label,
   letters,
   renderCell,
+  stickyHeader = false,
 }: {
   label: string;
   letters: readonly string[];
   renderCell(code: string): React.ReactNode;
+  stickyHeader?: boolean;
 }): React.JSX.Element {
-  return (
-    <div className="library-browse-table-wrap">
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const renderHeader = () => (
+    <tr>
+      <th className="library-browse-corner" aria-hidden="true" />
+      {letters.map((letter) => (
+        <th key={letter} scope="col">{letter}</th>
+      ))}
+    </tr>
+  );
+  const table = (
+    <div
+      className="library-browse-table-wrap"
+      onScroll={stickyHeader ? (event) => {
+        if (stickyHeaderRef.current) {
+          stickyHeaderRef.current.scrollLeft = event.currentTarget.scrollLeft;
+        }
+      } : undefined}
+    >
       <table className="library-browse-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th className="library-browse-corner" aria-hidden="true" />
-            {letters.map((letter) => (
-              <th key={letter} scope="col">{letter}</th>
-            ))}
-          </tr>
-        </thead>
+        <thead>{renderHeader()}</thead>
         <tbody>
           {letters.map((row) => (
             <tr key={row}>
@@ -95,6 +107,20 @@ export function LibraryBrowseTable({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+
+  if (!stickyHeader) return table;
+  return (
+    <div className="library-browse-table-frame">
+      <div className="library-browse-parent-sticky-header" aria-hidden="true">
+        <div ref={stickyHeaderRef}>
+          <table className="library-browse-table">
+            <thead>{renderHeader()}</thead>
+          </table>
+        </div>
+      </div>
+      {table}
     </div>
   );
 }

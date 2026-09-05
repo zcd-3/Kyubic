@@ -365,6 +365,7 @@ export function MnemonicLibraryDialog({
             <LibraryBrowseTable
               label="联想词"
               letters={browseLetters}
+              stickyHeader
               renderCell={(cellCode) => (
                 <input
                   aria-label={`${cellCode} 联想词`}
@@ -382,6 +383,7 @@ export function MnemonicLibraryDialog({
             <LibraryBrowseTable
               label="首字读音"
               letters={browseLetters}
+              stickyHeader
               renderCell={(cellCode) => {
                 const draft = browseDraft[cellCode] ?? {
                   word: "",
@@ -417,16 +419,16 @@ export function MnemonicLibraryDialog({
                         },
                       )}
                     >
-                      <option value="">—</option>
+                      <option value="" aria-label="未设置" />
                       {[1, 2, 3, 4].map((value) => (
                         <option key={value} value={value}>{value}</option>
                       ))}
                     </select>
-                    <span aria-hidden="true">
-                      {pronunciation
-                        ? formatPinyin(pronunciation.pinyin, pronunciation.tone)
-                        : "—"}
-                    </span>
+                    {pronunciation ? (
+                      <span aria-hidden="true">
+                        {formatPinyin(pronunciation.pinyin, pronunciation.tone)}
+                      </span>
+                    ) : null}
                   </div>
                 );
               }}
