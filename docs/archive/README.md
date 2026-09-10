@@ -12,6 +12,7 @@
 | 资料库浏览与离线 PWA | 0.1.3 | 未形成独立 release commit | [`library-browser-offline-pwa.md`](library-browser-offline-pwa.md) |
 | FSRS 学习与部署草案 | 0.1.4 | `d465a5e` | [`fsrs-learning-and-deployment-draft.md`](fsrs-learning-and-deployment-draft.md) |
 | BLD 长度、叠加位与联想词读音 | 0.1.5 | `94d6c69` | [`bld-limits-floating-positions-mnemonic-pronunciation.md`](bld-limits-floating-positions-mnemonic-pronunciation.md) |
+| BLD 自适应打乱推荐 | 未发布开发批次 | 未形成 release commit | [`bld-adaptive-scramble-recommendation.md`](bld-adaptive-scramble-recommendation.md) |
 
 其中部署草案和部分学习扩展尚未实施，仍有效的方向已经提取到 roadmap；其余文档只用于解释
 当时为何这样设计以及对应实现如何验收。
