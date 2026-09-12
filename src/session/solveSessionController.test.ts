@@ -1096,6 +1096,48 @@ describe("solveSessionController finish transition", () => {
     },
   );
 
+  it.each(["debug-button", "bluetooth-simulator"] as const)(
+    "completes the current scramble token from equivalent %s correction input",
+    async (source) => {
+      const tracker = await createCubeStateTracker();
+      const controller = createSolveSessionController(
+        tracker,
+        repository,
+        () => {},
+      );
+
+      controller.beginScramble("D R");
+      controller.handleInput({ move: "D'", receivedAt: 0, source });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(controller.getState()).toMatchObject({
+        status: "correcting",
+        correctionMoves: ["D"],
+      });
+
+      controller.handleInput({ move: "D'", receivedAt: 100, source });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(controller.getState()).toMatchObject({
+        status: "correcting",
+        correctionMoves: ["D2"],
+      });
+
+      controller.handleInput({ move: "D'", receivedAt: 200, source });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(controller.getState()).toMatchObject({
+        status: "ready",
+        scrambleIndex: 1,
+        deviationMoves: [],
+        correctionMoves: [],
+        scrambleTokens: [
+          { notation: "D", status: "completed" },
+          { notation: "R", status: "remaining" },
+        ],
+      });
+
+      controller.destroy();
+    },
+  );
+
   it("remaps CFOP logic and 3D animation after Bluetooth M2", async () => {
     const tracker = await createCubeStateTracker();
     const savedRecords: SolveRecord[] = [];

@@ -652,6 +652,22 @@ export function createSolveSessionController(
       event.move,
     ]);
 
+    const expectedCurrentAlg = state.scrambleTokens
+      .slice(0, state.scrambleIndex + 1)
+      .map((token) => token.notation)
+      .join(" ");
+    if (tracker.matchesAlg(expectedCurrentAlg)) {
+      state = {
+        ...state,
+        status: "ready",
+        deviationMoves: [],
+        correctionMoves: [],
+        errorMessage: null,
+      };
+      completeScrambleToken();
+      return;
+    }
+
     if (tracker.matchesAlg(expectedCompletedAlg())) {
       const tokens = state.scrambleTokens.map((token, index) =>
         index === state.scrambleIndex

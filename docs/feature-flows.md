@@ -127,6 +127,10 @@ localStorage 按 origin 管理，不会复制进 Cache Storage，也不会跨域
 - 一致但仍 solved：返回 `ready`，要求更换打乱；
 - 不一致：进入 `correcting`，根据偏差动作计算抵消序列。
 
+`correcting` 中每次输入后都以实际 `CubeState` 重新判断：回到已完成前缀时退出纠错并继续
+等待当前 token；达到“已完成前缀 + 当前 token”时直接完成该 token 并推进；两者都未命中时
+才继续更新红色抵消序列。
+
 这个初始状态随后分别成为 CFOP 里程碑重放或 BLD 实际阶段判定的起点。
 
 ### 3.3 观察、复原与结束
