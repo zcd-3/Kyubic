@@ -71,6 +71,19 @@ function sameMoves(
     left.every((move, index) => move === right[index]);
 }
 
+function sameCornerTwistPiece(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === 2 &&
+    right.length === 2 &&
+    samePiece(left[0], left[1]) &&
+    samePiece(left[0], right[0]) &&
+    samePiece(right[0], right[1])
+  );
+}
+
 const OUTER_FACE_AXIS = {
   U: "UD",
   D: "UD",
@@ -96,7 +109,7 @@ function outerFaceNormalForm(moves: readonly string[]): string {
   };
 
   for (const move of moves) {
-    const match = /^([UDFBRL])(2|')?$/.exec(move);
+    const match = /^([UDFBRL])(2'?|')?$/.exec(move);
     const moveAxis = match
       ? OUTER_FACE_AXIS[match[1] as keyof typeof OUTER_FACE_AXIS]
       : "";
@@ -108,7 +121,7 @@ function outerFaceNormalForm(moves: readonly string[]): string {
       continue;
     }
     axis = moveAxis;
-    const amount = match[2] === "2" ? 2 : match[2] === "'" ? 3 : 1;
+    const amount = match[2]?.startsWith("2") ? 2 : match[2] === "'" ? 3 : 1;
     turns.set(match[1], ((turns.get(match[1]) ?? 0) + amount) % 4);
   }
   flush();
@@ -170,6 +183,15 @@ export function formulaToCommutator(
     }
   }
   return null;
+}
+
+export function formulaTextToCommutator(value: string): string | null {
+  try {
+    const parsed = parseAlg(value, "公式");
+    return formulaToCommutator(expandedMoves(parsed, value));
+  } catch {
+    return null;
+  }
 }
 
 export function codeToHardCode(
@@ -248,6 +270,7 @@ async function normalizeAlgorithms(
   ) {
     throw new Error("公式与交换子不等价");
   }
+  commutator = formulaToCommutator(algorithmMoves) ?? commutator;
   return { algorithm, commutator, alg: algorithmAlg };
 }
 
@@ -275,7 +298,9 @@ async function validateTargets(
     : code.edgeTargets;
   if (
     other.length !== 0 ||
-    !sameMoves(actual, entry.hardCode)
+    !sameMoves(actual, entry.hardCode) &&
+      !(entry.type === "corner" &&
+        sameCornerTwistPiece(actual, entry.hardCode))
   ) {
     throw new Error("公式与所选编码不匹配");
   }

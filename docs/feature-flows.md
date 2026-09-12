@@ -183,29 +183,78 @@ BLD 设置包含：
 - 棱块全复原，只练角；
 - 角块全复原，只练棱。
 
-Worker 返回的不是单独字符串，而是同一份 `{ scramble, filter, code, attemptCount }`。因此
-页面显示的打乱、筛选条件和彳亍推荐 code 属于同一个生成结果，不会错配。`Next`、Reset
-或方法切换会使旧请求失效。
+BLD 打乱面板另有 `Random / Adaptive` solve preference：
+
+- Random 不传推荐上下文，只生成一个合法候选，保持原随机路径；
+- Adaptive 生成 64 个合法候选，为每个候选解析并去重 Knowledge Cards，按平均 needScore
+  排序后只在 Top 10 内加权随机；新卡、缺失资料和久未出现的卡会提高分数，最近 5 局重复
+  则降低分数，但不会永久排除任何卡。
+
+Worker 返回的不是单独字符串，而是同一份
+`{ scramble, filter, code, attemptCount, trainingCards }`。因此页面显示的打乱、筛选条件、
+彳亍推荐 code 和训练卡快照属于同一个生成结果，不会错配。`Next`、Reset 或方法切换会使旧
+请求失效，过时 Worker 结果不能覆盖新打乱。
 
 推荐 code 来自打乱后的完整状态，只用于玩家准备本局。它保存在
 `session.bld.solveCode`，不传入 BLD 阶段分析器，也不写入持久化记录。
 
 ### 5.3 打乱完成后的快照
 
-当 token 与最终打乱状态都通过校验时，BLD 分支只保存：
+当 token 与最终打乱状态都通过校验时，BLD 分支保存：
 
 ```text
 bldInitialState = tracker.cloneState()
+trainingCards = selectedScramble.trainingCards
 ```
 
-它不会在复原进行中按推荐 code 推进阶段。阶段判定发生在本局结束时，由
+session 中的 `trainingCards` 只描述 Adaptive 选中的推荐 code，并保留本局采用时的资料
+完整度快照；它不直接成为复盘反馈资料。阶段判定发生在本局结束时，由
 `finishSolve()` 把 `bldInitialState`、solved 状态、最终 `solveMoves`、时长、结果和本局
 设置交给 `analyzeBldProgress()`。
+
+### 5.4 本局反馈与下一把
+
+BLD completed 或 DNF 后，`finishSolve()` 先创建记录并立即开始生成下一把，再打开最新记录的
+复盘。反馈区位于“玩家复原 code”下方、玩家序列和回放控件之前，只在这次自动打开期间存在；
+从历史打开或刷新页面都不会恢复。completed 默认折叠，关闭时按正常结算；DNF 默认展开联想
+问题、公式问题和“其他或不确定”，未明确标记的卡只增加曝光，不降低熟悉度。
+
+反馈卡只从本局实际动作重建：公式取玩家可见阶段链，联想词取独立的隐式 code 链。打乱时的
+推荐 code 不写入这两条链，也不能作为重新分析的 fallback。
+
+DNF 手填公式使用该 record 的 BLD 设置快照把两字母 code 映射回稳定 targets，并复用公式
+叠加位解析。没有直接公式且原 pair 不含叠加位时拆成两张过渡卡，例如 `YA → YG + GA`。
+保存会批量写入新的绝对卡状态，再给 solve 写入一次 `knowledgeFeedback`；重复提交不会重复
+增加曝光，失败时保留表单并允许重试。
+
+下一把生成使用反馈前已经取得的 recommendation snapshot，不等待、取消或重算。因此第 n
+把反馈不会改变已经选中的第 n+1 把，从第 n+2 把起才参与 Adaptive；Random 始终不读取卡状态。
+
+2026-09-07 在 Windows 本地开发服务器和同一浏览器会话中，以 `Next` 发出请求至按钮重新可用
+为一次 Worker 往返（含少量 UI 调度），各取 5 次的中位数：
+
+| 合法候选数 | 中位往返时间 |
+|---:|---:|
+| 1 | 280 ms |
+| 24 | 1,463 ms |
+| 64 | 3,925 ms |
+
+64 候选生成期间设置对话框仍可在任务结束前打开，说明计算留在 Worker，没有阻塞主线程；
+实际时长会随设备性能、筛选条件和随机状态变化。
 
 ## 6. BLD 阶段判定：总原则
 
 BLD step 是“玩家实际动作在两个可信 `CubeState` 之间完成的一个可识别净转换”，不是
 预先生成的 code 单元。阶段数量是动态的，标签可以重复，顺序完全取决于玩家实际执行。
+
+同一次逐动作回放维护两个实际边界：可见边界通常在旧边界至少一个未复原块变为复原时推进，
+用于阶段、时间、回放和公式。若合法二目标操作本身尚无净进展，分析器先暂存而不提交；下一段
+只有与它共享桥接字母、两段合成转换严格等于当前进展转换时，才把两个真实动作边界一起写回。
+因此小循环借位中的 `FG + GQ = FQ` 仍显示为 `FG`、`GQ`，而无关公式及其撤销不会被误切。
+隐式边界累计至少两个旧的未复原块变为复原时推进，只持久化为 `progress.mnemonicUnits`；上述
+例子只生成一个联想词 `FQ`。隐式链直接累计已经由真实状态确认的可见 targets：相邻相同
+target 作为连续缓冲交换抵消，所以 `FG + GQ` 约简为 `FQ`；没有相邻桥接的 `GN + XG` 保留为
+四目标 `GN XG`，联想词卡再按 pair 生成为 `GN`、`XG`。隐式链不会新增阶段或时间轴节点。
 
 ```mermaid
 flowchart TD

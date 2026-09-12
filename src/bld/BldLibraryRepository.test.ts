@@ -2,6 +2,10 @@ import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { BldLibraryRepository } from "./BldLibraryRepository";
 import {
+  BLD_FORMULA_STORE,
+  BLD_KNOWLEDGE_CARD_STORE,
+} from "../storage/localDatabase";
+import {
   formatPinyin,
   formulaKey,
   normalizeFormulaEntry,
@@ -78,6 +82,30 @@ describe("BldLibraryRepository", () => {
     );
   });
 
+  it("refreshes a stored commutator from its formula", async () => {
+    const repository = new BldLibraryRepository(
+      new IDBFactory(),
+      "bld-formula-commutator-refresh",
+    );
+    await repository.saveFormula({
+      version: 1,
+      type: "corner",
+      buffer: "UFR",
+      hardCode: ["UBL", "DRF"],
+      algorithm: "R' D' R U' R' D R U' R' D' R U2 R' D R",
+      commutator: "R' U' D':[R' D R,U']",
+    });
+
+    expect(await repository.listFormulas()).toEqual([{
+      version: 1,
+      type: "corner",
+      buffer: "UFR",
+      hardCode: ["UBL", "DRF"],
+      algorithm: "R' D' R U' R' D R U' R' D' R U2 R' D R",
+      commutator: "R' D' R U':[R' D R,U']",
+    }]);
+  });
+
   it("atomically replaces the complete mnemonic library", async () => {
     const repository = new BldLibraryRepository(
       new IDBFactory(),
@@ -116,41 +144,46 @@ describe("BldLibraryRepository", () => {
     expect(await repository.listMnemonics()).toHaveLength(2);
   });
 
-  it("persists FSRS review cards independently from library content", async () => {
-    const factory = new IDBFactory();
-    const databaseName = "bld-review-cards";
-    const repository = new BldLibraryRepository(factory, databaseName);
-    const reviewed = await repository.review(
-      "mnemonic",
-      "AB",
-      "good",
-      { requestRetention: 0.9, maximumIntervalDays: 36500 },
-      new Date("2026-08-31T00:00:00.000Z"),
+  it("saves a settled card batch without applying feedback twice", async () => {
+    const repository = new BldLibraryRepository(
+      new IDBFactory(),
+      "bld-knowledge-card-batch",
     );
-
-    expect(reviewed.card).toMatchObject({
+    const cards = [{
+      version: 1 as const,
       id: "mnemonic:AB",
-      itemType: "mnemonic",
+      itemType: "mnemonic" as const,
       itemKey: "AB",
-      reps: 1,
-    });
-    expect(
-      await new BldLibraryRepository(factory, databaseName).listReviewCards(),
-    ).toEqual([reviewed.card]);
+      familiarity: 0.05,
+      exposureCount: 1,
+      issueCount: 0,
+      lastSeenAt: 10,
+      lastIssueAt: null,
+    }];
+
+    await repository.saveKnowledgeCards(cards);
+    await repository.saveKnowledgeCards(cards);
+    expect(await repository.listKnowledgeCards()).toEqual(cards);
   });
 
-  it("keeps the mnemonic review card when pronunciation changes", async () => {
+  it("keeps the mnemonic knowledge card when pronunciation changes", async () => {
     const repository = new BldLibraryRepository(
       new IDBFactory(),
       "bld-pronunciation-review-card",
     );
     await repository.saveMnemonic({ version: 2, code: "AB", word: "苹果" });
-    const reviewed = await repository.review(
-      "mnemonic",
-      "AB",
-      "good",
-      { requestRetention: 0.9, maximumIntervalDays: 36500 },
-    );
+    const cards = [{
+      version: 1 as const,
+      id: "mnemonic:AB",
+      itemType: "mnemonic" as const,
+      itemKey: "AB",
+      familiarity: 0.05,
+      exposureCount: 1,
+      issueCount: 0,
+      lastSeenAt: 10,
+      lastIssueAt: null,
+    }];
+    await repository.saveKnowledgeCards(cards);
     await repository.saveMnemonic({
       version: 2,
       code: "AB",
@@ -158,40 +191,52 @@ describe("BldLibraryRepository", () => {
       initialPronunciation: { pinyin: "ping", tone: 2 },
     }, "AB");
 
-    expect(await repository.listReviewCards()).toEqual([reviewed.card]);
+    expect(await repository.listKnowledgeCards()).toEqual(cards);
   });
 
-  it("replaces a rating from the same occurrence without adding a review", async () => {
-    const repository = new BldLibraryRepository(
-      new IDBFactory(),
-      "bld-review-replacement",
+  it("drops the legacy FSRS store without importing its values", async () => {
+    const factory = new IDBFactory();
+    const databaseName = "bld-fsrs-migration";
+    const request = factory.open(databaseName, 3);
+    request.addEventListener("upgradeneeded", () => {
+      request.result.createObjectStore(BLD_FORMULA_STORE);
+      request.result.createObjectStore("bld-review-cards");
+    });
+    const legacyDatabase = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.addEventListener("success", () => resolve(request.result));
+      request.addEventListener("error", () => reject(request.error));
+    });
+    const transaction = legacyDatabase.transaction(
+      [BLD_FORMULA_STORE, "bld-review-cards"],
+      "readwrite",
     );
-    const parameters = {
-      requestRetention: 0.9,
-      maximumIntervalDays: 36500,
-    };
-    const reviewedAt = new Date("2026-08-31T00:00:00.000Z");
-    const first = await repository.review(
-      "mnemonic",
-      "AB",
-      "again",
-      parameters,
-      reviewedAt,
-      null,
-    );
-    const replaced = await repository.review(
-      "mnemonic",
-      "AB",
-      "easy",
-      parameters,
-      reviewedAt,
-      first.baseCard,
-    );
+    transaction.objectStore(BLD_FORMULA_STORE).put(formula(), formulaKey(formula()));
+    transaction.objectStore("bld-review-cards").put({
+      version: 1,
+      id: "mnemonic:AB",
+      itemType: "mnemonic",
+      itemKey: "AB",
+      stability: 999,
+      reps: 99,
+    }, "mnemonic:AB");
+    await new Promise<void>((resolve, reject) => {
+      transaction.addEventListener("complete", () => resolve());
+      transaction.addEventListener("error", () => reject(transaction.error));
+    });
+    legacyDatabase.close();
 
-    expect(first.card.reps).toBe(1);
-    expect(replaced.card.reps).toBe(1);
-    expect(replaced.card.stability).toBeGreaterThan(first.card.stability);
-    expect(await repository.listReviewCards()).toEqual([replaced.card]);
+    const repository = new BldLibraryRepository(factory, databaseName);
+    expect(await repository.listKnowledgeCards()).toEqual([]);
+    expect(await repository.listFormulas()).toEqual([formula()]);
+
+    const currentRequest = factory.open(databaseName, 4);
+    const current = await new Promise<IDBDatabase>((resolve, reject) => {
+      currentRequest.addEventListener("success", () => resolve(currentRequest.result));
+      currentRequest.addEventListener("error", () => reject(currentRequest.error));
+    });
+    expect(current.objectStoreNames.contains("bld-review-cards")).toBe(false);
+    expect(current.objectStoreNames.contains(BLD_KNOWLEDGE_CARD_STORE)).toBe(true);
+    current.close();
   });
 });
 

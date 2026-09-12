@@ -8,6 +8,7 @@ import type {
   BldProgressAnalysisV1,
   BldStepId,
 } from "../bld/bldProgressTypes";
+import type { BldKnowledgeIssue } from "../bld/bldMemory";
 
 export type SolveMethod = "cfop" | "roux" | "bld";
 export type SolveGroup = 1 | 2 | 3 | 4 | 5;
@@ -68,6 +69,11 @@ export interface BldRecordSnapshot {
   settings: BldSettings;
   scrambleFilter: BldRecordScrambleFilter;
   progress: BldProgressAnalysisV1;
+  trainingCards?: import("../bld/bldTrainingCards").BldTrainingCard[];
+  knowledgeFeedback?: {
+    settledAt: number;
+    issues: BldKnowledgeIssue[];
+  };
 }
 
 export interface SolveRecord {

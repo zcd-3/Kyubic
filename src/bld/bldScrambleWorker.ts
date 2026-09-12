@@ -14,26 +14,55 @@ import type {
   BldGeneratorResponse,
 } from "./bldGeneratorMessages";
 import {
+  getBldRecommendationTrainingCards,
   scoreBldRecommendation,
-  selectWeightedCandidate,
+  selectTopBldCandidate,
 } from "./bldRecommendation";
+import { BLD_ADAPTIVE_MVP } from "./bldMemory";
 import {
   isRestrictedBldCodeLength,
   type GeneratedBldScramble,
 } from "./bldTypes";
 
-const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 const MAX_ATTEMPTS = 1000;
-const RECOMMENDATION_CANDIDATES = 24;
+
+export function getBldGenerationStrategy(
+  filter: BldGeneratorRequest["filter"],
+  codeLengthLimit: BldGeneratorRequest["codeLengthLimit"],
+  recommendation: BldGeneratorRequest["recommendation"],
+): {
+  candidateCount: number;
+  constrained: boolean;
+  scrambler: "3x3" | "corners" | "edges";
+} {
+  return {
+    candidateCount: recommendation && (
+        recommendation.formulaEnabled || recommendation.mnemonicEnabled
+      )
+      ? BLD_ADAPTIVE_MVP.candidateCount
+      : 1,
+    constrained: isRestrictedBldCodeLength(codeLengthLimit),
+    scrambler: filter === "edges-solved"
+      ? "corners"
+      : filter === "corners-solved"
+        ? "edges"
+        : "3x3",
+  };
+}
 
 async function generate(
   request: BldGeneratorRequest,
 ): Promise<BldGeneratorResponse> {
   const kpuzzle = await puzzles["3x3x3"].kpuzzle();
   const recommendation = request.recommendation;
-  const candidateTarget = recommendation ? RECOMMENDATION_CANDIDATES : 1;
+  const strategy = getBldGenerationStrategy(
+    request.filter,
+    request.codeLengthLimit,
+    recommendation,
+  );
+  const candidateTarget = strategy.candidateCount;
 
-  if (isRestrictedBldCodeLength(request.codeLengthLimit)) {
+  if (strategy.constrained) {
     const candidates = Array.from(
       { length: candidateTarget },
       () => {
@@ -49,8 +78,8 @@ async function generate(
         };
       },
     );
-    const selectedIndex = recommendation
-      ? selectWeightedCandidate(
+    const selectedIndex = recommendation && candidateTarget > 1
+      ? selectTopBldCandidate(
           candidates.map((candidate) =>
             scoreBldRecommendation(
               candidate.code,
@@ -79,20 +108,19 @@ async function generate(
         filter: request.filter,
         code: selected.code,
         attemptCount: 1,
+        trainingCards: getBldRecommendationTrainingCards(
+          selected.code,
+          request.settings,
+          request.training,
+        ),
       },
     };
   }
 
-  const scrambler =
-    request.filter === "edges-solved"
-      ? "corners"
-      : request.filter === "corners-solved"
-        ? "edges"
-        : "3x3";
-  const candidates: GeneratedBldScramble[] = [];
+  const candidates: Omit<GeneratedBldScramble, "trainingCards">[] = [];
 
   for (let attemptCount = 1; attemptCount <= MAX_ATTEMPTS; attemptCount += 1) {
-    const scramble = cubeSolver.scramble(scrambler).trim();
+    const scramble = cubeSolver.scramble(strategy.scrambler).trim();
     const state = kpuzzle.defaultPattern().applyAlg(scramble);
     const accepted =
       request.filter === "none" ||
@@ -112,8 +140,8 @@ async function generate(
       attemptCount,
     });
     if (candidates.length === candidateTarget) {
-      const selectedIndex = recommendation
-        ? selectWeightedCandidate(
+      const selectedIndex = recommendation && candidateTarget > 1
+        ? selectTopBldCandidate(
             candidates.map((candidate) =>
               scoreBldRecommendation(
                 candidate.code,
@@ -123,10 +151,18 @@ async function generate(
             ),
           )
         : 0;
+      const selected = candidates[selectedIndex];
       return {
         jobId: request.jobId,
         ok: true,
-        result: candidates[selectedIndex],
+        result: {
+          ...selected,
+          trainingCards: getBldRecommendationTrainingCards(
+            selected.code,
+            request.settings,
+            request.training,
+          ),
+        },
       };
     }
   }
@@ -137,19 +173,22 @@ async function generate(
   };
 }
 
-workerScope.addEventListener(
-  "message",
-  (event: MessageEvent<BldGeneratorRequest>) => {
-    void generate(event.data)
-      .then((response) => workerScope.postMessage(response))
-      .catch((error: unknown) => {
-        const response: BldGeneratorResponse = {
-          jobId: event.data.jobId,
-          ok: false,
-          message:
-            error instanceof Error ? error.message : "盲拧打乱生成失败",
-        };
-        workerScope.postMessage(response);
-      });
-  },
-);
+if (typeof self !== "undefined") {
+  const workerScope = self as unknown as DedicatedWorkerGlobalScope;
+  workerScope.addEventListener(
+    "message",
+    (event: MessageEvent<BldGeneratorRequest>) => {
+      void generate(event.data)
+        .then((response) => workerScope.postMessage(response))
+        .catch((error: unknown) => {
+          const response: BldGeneratorResponse = {
+            jobId: event.data.jobId,
+            ok: false,
+            message:
+              error instanceof Error ? error.message : "盲拧打乱生成失败",
+          };
+          workerScope.postMessage(response);
+        });
+    },
+  );
+}

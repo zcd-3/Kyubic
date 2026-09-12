@@ -1,7 +1,7 @@
 import {
   BLD_FORMULA_STORE,
+  BLD_KNOWLEDGE_CARD_STORE,
   BLD_MNEMONIC_STORE,
-  BLD_REVIEW_CARD_STORE,
   LOCAL_DATABASE_NAME,
   openLocalDatabase,
   requestResult,
@@ -15,15 +15,10 @@ import {
   type MnemonicEntryV2,
 } from "./bldLibraryTypes";
 import {
-  bldReviewCardId,
-  normalizeBldReviewCard,
-  reviewBldCard,
-  type BldFsrsParameters,
-  type BldReviewCardV1,
-  type BldReviewItemType,
-  type BldReviewRating,
-  type BldReviewResult,
+  normalizeBldKnowledgeCard,
+  type BldKnowledgeCardV1,
 } from "./bldMemory";
+import { formulaTextToCommutator } from "./bldAlgorithmNotation";
 
 export class BldLibraryRepository {
   private databasePromise: Promise<IDBDatabase> | null = null;
@@ -57,7 +52,16 @@ export class BldLibraryRepository {
     return values
       .map(normalizeFormulaEntry)
       .filter((entry): entry is FormulaEntryV1 => entry !== null)
-      .map((entry) => structuredClone(entry));
+      .map((entry) => {
+        const inferred = formulaTextToCommutator(entry.algorithm);
+        return structuredClone({
+          ...entry,
+          commutator: inferred &&
+              inferred.replaceAll(" ", "") !== entry.commutator.replaceAll(" ", "")
+            ? inferred
+            : entry.commutator,
+        });
+      });
   }
 
   async listMnemonics(): Promise<MnemonicEntryV2[]> {
@@ -74,56 +78,40 @@ export class BldLibraryRepository {
       .map((entry) => structuredClone(entry));
   }
 
-  async listReviewCards(): Promise<BldReviewCardV1[]> {
+  async listKnowledgeCards(): Promise<BldKnowledgeCardV1[]> {
     const database = await this.openDatabase();
     const values = await requestResult(
       database
-        .transaction(BLD_REVIEW_CARD_STORE, "readonly")
-        .objectStore(BLD_REVIEW_CARD_STORE)
+        .transaction(BLD_KNOWLEDGE_CARD_STORE, "readonly")
+        .objectStore(BLD_KNOWLEDGE_CARD_STORE)
         .getAll(),
     );
     return values
-      .map(normalizeBldReviewCard)
-      .filter((card): card is BldReviewCardV1 => card !== null)
+      .map(normalizeBldKnowledgeCard)
+      .filter((card): card is BldKnowledgeCardV1 => card !== null)
       .map((card) => structuredClone(card));
   }
 
-  async review(
-    itemType: BldReviewItemType,
-    itemKey: string,
-    rating: BldReviewRating,
-    parameters: BldFsrsParameters,
-    now = new Date(),
-    baseCard?: BldReviewCardV1 | null,
-  ): Promise<BldReviewResult> {
+  async saveKnowledgeCards(
+    cards: readonly BldKnowledgeCardV1[],
+  ): Promise<void> {
     const database = await this.openDatabase();
     const transaction = database.transaction(
-      BLD_REVIEW_CARD_STORE,
+      BLD_KNOWLEDGE_CARD_STORE,
       "readwrite",
     );
     const completion = transactionComplete(transaction);
-    const store = transaction.objectStore(BLD_REVIEW_CARD_STORE);
-    const id = bldReviewCardId(itemType, itemKey);
-    const persisted = normalizeBldReviewCard(
-      await requestResult(store.get(id)),
-    );
-    const current = baseCard === undefined
-      ? persisted
-      : normalizeBldReviewCard(baseCard);
-    const next = reviewBldCard(
-      current,
-      itemType,
-      itemKey,
-      rating,
-      parameters,
-      now,
-    );
-    store.put(structuredClone(next), next.id);
+    const store = transaction.objectStore(BLD_KNOWLEDGE_CARD_STORE);
+    for (const value of cards) {
+      const card = normalizeBldKnowledgeCard(value);
+      if (!card) {
+        transaction.abort();
+        await completion.catch(() => undefined);
+        throw new Error("BLD 熟悉度数据无效");
+      }
+      store.put(structuredClone(card), card.id);
+    }
     await completion;
-    return {
-      card: structuredClone(next),
-      baseCard: current ? structuredClone(current) : null,
-    };
   }
 
   async saveFormula(

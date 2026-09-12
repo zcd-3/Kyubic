@@ -102,6 +102,166 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it("keeps the generated BLD training-card snapshot on the active session", async () => {
+    const tracker = await createCubeStateTracker();
+    const trainingCards = [{
+      id: "mnemonic:AB",
+      itemType: "mnemonic" as const,
+      itemKey: "AB",
+      displayCode: "AB",
+      hasMaterial: true,
+    }];
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        bldScrambleGenerator: {
+          async generate() {
+            return {
+              scramble: "R",
+              filter: "none",
+              code: {
+                version: 2,
+                scheme: "chichu",
+                edgeTargets: ["UR", "UB"],
+                cornerTargets: [],
+                edges: ["A", "B"],
+                corners: [],
+                display: { edges: "AB", corners: "已复原" },
+              },
+              attemptCount: 1,
+              trainingCards,
+            };
+          },
+        },
+      },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    const applied = controller.getState().bld?.trainingCards;
+    expect(applied).toEqual(trainingCards);
+    controller.setBldRecommendation(null);
+    trainingCards[0].displayCode = "changed";
+    expect(controller.getState().bld?.trainingCards[0].displayCode).toBe("AB");
+    controller.destroy();
+  });
+
+  it("starts the next BLD scramble before later feedback can affect following requests", async () => {
+    const tracker = await createCubeStateTracker();
+    const firstRecommendation = {
+      formulaEnabled: true,
+      mnemonicEnabled: true,
+      knowledgeCards: [],
+      filledFormulaKeys: [],
+      filledMnemonicCodes: [],
+      recentSolveCardIds: [],
+      scoredAt: 1,
+    };
+    const nextRecommendation = {
+      ...firstRecommendation,
+      knowledgeCards: [{
+        version: 1 as const,
+        id: "mnemonic:AB",
+        itemType: "mnemonic" as const,
+        itemKey: "AB",
+        familiarity: 0.05,
+        exposureCount: 1,
+        issueCount: 0,
+        lastSeenAt: 2,
+        lastIssueAt: null,
+      }],
+      scoredAt: 2,
+    };
+    const generate = vi.fn<BldScrambleGenerator["generate"]>(async () => ({
+      scramble: "R",
+      filter: "none",
+      code: {
+        version: 2,
+        scheme: "chichu",
+        edgeTargets: ["UR", "UB"],
+        cornerTargets: [],
+        edges: ["A", "B"],
+        corners: [],
+        display: { edges: "AB", corners: "已复原" },
+      },
+      attemptCount: 1,
+      trainingCards: [],
+    }));
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        initialBldRecommendation: firstRecommendation,
+        bldScrambleGenerator: { generate },
+      },
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.handleInput({
+      move: "R",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    controller.handleInput({
+      move: "R'",
+      receivedAt: performance.now(),
+      source: "debug-button",
+    });
+    await vi.runAllTimersAsync();
+
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(generate.mock.calls[1][2]?.recommendation).toEqual(
+      firstRecommendation,
+    );
+    controller.setBldRecommendation(nextRecommendation);
+    controller.reset();
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(generate.mock.calls[2][2]?.recommendation).toEqual(
+      nextRecommendation,
+    );
+    controller.destroy();
+  });
+
+  it("parses and freezes training cards when a manual BLD scramble is applied", async () => {
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+      undefined,
+      {
+        initialMethod: "bld",
+        initialBldRecommendation: {
+          formulaEnabled: false,
+          mnemonicEnabled: false,
+          knowledgeCards: [],
+          filledFormulaKeys: [],
+          filledMnemonicCodes: [],
+          recentSolveCardIds: [],
+          scoredAt: 1,
+        },
+      },
+    );
+
+    controller.beginScramble(REPORTED_MISSING_CORNER_STEPS_SCRAMBLE);
+    await Promise.resolve();
+    await Promise.resolve();
+    const applied = controller.getState().bld?.trainingCards ?? [];
+    expect(applied.length).toBeGreaterThan(0);
+    controller.setBldRecommendation(null);
+    expect(controller.getState().bld?.trainingCards).toEqual(applied);
+    controller.destroy();
+  });
+
   it("restores both BLD filters before generating the first scramble", async () => {
     const tracker = await createCubeStateTracker();
     const generate = vi.fn<BldScrambleGenerator["generate"]>(
@@ -467,10 +627,20 @@ describe("solveSessionController finish transition", () => {
     if (!isBldSolveRecord(record)) {
       throw new Error("expected a BLD record");
     }
+    record.bld.trainingCards = [{
+      id: "mnemonic:RS",
+      itemType: "mnemonic",
+      itemKey: "RS",
+      displayCode: "RS",
+      hasMaterial: false,
+    }];
+    record.bld.knowledgeFeedback = {
+      settledAt: 10,
+      issues: [{ cardId: "mnemonic:RS", feedback: "hesitated" }],
+    };
     expect(record.solutionAlg).toBe(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
-    expect(record.bld.progress.units.map((unit) => unit.source)).toEqual(
-      Array(8).fill("player"),
-    );
+    expect(record.bld.progress.units.every((unit) => unit.source === "player"))
+      .toBe(true);
 
     const staleRecord = structuredClone(record);
     staleRecord.bld.progress.units = staleRecord.bld.progress.units.slice(0, 5);
@@ -496,9 +666,17 @@ describe("solveSessionController finish transition", () => {
       },
     );
     expect(refreshedRecord.bld.progress.units.map((unit) => unit.source))
-      .toEqual(Array(8).fill("player"));
+      .toEqual(Array(10).fill("player"));
     expect(refreshedRecord.moves.map((move) => move.move)).toEqual(
       algMoves(REPORTED_MISSING_CORNER_STEPS_SOLUTION),
+    );
+    expect(refreshedRecord.bld.trainingCards?.map((card) => card.id))
+      .toContain("mnemonic:RS");
+    expect(refreshedRecord.bld.trainingCards?.some(
+      (card) => card.itemType === "formula",
+    )).toBe(true);
+    expect(refreshedRecord.bld.knowledgeFeedback).toEqual(
+      record.bld.knowledgeFeedback,
     );
     expect(persistedRecord).toEqual(refreshedRecord);
 
@@ -514,14 +692,16 @@ describe("solveSessionController finish transition", () => {
       "棱CH",
       "棱NP",
       "棱XY",
+      "棱KG",
       "角FG",
       "角XO",
       "角SN",
+      "角YG",
       "奇偶",
     ]) {
       expect(html).toContain(label);
     }
-    expect(html.match(/class="bld-code-unit is-player"/g)).toHaveLength(8);
+    expect(html.match(/class="bld-code-unit is-player"/g)).toHaveLength(10);
 
     controller.destroy();
   });
@@ -992,11 +1172,11 @@ describe("solveSessionController finish transition", () => {
   ])(
     "records and animates inferred Bluetooth %s as a slice move",
     async (
-      scramble,
-      scrambleFirst,
-      scrambleSecond,
-      solveFirst,
-      solveSecond,
+      inferredMove,
+      firstInput,
+      secondInput,
+      inverseFirstInput,
+      inverseSecondInput,
       expectedRecord,
     ) => {
       const tracker = await createCubeStateTracker();
@@ -1024,51 +1204,140 @@ describe("solveSessionController finish transition", () => {
         createRecordingPlayer(animatedMoves),
       );
 
-      controller.beginScramble(scramble);
+      controller.beginScramble("R");
       controller.handleInput({
-        move: scrambleFirst,
+        move: "R",
         receivedAt: 1000,
         effectiveAt: 1000,
-        source: "bluetooth-simulator",
-      });
-      controller.handleInput({
-        move: scrambleSecond,
-        receivedAt: 1020,
-        effectiveAt: 1020,
-        source: "bluetooth-simulator",
+        source: "debug-button",
       });
       expect(controller.getState().scrambleIndex).toBe(1);
       await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
 
       controller.handleInput({
-        move: solveFirst,
+        move: firstInput,
         receivedAt: 4000,
         effectiveAt: 4000,
         source: "bluetooth-simulator",
       });
       controller.handleInput({
-        move: solveSecond,
+        move: secondInput,
         receivedAt: 4020,
         effectiveAt: 4020,
         source: "bluetooth-simulator",
       });
+      controller.handleInput({
+        move: inverseFirstInput,
+        receivedAt: 4100,
+        effectiveAt: 4100,
+        source: "bluetooth-simulator",
+      });
+      controller.handleInput({
+        move: inverseSecondInput,
+        receivedAt: 4120,
+        effectiveAt: 4120,
+        source: "bluetooth-simulator",
+      });
+      controller.handleInput({
+        move: "R'",
+        receivedAt: 4200,
+        effectiveAt: 4200,
+        source: "debug-button",
+      });
       await vi.runAllTimersAsync();
 
       expect(savedRecords).toHaveLength(1);
-      expect(savedRecords[0].solutionAlg).toBe(expectedRecord);
-      expect(savedRecords[0].moves).toHaveLength(1);
-      expect(savedRecords[0].moves[0].move).toBe(expectedRecord);
-      expect(animatedMoves).toEqual([
-        scramble,
+      expect(savedRecords[0].solutionAlg).toBe(
+        `${inferredMove} ${expectedRecord} R'`,
+      );
+      expect(savedRecords[0].moves).toHaveLength(3);
+      expect(savedRecords[0].moves.slice(0, 2).map(({ move }) => move)).toEqual([
+        inferredMove,
         expectedRecord,
+      ]);
+      expect(animatedMoves).toEqual([
+        "R",
+        inferredMove,
+        expectedRecord,
+        "R'",
       ]);
 
       controller.destroy();
     },
   );
 
-  it.each(["R", "M", "S", "E"])(
-    "canonicalizes three %s turns during correction",
+  it.each([
+    ["M", "R", "L'"],
+    ["M'", "R'", "L"],
+    ["S", "F'", "B"],
+    ["S'", "F", "B'"],
+    ["E", "U", "D'"],
+    ["E'", "U'", "D"],
+  ])(
+    "does not infer Bluetooth %s while scrambling",
+    async (_sliceMove, firstInput, secondInput) => {
+      const tracker = await createCubeStateTracker();
+      const controller = createSolveSessionController(
+        tracker,
+        repository,
+        () => {},
+      );
+      const animatedMoves: string[] = [];
+      controller.setPlayerAdapter(createRecordingPlayer(animatedMoves));
+      controller.beginScramble(`${firstInput} ${secondInput} U`);
+
+      controller.handleInput({
+        move: firstInput,
+        receivedAt: 1000,
+        effectiveAt: 1000,
+        source: "bluetooth-simulator",
+      });
+      controller.handleInput({
+        move: secondInput,
+        receivedAt: 1020,
+        effectiveAt: 1020,
+        source: "bluetooth-simulator",
+      });
+
+      expect(controller.getState()).toMatchObject({
+        status: "ready",
+        scrambleIndex: 2,
+        correctionMoves: [],
+      });
+      expect(animatedMoves).toEqual([firstInput, secondInput]);
+      controller.destroy();
+    },
+  );
+
+  it("canonicalizes three outer-layer turns during correction", async () => {
+    const move = "R";
+    const tracker = await createCubeStateTracker();
+    const controller = createSolveSessionController(
+      tracker,
+      repository,
+      () => {},
+    );
+
+    controller.beginScramble("U");
+    for (let index = 0; index < 3; index += 1) {
+      controller.handleInput({
+        move,
+        receivedAt: index * 100,
+        source: "debug-button",
+      });
+    }
+
+    expect(controller.getState()).toMatchObject({
+      status: "correcting",
+      deviationMoves: [`${move}'`],
+      correctionMoves: [move],
+    });
+
+    controller.destroy();
+  });
+
+  it.each(["M", "S", "E"])(
+    "rejects direct %s input while scrambling",
     async (move) => {
       const tracker = await createCubeStateTracker();
       const controller = createSolveSessionController(
@@ -1076,22 +1345,22 @@ describe("solveSessionController finish transition", () => {
         repository,
         () => {},
       );
-
+      const animatedMoves: string[] = [];
+      controller.setPlayerAdapter(createRecordingPlayer(animatedMoves));
       controller.beginScramble("U");
-      for (let index = 0; index < 3; index += 1) {
-        controller.handleInput({
-          move,
-          receivedAt: index * 100,
-          source: "debug-button",
-        });
-      }
 
-      expect(controller.getState()).toMatchObject({
-        status: "correcting",
-        deviationMoves: [`${move}'`],
-        correctionMoves: [move],
+      controller.handleInput({
+        move,
+        receivedAt: 0,
+        source: "debug-button",
       });
 
+      expect(controller.getState()).toMatchObject({
+        status: "ready",
+        scrambleIndex: 0,
+        errorMessage: `打乱阶段不支持中层转动：${move}`,
+      });
+      expect(animatedMoves).toEqual([]);
       controller.destroy();
     },
   );
@@ -1162,10 +1431,17 @@ describe("solveSessionController finish transition", () => {
     controller.setPlayerAdapter(
       createRecordingPlayer(animatedMoves),
     );
-    controller.beginScramble("M2 U");
+    controller.beginScramble("R");
+    controller.handleInput({
+      move: "R",
+      receivedAt: 1000,
+      effectiveAt: 1000,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
 
     for (let turn = 0; turn < 2; turn += 1) {
-      const base = 1000 + turn * 40;
+      const base = 4000 + turn * 40;
       controller.handleInput({
         move: "R",
         receivedAt: base,
@@ -1179,33 +1455,21 @@ describe("solveSessionController finish transition", () => {
         source: "bluetooth-simulator",
       });
     }
-    expect(controller.getState().scrambleIndex).toBe(1);
 
-    controller.handleInput({
-      move: "D",
-      receivedAt: 1100,
-      effectiveAt: 1100,
-      source: "bluetooth-simulator",
-    });
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(controller.getState().scrambleIndex).toBe(2);
-    expect(controller.getState().status).toBe("ready");
-    expect(animatedMoves).toEqual([
-      "M",
-      "M",
-      "U",
-    ]);
-
-    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
     controller.handleInput({
       move: "D'",
-      receivedAt: 4000,
-      effectiveAt: 4000,
+      receivedAt: 4100,
+      effectiveAt: 4100,
+      source: "bluetooth-simulator",
+    });
+    controller.handleInput({
+      move: "D",
+      receivedAt: 4150,
+      effectiveAt: 4150,
       source: "bluetooth-simulator",
     });
     for (let turn = 0; turn < 2; turn += 1) {
-      const base = 4100 + turn * 60;
+      const base = 4200 + turn * 60;
       controller.handleInput({
         move: "R",
         receivedAt: base,
@@ -1219,17 +1483,25 @@ describe("solveSessionController finish transition", () => {
         source: "bluetooth-simulator",
       });
     }
+    controller.handleInput({
+      move: "R'",
+      receivedAt: 4400,
+      effectiveAt: 4400,
+      source: "debug-button",
+    });
     await vi.runAllTimersAsync();
 
     expect(savedRecords).toHaveLength(1);
-    expect(savedRecords[0].solutionAlg).toBe("U' M2");
+    expect(savedRecords[0].solutionAlg).toBe("M2 U' U M2 R'");
     expect(animatedMoves).toEqual([
+      "R",
       "M",
       "M",
-      "U",
       "U'",
+      "U",
       "M",
       "M",
+      "R'",
     ]);
 
     controller.destroy();
@@ -1244,7 +1516,13 @@ describe("solveSessionController finish transition", () => {
     );
     const animatedMoves: string[] = [];
     controller.setPlayerAdapter(createRecordingPlayer(animatedMoves));
-    controller.beginScramble("S'");
+    controller.beginScramble("F");
+    controller.handleInput({
+      move: "F",
+      receivedAt: 900,
+      source: "debug-button",
+    });
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
 
     controller.handleInput({
       move: "F",

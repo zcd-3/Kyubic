@@ -15,9 +15,15 @@ export function ReplayMoveList({
   const currentRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    currentRef.current?.scrollIntoView({
-      inline: "center",
-      block: "nearest",
+    const current = currentRef.current;
+    const scroller = current?.parentElement;
+    if (!current || !scroller) {
+      return;
+    }
+    scroller.scrollTo({
+      left:
+        current.offsetLeft -
+        (scroller.clientWidth - current.offsetWidth) / 2,
       behavior: "smooth",
     });
   }, [currentIndex]);

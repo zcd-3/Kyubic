@@ -11,6 +11,12 @@ import type {
   BldProgressAnalysisV1,
 } from "../bld/bldProgressTypes";
 import type { BldSettings } from "../bld/bldTypes";
+import { parseBldProgressTrainingCards } from "../bld/bldTrainingCards";
+import {
+  settleBldKnowledgeCards,
+  type BldKnowledgeCardV1,
+  type BldKnowledgeIssue,
+} from "../bld/bldMemory";
 import type {
   SolveOutcome,
   SolvePause,
@@ -39,6 +45,8 @@ export function createBldSolveRecord(
     analysis.progress,
     session.bld.settings,
   );
+  const trainingMaterial = session.bld.trainingMaterial ??
+    trainingMaterialFromCards(session.bld.trainingCards);
   const steps = createBldSteps(
     analysis,
     timing.pauses,
@@ -92,6 +100,13 @@ export function createBldSolveRecord(
       settings: structuredClone(session.bld.settings),
       scrambleFilter: session.bld.scrambleFilter,
       progress,
+      trainingCards: parseBldProgressTrainingCards(
+        progress.units,
+        progress.mnemonicUnits ?? [],
+        session.bld.settings,
+        new Set(trainingMaterial.filledFormulaKeys),
+        new Set(trainingMaterial.filledMnemonicCodes),
+      ),
     },
     diagnostics: [
       ...session.inputDiagnostics,
@@ -99,6 +114,49 @@ export function createBldSolveRecord(
     ],
     completedAt: new Date().toISOString(),
   };
+}
+
+export async function saveBldKnowledgeFeedback({
+  record,
+  currentCards,
+  issues,
+  saveCards,
+  saveRecord,
+  settledAt = Date.now(),
+}: {
+  record: BldSolveRecord;
+  currentCards: readonly BldKnowledgeCardV1[];
+  issues: readonly BldKnowledgeIssue[];
+  saveCards(cards: readonly BldKnowledgeCardV1[]): Promise<void>;
+  saveRecord(record: BldSolveRecord): Promise<void>;
+  settledAt?: number;
+}): Promise<{
+  cards: BldKnowledgeCardV1[];
+  record: BldSolveRecord;
+}> {
+  if (record.bld.knowledgeFeedback) {
+    return { cards: [...currentCards], record };
+  }
+  const cards = settleBldKnowledgeCards(
+    currentCards,
+    (record.bld.trainingCards ?? []).map((card) => card.id),
+    record.outcome ?? "completed",
+    issues,
+    settledAt,
+  );
+  const updated: BldSolveRecord = {
+    ...record,
+    bld: {
+      ...record.bld,
+      knowledgeFeedback: {
+        settledAt,
+        issues: issues.map((issue) => ({ ...issue })),
+      },
+    },
+  };
+  await saveCards(cards);
+  await saveRecord(updated);
+  return { cards, record: updated };
 }
 
 async function reanalyzeBldSolveRecord(
@@ -119,6 +177,9 @@ async function reanalyzeBldSolveRecord(
   const progress = createPersistedProgress(
     analysis.progress,
     record.bld.settings,
+  );
+  const trainingMaterial = trainingMaterialFromCards(
+    record.bld.trainingCards ?? [],
   );
   const steps = createBldSteps(analysis, timing.pauses, progress.units);
   const totalInspectMs = steps.reduce(
@@ -144,7 +205,17 @@ async function reanalyzeBldSolveRecord(
     totalInspectMs,
     totalExecuteMs,
     totalSessionMs: record.durationMs,
-    bld: { ...record.bld, progress },
+    bld: {
+      ...record.bld,
+      progress,
+      trainingCards: parseBldProgressTrainingCards(
+        progress.units,
+        progress.mnemonicUnits ?? [],
+        record.bld.settings,
+        new Set(trainingMaterial.filledFormulaKeys),
+        new Set(trainingMaterial.filledMnemonicCodes),
+      ),
+    },
     diagnostics: [
       ...record.diagnostics.filter(
         (diagnostic) => !staleAnalysisDiagnostics.has(diagnostic),
@@ -192,19 +263,44 @@ function createPersistedProgress(
   );
   return {
     ...structuredClone(progress),
-    units: progress.units.map((unit) =>
-      createBldCodeUnit({
-        id: unit.id,
-        kind: unit.kind,
-        edgeTargets: toStickerTargets(unit.edgeTargets, edgeByLetter),
-        cornerTargets: toStickerTargets(
-          unit.cornerTargets,
-          cornerByLetter,
-        ),
-        source: unit.source,
-        stepId: unit.stepId,
-      }),
-    ),
+    units: progress.units.map((unit) => persistCodeUnit(
+      unit,
+      edgeByLetter,
+      cornerByLetter,
+    )),
+    mnemonicUnits: progress.mnemonicUnits?.map((unit) => persistCodeUnit(
+      unit,
+      edgeByLetter,
+      cornerByLetter,
+    )),
+  };
+}
+
+function persistCodeUnit(
+  unit: BldCodeUnit,
+  edgeByLetter: ReadonlyMap<string, string>,
+  cornerByLetter: ReadonlyMap<string, string>,
+): BldCodeUnit {
+  return createBldCodeUnit({
+    id: unit.id,
+    kind: unit.kind,
+    edgeTargets: toStickerTargets(unit.edgeTargets, edgeByLetter),
+    cornerTargets: toStickerTargets(unit.cornerTargets, cornerByLetter),
+    source: unit.source,
+    stepId: unit.stepId,
+  });
+}
+
+function trainingMaterialFromCards(
+  cards: readonly import("../bld/bldTrainingCards").BldTrainingCard[],
+): { filledFormulaKeys: string[]; filledMnemonicCodes: string[] } {
+  return {
+    filledFormulaKeys: cards
+      .filter((card) => card.itemType === "formula" && card.hasMaterial)
+      .map((card) => card.itemKey),
+    filledMnemonicCodes: cards
+      .filter((card) => card.itemType === "mnemonic" && card.hasMaterial)
+      .map((card) => card.itemKey),
   };
 }
 

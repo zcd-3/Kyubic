@@ -1,96 +1,68 @@
 import {
   formulaKey,
   type FormulaEntryV1,
-  type FormulaType,
   type MnemonicEntryV2,
 } from "./bldLibraryTypes";
 import {
-  bldReviewCardId,
-  getBldFamiliarity,
-  type BldReviewCardV1,
+  BLD_ADAPTIVE_MVP,
+  getBldCandidateAverageNeedScore,
+  type BldKnowledgeCardV1,
 } from "./bldMemory";
+import {
+  parseBldTrainingCards,
+  type BldTrainingCard,
+} from "./bldTrainingCards";
 import type { BldSettings, BldSolveCode } from "./bldTypes";
+import type { BldRecommendationMode } from "./bldTypes";
 
-export interface BldRecommendationSettings {
+export interface BldTrainingMaterialSnapshot {
+  filledFormulaKeys: string[];
+  filledMnemonicCodes: string[];
+}
+
+export interface BldRecommendationSnapshot extends BldTrainingMaterialSnapshot {
   formulaEnabled: boolean;
   mnemonicEnabled: boolean;
-}
-
-export interface BldRecommendationSnapshot {
-  formulaWeakness: Record<string, number> | null;
-  mnemonicWeakness: Record<string, number> | null;
-}
-
-function weakness(
-  cards: ReadonlyMap<string, BldReviewCardV1>,
-  itemType: "formula" | "mnemonic",
-  itemKey: string,
-  now: Date,
-): number {
-  return 1 - getBldFamiliarity(
-    cards.get(bldReviewCardId(itemType, itemKey)),
-    now,
-  ) / 100;
+  knowledgeCards: BldKnowledgeCardV1[];
+  recentSolveCardIds: string[][];
+  scoredAt: number;
 }
 
 export function createBldRecommendationSnapshot(
-  recommendation: BldRecommendationSettings,
+  mode: BldRecommendationMode,
   formulas: readonly FormulaEntryV1[],
   mnemonics: readonly MnemonicEntryV2[],
-  reviewCards: readonly BldReviewCardV1[],
-  now = new Date(),
-): BldRecommendationSnapshot | null {
-  const cards = new Map(reviewCards.map((card) => [card.id, card]));
-  const formulaWeakness = recommendation.formulaEnabled && formulas.length > 0
-    ? Object.fromEntries(
-        formulas.map((entry) => {
-          const key = formulaKey(entry);
-          return [key, weakness(cards, "formula", key, now)];
-        }),
-      )
-    : null;
-  const mnemonicWeakness = recommendation.mnemonicEnabled
-    ? Object.fromEntries(
-        mnemonics.map((entry) => [
-          entry.code,
-          weakness(cards, "mnemonic", entry.code, now),
-        ]),
-      )
-    : null;
-  if (formulaWeakness === null && mnemonicWeakness === null) {
-    return null;
-  }
-  return { formulaWeakness, mnemonicWeakness };
+  knowledgeCards: readonly BldKnowledgeCardV1[],
+  recentSolveCardIds: readonly (readonly string[])[] = [],
+  scoredAt = Date.now(),
+): BldRecommendationSnapshot {
+  return {
+    formulaEnabled: mode === "adaptive",
+    mnemonicEnabled: mode === "adaptive",
+    knowledgeCards: knowledgeCards.map((card) => ({ ...card })),
+    filledFormulaKeys: formulas.map(formulaKey),
+    filledMnemonicCodes: mnemonics.map((entry) => entry.code),
+    recentSolveCardIds: recentSolveCardIds
+      .slice(0, BLD_ADAPTIVE_MVP.recentSolveCount)
+      .map((ids) => [...new Set(ids)]),
+    scoredAt,
+  };
 }
 
-function scorePairs(
-  type: FormulaType,
-  letters: readonly string[],
-  targets: readonly string[],
-  buffer: string,
-  recommendation: BldRecommendationSnapshot,
-): { total: number; slots: number } {
-  let total = 0;
-  let slots = 0;
-  for (let index = 0; index + 1 < letters.length; index += 2) {
-    if (recommendation.formulaWeakness) {
-      slots += 1;
-      const key = [
-        type,
-        buffer,
-        targets[index],
-        targets[index + 1],
-      ].join("|");
-      total += recommendation.formulaWeakness[key] ?? 0;
-    }
-    if (recommendation.mnemonicWeakness) {
-      slots += 1;
-      total += recommendation.mnemonicWeakness[
-        `${letters[index]}${letters[index + 1]}`
-      ] ?? 1;
-    }
+export function getBldRecommendationTrainingCards(
+  code: BldSolveCode,
+  settings: BldSettings,
+  recommendation: BldTrainingMaterialSnapshot | null,
+): BldTrainingCard[] {
+  if (!recommendation) {
+    return [];
   }
-  return { total, slots };
+  return parseBldTrainingCards(
+    code,
+    settings,
+    new Set(recommendation.filledFormulaKeys),
+    new Set(recommendation.filledMnemonicCodes),
+  );
 }
 
 export function scoreBldRecommendation(
@@ -98,22 +70,21 @@ export function scoreBldRecommendation(
   settings: BldSettings,
   recommendation: BldRecommendationSnapshot,
 ): number {
-  const edges = scorePairs(
-    "edge",
-    code.edges,
-    code.edgeTargets,
-    settings.edgeBuffer,
+  const cards = getBldRecommendationTrainingCards(
+    code,
+    settings,
     recommendation,
+  ).filter((card) =>
+    card.itemType === "formula"
+      ? recommendation.formulaEnabled
+      : recommendation.mnemonicEnabled
   );
-  const corners = scorePairs(
-    "corner",
-    code.corners,
-    code.cornerTargets,
-    settings.cornerBuffer,
-    recommendation,
+  return getBldCandidateAverageNeedScore(
+    cards.map((card) => card.id),
+    recommendation.knowledgeCards,
+    recommendation.recentSolveCardIds,
+    recommendation.scoredAt,
   );
-  const slots = edges.slots + corners.slots;
-  return slots === 0 ? 0 : (edges.total + corners.total) / slots;
 }
 
 export function selectWeightedCandidate(
@@ -123,7 +94,9 @@ export function selectWeightedCandidate(
   if (scores.length === 0) {
     return -1;
   }
-  const weights = scores.map((score) => 1 + 4 * Math.max(0, score));
+  const weights = scores.map((score) =>
+    1 + BLD_ADAPTIVE_MVP.weightedRandomMultiplier * Math.max(0, score)
+  );
   const target = random() * weights.reduce((sum, weight) => sum + weight, 0);
   let cursor = 0;
   for (let index = 0; index < weights.length; index += 1) {
@@ -133,4 +106,21 @@ export function selectWeightedCandidate(
     }
   }
   return weights.length - 1;
+}
+
+export function selectTopBldCandidate(
+  scores: readonly number[],
+  random = Math.random,
+): number {
+  if (scores.length === 0) {
+    return -1;
+  }
+  const topCandidates = scores
+    .map((score, index) => ({ score, index }))
+    .sort((left, right) => right.score - left.score)
+    .slice(0, BLD_ADAPTIVE_MVP.topK);
+  return topCandidates[selectWeightedCandidate(
+    topCandidates.map(({ score }) => score),
+    random,
+  )].index;
 }

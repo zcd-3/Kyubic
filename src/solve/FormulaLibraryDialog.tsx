@@ -29,6 +29,200 @@ export interface FormulaLibraryPrefill {
   code: string;
 }
 
+interface FormulaBatchRow {
+  line: number;
+  code: string;
+  algorithm: string;
+}
+
+export function parseFormulaBatchText(value: string): FormulaBatchRow[] {
+  const rows: FormulaBatchRow[] = [];
+  const codes = new Set<string>();
+  for (const [index, rawLine] of value.split(/\r?\n/).entries()) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    const cells = rawLine.includes("\t")
+      ? rawLine.split("\t").map((cell) => cell.trim())
+      : line.includes("|")
+        ? line.replace(/^\|/, "").replace(/\|$/, "").split("|")
+          .map((cell) => cell.trim())
+        : [];
+    if (
+      cells.length === 2 &&
+      cells.every((cell) => /^:?-{2,}:?$/.test(cell.replace(/\s/g, "")))
+    ) {
+      continue;
+    }
+    if (cells.length !== 2) {
+      throw new Error(`第 ${index + 1} 行应包含编码和公式两列`);
+    }
+    const code = cells[0].replace(/\s/g, "").toUpperCase();
+    const algorithm = cells[1].replace(/\s+/g, " ").trim();
+    if (!/^[A-Z]{2}$/.test(code)) {
+      throw new Error(`第 ${index + 1} 行编码必须是两个英文字母`);
+    }
+    if (!algorithm) {
+      throw new Error(`第 ${index + 1} 行公式不能为空`);
+    }
+    if (codes.has(code)) {
+      throw new Error(`第 ${index + 1} 行包含重复编码 ${code}`);
+    }
+    codes.add(code);
+    rows.push({ line: index + 1, code, algorithm });
+  }
+  if (rows.length === 0) {
+    throw new Error("请粘贴至少一条公式");
+  }
+  return rows;
+}
+
+async function createBatchFormulaEntries(
+  value: string,
+  type: FormulaType,
+  settings: BldSettings,
+): Promise<FormulaEntryV1[]> {
+  const entries: FormulaEntryV1[] = [];
+  for (const row of parseFormulaBatchText(value)) {
+    try {
+      entries.push(await createFormulaEntry({
+        type,
+        code: row.code,
+        algorithm: row.algorithm,
+        commutator: "",
+        settings,
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "公式无效";
+      throw new Error(`第 ${row.line} 行（${row.code}）：${message}`);
+    }
+  }
+  return entries;
+}
+
+function BatchFormulaDialog({
+  initialType,
+  settings,
+  entries,
+  onImport,
+  onCancel,
+  onImported,
+}: {
+  initialType: FormulaType;
+  settings: BldSettings;
+  entries: readonly FormulaEntryV1[];
+  onImport(entries: FormulaEntryV1[]): Promise<void>;
+  onCancel(): void;
+  onImported(count: number): void;
+}): React.JSX.Element {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const [type, setType] = useState<FormulaType>(initialType);
+  const [text, setText] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    dialogRef.current?.showModal();
+    textRef.current?.focus();
+  }, []);
+
+  return (
+    <dialog
+      className="library-dialog batch-formula-dialog"
+      ref={dialogRef}
+      aria-labelledby="batch-formula-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) {
+          onCancel();
+        }
+      }}
+    >
+      <header>
+        <h2 id="batch-formula-title">批量新增公式</h2>
+        <button
+          type="button"
+          className="dialog-close"
+          aria-label="关闭批量新增公式"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          ×
+        </button>
+      </header>
+      <form
+        className="batch-formula-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setBusy(true);
+          setMessage(null);
+          void createBatchFormulaEntries(text, type, settings)
+            .then(async (prepared) => {
+              const existingKeys = new Set(entries.map(formulaKey));
+              const replacements = prepared.filter((entry) =>
+                existingKeys.has(formulaKey(entry))
+              ).length;
+              if (
+                replacements > 0 &&
+                !window.confirm(
+                  `${replacements} 条同编码公式会被替换。继续吗？`,
+                )
+              ) {
+                return;
+              }
+              await onImport(prepared);
+              onImported(prepared.length);
+            })
+            .catch((error: unknown) =>
+              setMessage(
+                error instanceof Error ? error.message : "无法批量新增公式",
+              )
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        <label>
+          <span>类型</span>
+          <select
+            aria-label="批量新增公式类型"
+            value={type}
+            disabled={busy}
+            onChange={(event) =>
+              setType(event.currentTarget.value as FormulaType)}
+          >
+            <option value="edge">棱</option>
+            <option value="corner">角</option>
+          </select>
+        </label>
+        <label className="batch-formula-input">
+          <span>公式表格</span>
+          <textarea
+            ref={textRef}
+            aria-describedby="batch-formula-help"
+            value={text}
+            spellCheck={false}
+            disabled={busy}
+            placeholder={"GA\tR' D R U R' D' R U2 R' D R U R' D' R"}
+            onChange={(event) => setText(event.currentTarget.value)}
+          />
+        </label>
+        <p id="batch-formula-help" className="batch-formula-help">
+          从 Excel 复制编码、公式两列后直接粘贴，也支持 Markdown 表格。
+        </p>
+        {message ? <p className="dialog-error" role="status">{message}</p> : null}
+        <div className="library-form-actions">
+          <button type="button" disabled={busy} onClick={onCancel}>取消</button>
+          <button type="submit" className="is-primary" disabled={busy}>
+            {busy ? "处理中…" : "确认批量新增"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 export function getFormulaCoverageCodes(
   entries: readonly FormulaEntryV1[],
   type: FormulaType,
@@ -74,6 +268,7 @@ export function FormulaLibraryDialog({
   const [message, setMessage] = useState<string | null>(loadError ?? null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"manage" | "browse">("manage");
+  const [batchOpen, setBatchOpen] = useState(false);
   const [browseType, setBrowseType] = useState<FormulaType>(
     prefill?.type ?? "edge",
   );
@@ -222,6 +417,13 @@ export function FormulaLibraryDialog({
               />
               <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>
                 导入
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setBatchOpen(true)}
+              >
+                批量新增
               </button>
               <button
                 type="button"
@@ -397,6 +599,19 @@ export function FormulaLibraryDialog({
       </div>
       )}
       {message ? <p className="dialog-error" role="status">{message}</p> : null}
+      {batchOpen ? (
+        <BatchFormulaDialog
+          initialType={type}
+          settings={settings}
+          entries={entries}
+          onImport={onImport}
+          onCancel={() => setBatchOpen(false)}
+          onImported={(count) => {
+            setBatchOpen(false);
+            setMessage(`已批量新增 ${count} 条公式`);
+          }}
+        />
+      ) : null}
     </dialog>
   );
 }

@@ -37,19 +37,21 @@ describe("solve preference persistence", () => {
     const repository = new SolvePreferenceRepository(storage);
 
     repository.save({
-      version: 2,
+      version: 3,
       method: "bld",
       inputMode: "bluetooth",
       bldFilter: "corners-solved",
       bldCodeLengthLimit: 13,
+      bldRecommendationMode: "adaptive",
     });
 
     expect(repository.load()).toEqual({
-      version: 2,
+      version: 3,
       method: "bld",
       inputMode: "bluetooth",
       bldFilter: "corners-solved",
       bldCodeLengthLimit: 13,
+      bldRecommendationMode: "adaptive",
     });
   });
 
@@ -65,13 +67,16 @@ describe("solve preference persistence", () => {
       }),
     );
 
-    expect(new SolvePreferenceRepository(storage).load()).toEqual({
-      version: 2,
+    expect(new SolvePreferenceRepository(storage).load("adaptive")).toEqual({
+      version: 3,
       method: "bld",
       inputMode: "keyboard",
       bldFilter: "edges-solved",
       bldCodeLengthLimit: 13,
+      bldRecommendationMode: "adaptive",
     });
+    expect(new SolvePreferenceRepository(storage).load("random")
+      .bldRecommendationMode).toBe("adaptive");
   });
 
   it("maps the former unlimited sentinel to 13", () => {

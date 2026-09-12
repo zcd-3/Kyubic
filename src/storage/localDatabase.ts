@@ -1,10 +1,11 @@
 export const LOCAL_DATABASE_NAME = "cube-pulse";
-export const LOCAL_DATABASE_VERSION = 3;
+export const LOCAL_DATABASE_VERSION = 4;
 export const SOLVE_RECORD_STORE = "solve-records";
 export const BLD_FORMULA_STORE = "bld-formulas";
 export const BLD_MNEMONIC_STORE = "bld-mnemonics";
-export const BLD_REVIEW_CARD_STORE = "bld-review-cards";
+export const BLD_KNOWLEDGE_CARD_STORE = "bld-knowledge-cards";
 export const COMPLETED_AT_INDEX = "completedAt";
+const LEGACY_BLD_REVIEW_CARD_STORE = "bld-review-cards";
 
 export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -77,8 +78,11 @@ export function openLocalDatabase(
       if (!database.objectStoreNames.contains(BLD_MNEMONIC_STORE)) {
         database.createObjectStore(BLD_MNEMONIC_STORE);
       }
-      if (!database.objectStoreNames.contains(BLD_REVIEW_CARD_STORE)) {
-        database.createObjectStore(BLD_REVIEW_CARD_STORE);
+      if (database.objectStoreNames.contains(LEGACY_BLD_REVIEW_CARD_STORE)) {
+        database.deleteObjectStore(LEGACY_BLD_REVIEW_CARD_STORE);
+      }
+      if (!database.objectStoreNames.contains(BLD_KNOWLEDGE_CARD_STORE)) {
+        database.createObjectStore(BLD_KNOWLEDGE_CARD_STORE);
       }
     });
     request.addEventListener(

@@ -61,6 +61,8 @@ export type BldScrambleFilter =
   | "edges-solved"
   | "corners-solved";
 
+export type BldRecommendationMode = "random" | "adaptive";
+
 export type BldRecordScrambleFilter =
   | BldScrambleFilter
   | "manual";
@@ -88,6 +90,7 @@ export interface GeneratedBldScramble {
   filter: BldScrambleFilter;
   code: BldSolveCode;
   attemptCount: number;
+  trainingCards: import("./bldTrainingCards").BldTrainingCard[];
 }
 
 export interface BldScrambleGenerator {

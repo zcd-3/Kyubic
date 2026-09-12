@@ -18,6 +18,7 @@ function bldSession() {
   session.bld = {
     settings: structuredClone(DEFAULT_APP_SETTINGS.methods.bld),
     scrambleFilter: "manual",
+    trainingCards: [],
     solveCode: {
       version: 2,
       scheme: "chichu",
@@ -73,7 +74,6 @@ describe("BLD recommended code visibility", () => {
           mnemonicEnabled: true,
           formulaEnabled: true,
           showFamiliarity: true,
-          showRating: true,
           showAlgorithm: true,
           showCommutator: true,
         }}
@@ -158,18 +158,16 @@ describe("BLD recommended code visibility", () => {
     expect(html).toContain("显示公式");
     expect(html).toContain("显示交换子");
     expect(html).toContain("显示熟悉度");
-    expect(html).toContain("显示评分");
-    expect(html).toContain("按照公式记忆水平推荐");
-    expect(html).toContain("按照联想词记忆水平推荐");
-    expect(html).toContain("FSRS 参数");
-    expect(html).toContain("目标记忆率");
-    expect(html).toContain("最大间隔");
+    expect(html).not.toContain("显示评分");
+    expect(html).not.toContain("按照公式记忆水平推荐");
+    expect(html).not.toContain("按照联想词记忆水平推荐");
+    expect(html).not.toContain("FSRS 参数");
     expect(html).toContain("打乱完成");
     expect(html).toContain("结束观察");
     expect(html).toContain("不关闭");
   });
 
-  it("renders the BLD code length filter as the second selector", () => {
+  it("renders BLD length and Random / Adaptive controls", () => {
     const session = bldSession();
     const html = renderToStaticMarkup(
       <SolvePage
@@ -182,6 +180,9 @@ describe("BLD recommended code visibility", () => {
     expect(html.indexOf("筛选")).toBeLessThan(html.indexOf("code 长度"));
     expect(html).toContain("code 长度 ≤");
     expect(html).toContain("13（不限制）");
+    expect(html).toContain('aria-label="BLD 推荐模式"');
+    expect(html).toContain('<option value="random" selected="">Random</option>');
+    expect(html).toContain('<option value="adaptive">Adaptive</option>');
     expect(html).not.toContain('<option value="0"');
     expect(html).not.toContain("不超过 14");
   });

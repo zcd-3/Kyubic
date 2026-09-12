@@ -45,6 +45,35 @@ describe("BLD algorithm notation", () => {
     ).toBe("R' U' D':[R' D R,U']");
   });
 
+  it("recognizes the corner AD setup commutator", () => {
+    expect(
+      formulaToCommutator(
+        "R' D' R U' R' D R U' R' D' R U2 R' D R".split(" "),
+      ),
+    ).toBe("R' D' R U':[R' D R,U']");
+  });
+
+  it("recognizes the corner GA setup commutator", () => {
+    expect(
+      formulaToCommutator(
+        "R' D' R U R' D R U2 R' D' R U R' D R".split(" "),
+      ),
+    ).toBe("R' D' R U:[R' D R,U2]");
+  });
+
+  it("refreshes the corner GA commutator when its formula changes", async () => {
+    const commutator = "R' D' R U:[R' D R,U2]";
+    const entry = await createFormulaEntry({
+      type: "corner",
+      code: await codeFor("corner", `[${commutator}]`),
+      algorithm: "R' D' R U R' D R U2 R' D' R U R' D R",
+      commutator: "R F R':[R' D' R,U]",
+      settings: structuredClone(DEFAULT_BLD_SETTINGS),
+    });
+
+    expect(entry.commutator).toBe(commutator);
+  });
+
   it("fills an expanded formula from a corner commutator", async () => {
     const commutator = "[R U R', D]";
     const entry = await createFormulaEntry({
@@ -95,6 +124,29 @@ describe("BLD algorithm notation", () => {
         settings: structuredClone(DEFAULT_BLD_SETTINGS),
       }),
     ).rejects.toThrow(/编码不匹配/);
+  });
+
+  it("accepts both directions of a same-piece corner twist", async () => {
+    const settings = structuredClone(DEFAULT_BLD_SETTINGS);
+    settings.letters.corners.RBU = "K";
+    const commutator = "[R' D R D' R' D R, U]";
+    const hgEntry = await createFormulaEntry({
+      type: "corner",
+      code: "HG",
+      algorithm: "",
+      commutator,
+      settings,
+    });
+    const ghEntry = await createFormulaEntry({
+      type: "corner",
+      code: "GH",
+      algorithm: "",
+      commutator,
+      settings,
+    });
+
+    expect(hgEntry.hardCode).toEqual(["BUR", "URB"]);
+    expect(ghEntry.hardCode).toEqual(["URB", "BUR"]);
   });
 
   it("rejects formula and commutator text with different cube effects", async () => {

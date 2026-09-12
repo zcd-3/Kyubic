@@ -25,7 +25,12 @@ import type {
   BldSettingsV3,
   BldSolveCode,
 } from "../bld/bldTypes";
-import type { BldRecommendationSnapshot } from "../bld/bldRecommendation";
+import type {
+  BldRecommendationSnapshot,
+  BldTrainingMaterialSnapshot,
+} from "../bld/bldRecommendation";
+import { getBldRecommendationTrainingCards } from "../bld/bldRecommendation";
+import type { BldTrainingCard } from "../bld/bldTrainingCards";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { resolveFixedOrientation } from "../orientation/fixedOrientation";
 import {
@@ -379,6 +384,9 @@ export function createSolveSessionController(
     scramble: string,
     source: ScrambleSource,
     bldCode: BldSolveCode | null = null,
+    trainingCards: readonly BldTrainingCard[] | null = null,
+    trainingMaterial: BldTrainingMaterialSnapshot | null =
+      pendingBldRecommendation,
   ): void {
     if (source === "manual" && !canReplaceScramble(state)) {
       return;
@@ -403,6 +411,25 @@ export function createSolveSessionController(
               solveCode: bldCode,
               scrambleFilter:
                 source === "manual" ? "manual" : state.bldFilter,
+              trainingCards: (
+                trainingCards ?? (bldCode
+                  ? getBldRecommendationTrainingCards(
+                      bldCode,
+                      pendingBldSettings,
+                      pendingBldRecommendation,
+                    )
+                  : [])
+              ).map((card) => ({ ...card })),
+              trainingMaterial: trainingMaterial
+                ? {
+                    filledFormulaKeys: [
+                      ...trainingMaterial.filledFormulaKeys,
+                    ],
+                    filledMnemonicCodes: [
+                      ...trainingMaterial.filledMnemonicCodes,
+                    ],
+                  }
+                : undefined,
             }
           : null,
     };
@@ -417,11 +444,12 @@ export function createSolveSessionController(
     source: ScrambleSource = "manual",
   ): void {
     const requestId = ++scrambleRequestId;
+    const trainingMaterial = structuredClone(pendingBldRecommendation);
     const apply = (bldCode: BldSolveCode | null) => {
       if (destroyed || requestId !== scrambleRequestId) {
         return;
       }
-      applyScramble(scramble, source, bldCode);
+      applyScramble(scramble, source, bldCode, null, trainingMaterial);
     };
     try {
       if (state.method === "bld") {
@@ -461,6 +489,7 @@ export function createSolveSessionController(
     }
 
     const requestId = ++scrambleRequestId;
+    const recommendation = structuredClone(pendingBldRecommendation);
     resetRuntime("generating");
     state = {
       ...state,
@@ -476,7 +505,7 @@ export function createSolveSessionController(
             pendingBldSettings,
             {
               codeLengthLimit: state.bldCodeLengthLimit,
-              recommendation: pendingBldRecommendation,
+              recommendation,
             },
           )
         : randomScrambleGenerator!.generate().then((scramble) => ({
@@ -491,7 +520,13 @@ export function createSolveSessionController(
         if (destroyed || requestId !== scrambleRequestId) {
           return;
         }
-        applyScramble(generated.scramble, "random", generated.code);
+        applyScramble(
+          generated.scramble,
+          "random",
+          generated.code,
+          "trainingCards" in generated ? generated.trainingCards : [],
+          recommendation,
+        );
       })
       .catch((error: unknown) => {
         if (destroyed || requestId !== scrambleRequestId) {
@@ -959,11 +994,14 @@ export function createSolveSessionController(
 
     try {
       const statusAtInput = state.status;
-      normalizeMove(event.move);
-      tracker.applyMove(event.move);
       const isScramblePhase =
         statusAtInput === "ready" ||
         statusAtInput === "correcting";
+      const move = normalizeMove(event.move);
+      if (isScramblePhase && "MSE".includes(move.family)) {
+        throw new Error(`打乱阶段不支持中层转动：${event.move}`);
+      }
+      tracker.applyMove(event.move);
 
       if (isScramblePhase) {
         if (statusAtInput === "ready") {
@@ -1014,7 +1052,10 @@ export function createSolveSessionController(
         ? bluetoothFaceMapper.mapEvent(event)
         : event;
 
-    if (!isBluetoothSliceCandidate(mappedEvent)) {
+    if (
+      !["inspection", "solving"].includes(state.status) ||
+      !isBluetoothSliceCandidate(mappedEvent)
+    ) {
       flushPendingSliceEvent();
       processInput(
         mappedEvent,

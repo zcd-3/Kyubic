@@ -78,6 +78,10 @@ export function cloneSession(session: SolveSession): SolveSession {
             ? structuredClone(session.bld.solveCode)
             : null,
           scrambleFilter: session.bld.scrambleFilter,
+          trainingCards: structuredClone(session.bld.trainingCards),
+          trainingMaterial: session.bld.trainingMaterial
+            ? structuredClone(session.bld.trainingMaterial)
+            : undefined,
         }
       : null,
   };

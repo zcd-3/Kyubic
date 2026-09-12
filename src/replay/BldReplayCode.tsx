@@ -8,11 +8,11 @@ import type {
   MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
-  BldReviewCardV1,
-  BldReviewHandler,
+  BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
 import { BldCodeText } from "../solve/BldCodeText";
+import type { ReactNode } from "react";
 
 export function BldReplayCode({
   record,
@@ -20,20 +20,20 @@ export function BldReplayCode({
   hoverSettings,
   formulas = [],
   mnemonics = [],
-  reviewCards = [],
+  knowledgeCards = [],
   onAddFormula,
   onAddMnemonic,
-  onReview,
+  feedbackPanel,
 }: {
   record: BldSolveRecord;
   settings: BldSettings;
   hoverSettings: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV2[];
-  reviewCards?: readonly BldReviewCardV1[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;
-  onReview?: BldReviewHandler;
+  feedbackPanel?: ReactNode;
 }): React.JSX.Element {
   const letters: BldLetterScheme = settings.letters;
   const units = record.bld.progress.units;
@@ -62,14 +62,13 @@ export function BldReplayCode({
                             (target) => letters.edges[target as keyof typeof letters.edges],
                           )}
                           targets={unit.edgeTargets}
-                          buffer={settings.edgeBuffer}
+                          settings={settings}
                           hoverSettings={hoverSettings}
                           formulas={formulas}
                           mnemonics={mnemonics}
-                          reviewCards={reviewCards}
+                          knowledgeCards={knowledgeCards}
                           onAddFormula={onAddFormula}
                           onAddMnemonic={onAddMnemonic}
-                          onReview={onReview}
                         />
                       </>
                     ) : unit.kind === "corner-cycle" ? (
@@ -80,14 +79,13 @@ export function BldReplayCode({
                             (target) => letters.corners[target as keyof typeof letters.corners],
                           )}
                           targets={unit.cornerTargets}
-                          buffer={settings.cornerBuffer}
+                          settings={settings}
                           hoverSettings={hoverSettings}
                           formulas={formulas}
                           mnemonics={mnemonics}
-                          reviewCards={reviewCards}
+                          knowledgeCards={knowledgeCards}
                           onAddFormula={onAddFormula}
                           onAddMnemonic={onAddMnemonic}
-                          onReview={onReview}
                         />
                       </>
                     ) : label}
@@ -100,6 +98,7 @@ export function BldReplayCode({
         ) : (
           <p className="bld-code-empty">没有可显示的复原 code</p>
         )}
+        {feedbackPanel}
         <label className="bld-player-sequence">
           <span>玩家复原序列</span>
           <textarea

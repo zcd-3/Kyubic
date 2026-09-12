@@ -69,7 +69,18 @@ export class BldScrambleClient implements BldScrambleGenerator {
       filter,
       codeLengthLimit: options.codeLengthLimit,
       settings: structuredClone(settings),
-      recommendation: structuredClone(options.recommendation),
+      recommendation: options.recommendation && (
+          options.recommendation.formulaEnabled ||
+          options.recommendation.mnemonicEnabled
+        )
+        ? structuredClone(options.recommendation)
+        : null,
+      training: options.recommendation
+        ? {
+            filledFormulaKeys: [...options.recommendation.filledFormulaKeys],
+            filledMnemonicCodes: [...options.recommendation.filledMnemonicCodes],
+          }
+        : null,
     };
     return new Promise((resolve, reject) => {
       this.pending.set(jobId, { resolve, reject });

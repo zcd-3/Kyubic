@@ -66,6 +66,61 @@ function firstCandidateTarget(candidate: CandidateUnit): string | undefined {
   return candidate.edgeTargets[0] ?? candidate.cornerTargets[0];
 }
 
+function candidateTargets(candidate: CandidateUnit): readonly string[] {
+  return candidate.kind === "bld-edge-cycle"
+    ? candidate.edgeTargets
+    : candidate.kind === "bld-corner-cycle"
+      ? candidate.cornerTargets
+      : [];
+}
+
+function isBridgedCandidateSplit(
+  first: CandidateUnit,
+  second: CandidateUnit,
+  combined: CandidateUnit,
+): boolean {
+  if (first.kind !== second.kind || first.kind !== combined.kind) {
+    return false;
+  }
+  const firstTargets = candidateTargets(first);
+  const secondTargets = candidateTargets(second);
+  const combinedTargets = candidateTargets(combined);
+  return (
+    firstTargets.length === 2 &&
+    secondTargets.length === 2 &&
+    combinedTargets.length === 2 &&
+    firstTargets[1] === secondTargets[0] &&
+    combinedTargets[0] === firstTargets[0] &&
+    combinedTargets[1] === secondTargets[1]
+  );
+}
+
+function mergeMnemonicCandidates(
+  first: CandidateUnit,
+  second: CandidateUnit,
+): CandidateUnit | null {
+  if (first.kind !== second.kind || first.kind === "bld-parity") {
+    return null;
+  }
+  const targets: string[] = [];
+  for (const target of [
+    ...candidateTargets(first),
+    ...candidateTargets(second),
+  ]) {
+    if (targets.at(-1) === target) {
+      targets.pop();
+    } else {
+      targets.push(target);
+    }
+  }
+  if (targets.length === 0) {
+    return null;
+  }
+  return first.kind === "bld-edge-cycle"
+    ? { kind: first.kind, edgeTargets: targets, cornerTargets: [] }
+    : { kind: first.kind, edgeTargets: [], cornerTargets: targets };
+}
+
 export const BLD_COMPLETED_UNRECOGNIZED_TAIL =
   "bld-completed-unrecognized-tail";
 export const BLD_INFERRED_CODE_FAILED =
@@ -99,6 +154,22 @@ function changedCubies(state: CubeState): number {
     changedCubieCount(orbitData(state, "EDGES")) +
     changedCubieCount(orbitData(state, "CORNERS"))
   );
+}
+
+function restoredCubies(before: CubeState, after: CubeState): number {
+  return (["EDGES", "CORNERS"] as const).reduce((total, orbit) => {
+    const beforeData = orbitData(before, orbit);
+    const afterData = orbitData(after, orbit);
+    return total + beforeData.pieces.reduce(
+      (count, piece, position) =>
+        count + Number(
+          (piece !== position || beforeData.orientation[position] !== 0) &&
+          afterData.pieces[position] === position &&
+          afterData.orientation[position] === 0,
+        ),
+      0,
+    );
+  }, 0);
 }
 
 function hasSameCubies(left: CubeState, right: CubeState): boolean {
@@ -395,6 +466,7 @@ export function analyzeBldProgress({
 }: AnalyzeBldProgressInput): BldProgressAnalysisResult {
   const detectedSteps: BldDetectedStep[] = [];
   const playerUnits: BldCodeUnit[] = [];
+  const mnemonicUnits: BldCodeUnit[] = [];
   const diagnostics: string[] = [];
   let actualState = initialState;
   let lastTrustedActualState = initialState;
@@ -406,6 +478,13 @@ export function analyzeBldProgress({
   let trustedThroughMoveIndex = -1;
   let forcedUnrecognizedTail = false;
   let recoveredAfterRejectedCandidate = false;
+  // ponytail: one deferred boundary covers the observed two-formula floating
+  // split; promote this to a reduced chain only if real solves require more.
+  let deferredDisplayBoundary: {
+    candidate: CandidateUnit;
+    offset: number;
+    actualState: CubeState;
+  } | null = null;
   // These units are re-encoded from the live cube state after player moves.
   // They are not the recommended code captured when the scramble was shown.
   let trustedStateUnits = stateCodeUnits(initialState, settings);
@@ -415,6 +494,55 @@ export function analyzeBldProgress({
   let trustedChangedCubies = changedCubies(
     normalizeCubeOrientation(initialState).state,
   );
+  let lastMnemonicState = normalizeCubeOrientation(initialState).state;
+  let pendingMnemonicCandidate: CandidateUnit | null = null;
+
+  function recordMnemonicBoundary(
+    previousVisibleState: CubeState,
+    boundaryState: CubeState,
+    boundaryCandidate: CandidateUnit,
+  ): void {
+    const normalizedBoundaryState = normalizeCubeOrientation(
+      boundaryState,
+    ).state;
+    if (boundaryCandidate.kind === "bld-parity") {
+      lastMnemonicState = normalizedBoundaryState;
+      pendingMnemonicCandidate = null;
+      return;
+    }
+    if (
+      pendingMnemonicCandidate !== null &&
+      pendingMnemonicCandidate.kind !== boundaryCandidate.kind
+    ) {
+      lastMnemonicState = previousVisibleState;
+      pendingMnemonicCandidate = null;
+    }
+    pendingMnemonicCandidate = pendingMnemonicCandidate
+      ? mergeMnemonicCandidates(
+          pendingMnemonicCandidate,
+          boundaryCandidate,
+        )
+      : {
+          kind: boundaryCandidate.kind,
+          edgeTargets: [...boundaryCandidate.edgeTargets],
+          cornerTargets: [...boundaryCandidate.cornerTargets],
+        };
+    if (restoredCubies(lastMnemonicState, normalizedBoundaryState) < 2) {
+      return;
+    }
+    if (!pendingMnemonicCandidate) {
+      return;
+    }
+    mnemonicUnits.push(createBldCodeUnit({
+      id: `mnemonic-${mnemonicUnits.length + 1}`,
+      kind: codeUnitKind(pendingMnemonicCandidate.kind),
+      edgeTargets: pendingMnemonicCandidate.edgeTargets,
+      cornerTargets: pendingMnemonicCandidate.cornerTargets,
+      source: "player",
+    }));
+    lastMnemonicState = normalizedBoundaryState;
+    pendingMnemonicCandidate = null;
+  }
 
   for (let offset = 0; offset < moves.length; offset += 1) {
     const move = moves[offset];
@@ -443,6 +571,10 @@ export function analyzeBldProgress({
       normalizedActualState,
       settings,
     );
+    const visibleRestoredCubies = restoredCubies(
+      lastTrustedState,
+      normalizedActualState,
+    );
     const consumedStateCandidate = candidateFromConsumedStateUnit(
       trustedStateUnits,
       candidateRemainingUnits,
@@ -453,6 +585,7 @@ export function analyzeBldProgress({
       (
         candidateRemainingUnits.length < trustedStateUnits.length ||
         candidateChangedCubies < trustedChangedCubies ||
+        visibleRestoredCubies > 0 ||
         (
           candidate !== null &&
           (
@@ -496,7 +629,8 @@ export function analyzeBldProgress({
     const stateAdvanced = candidateChangedCubies < trustedChangedCubies;
     const candidateMadeProgress =
       candidateRemainingUnits.length < trustedStateUnits.length ||
-      candidateChangedCubies < trustedChangedCubies;
+      candidateChangedCubies < trustedChangedCubies ||
+      visibleRestoredCubies > 0;
     const acceptedCandidate =
       actualCandidate ??
       (outcome === "dnf" || stateAdvanced ? candidate : null);
@@ -505,7 +639,12 @@ export function analyzeBldProgress({
       acceptedCandidate &&
       !candidateMadeProgress
     ) {
-      // Do not let a rejected incidental cycle hide later valid units.
+      // Keep a formula-shaped boundary long enough to validate a floating
+      // bridge such as FG + GQ = FQ. An unrelated move + undo never composes
+      // to the later progress-producing transition and remains discarded.
+      deferredDisplayBoundary = candidate
+        ? { candidate, offset, actualState }
+        : null;
       segmentMoves = [];
       segmentDelta = solvedState;
       recoveredAfterRejectedCandidate = true;
@@ -566,29 +705,82 @@ export function analyzeBldProgress({
       }
     }
     const boundaryCandidate = acceptedCandidate;
-
-    const id = `bld-${detectedSteps.length + 1}` as const;
-    const unit = createBldCodeUnit({
-      id: `player-${detectedSteps.length + 1}`,
-      kind: codeUnitKind(boundaryCandidate.kind),
-      edgeTargets: boundaryCandidate.edgeTargets,
-      cornerTargets: boundaryCandidate.cornerTargets,
-      source: "player",
-      stepId: id,
-    });
-    const startMove = moves[segmentStartOffset];
-    detectedSteps.push({
-      id,
-      kind: boundaryCandidate.kind,
-      label: unit.label,
-      edgeTargets: [...boundaryCandidate.edgeTargets],
-      cornerTargets: [...boundaryCandidate.cornerTargets],
-      startMoveIndex: startMove?.index ?? move.index,
-      endMoveIndex: boundaryMove.index,
-      startMs: previousEndMs,
-      endMs: boundaryMove.tMs,
-    });
-    playerUnits.push(unit);
+    const splitSecondCandidate =
+      deferredDisplayBoundary &&
+      candidate &&
+      isBridgedCandidateSplit(
+        deferredDisplayBoundary.candidate,
+        candidate,
+        boundaryCandidate,
+      )
+        ? candidate
+        : null;
+    const splitDeferredBoundary = splitSecondCandidate
+      ? deferredDisplayBoundary
+      : null;
+    const displayBoundaries: Array<{
+      candidate: CandidateUnit;
+      startOffset: number;
+      endMove: TimedMove;
+      actualState: CubeState;
+    }> = splitDeferredBoundary && splitSecondCandidate
+      ? [
+          {
+            candidate: splitDeferredBoundary.candidate,
+            startOffset: segmentStartOffset,
+            endMove: moves[splitDeferredBoundary.offset],
+            actualState: splitDeferredBoundary.actualState,
+          },
+          {
+            candidate: splitSecondCandidate,
+            startOffset: splitDeferredBoundary.offset + 1,
+            endMove: boundaryMove,
+            actualState: boundaryActualState,
+          },
+        ]
+      : [
+          {
+            candidate: boundaryCandidate,
+            startOffset: segmentStartOffset,
+            endMove: boundaryMove,
+            actualState: boundaryActualState,
+          },
+        ];
+    let previousVisibleState = lastTrustedState;
+    for (const displayBoundary of displayBoundaries) {
+      const id = `bld-${detectedSteps.length + 1}` as const;
+      const unit = createBldCodeUnit({
+        id: `player-${detectedSteps.length + 1}`,
+        kind: codeUnitKind(displayBoundary.candidate.kind),
+        edgeTargets: displayBoundary.candidate.edgeTargets,
+        cornerTargets: displayBoundary.candidate.cornerTargets,
+        source: "player",
+        stepId: id,
+      });
+      const startMove = moves[displayBoundary.startOffset];
+      detectedSteps.push({
+        id,
+        kind: displayBoundary.candidate.kind,
+        label: unit.label,
+        edgeTargets: [...displayBoundary.candidate.edgeTargets],
+        cornerTargets: [...displayBoundary.candidate.cornerTargets],
+        startMoveIndex: startMove?.index ?? displayBoundary.endMove.index,
+        endMoveIndex: displayBoundary.endMove.index,
+        startMs: previousEndMs,
+        endMs: displayBoundary.endMove.tMs,
+      });
+      playerUnits.push(unit);
+      recordMnemonicBoundary(
+        previousVisibleState,
+        displayBoundary.actualState,
+        displayBoundary.candidate,
+      );
+      previousVisibleState = normalizeCubeOrientation(
+        displayBoundary.actualState,
+      ).state;
+      previousEndMs = displayBoundary.endMove.tMs;
+    }
+    deferredDisplayBoundary = null;
     actualState = boundaryActualState;
     lastTrustedActualState = boundaryActualState;
     lastTrustedState = normalizeCubeOrientation(boundaryActualState).state;
@@ -596,7 +788,6 @@ export function analyzeBldProgress({
     trustedStateUnits = boundaryRemainingUnits;
     trustedChangedCubies = boundaryChangedCubies;
     trustedThroughMoveIndex = boundaryMove.index;
-    previousEndMs = boundaryMove.tMs;
     segmentStartOffset = boundaryOffset + 1;
     segmentMoves = [];
     segmentDelta = solvedState;
@@ -621,6 +812,8 @@ export function analyzeBldProgress({
     );
     if (recoveredBoundaries) {
       let recoveredStartOffset = segmentStartOffset;
+      let recoveredState = lastTrustedActualState;
+      let recoveredPreviousState = lastTrustedState;
       for (let index = 0; index < trustedStateUnits.length; index += 1) {
         const expectedUnit = trustedStateUnits[index];
         const boundaryOffset = segmentStartOffset + recoveredBoundaries[index];
@@ -647,6 +840,21 @@ export function analyzeBldProgress({
           endMs: boundaryMove.tMs,
         });
         playerUnits.push(unit);
+        for (
+          let moveOffset = recoveredStartOffset;
+          moveOffset <= boundaryOffset;
+          moveOffset += 1
+        ) {
+          recoveredState = recoveredState.applyMove(moves[moveOffset].move);
+        }
+        recordMnemonicBoundary(
+          recoveredPreviousState,
+          recoveredState,
+          candidate,
+        );
+        recoveredPreviousState = normalizeCubeOrientation(
+          recoveredState,
+        ).state;
         previousEndMs = boundaryMove.tMs;
         recoveredStartOffset = boundaryOffset + 1;
       }
@@ -720,6 +928,7 @@ export function analyzeBldProgress({
     progress: {
       version: 1,
       units: [...playerUnits, ...inferredUnits],
+      mnemonicUnits,
       trustedThroughMoveIndex,
       errorStepId:
         hasUnrecognizedTail && outcome === "dnf"

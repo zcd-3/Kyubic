@@ -44,9 +44,35 @@ function bldRecord(): BldSolveRecord {
       version: 3,
       settings: structuredClone(DEFAULT_BLD_SETTINGS),
       scrambleFilter: "manual",
+      trainingCards: [
+        {
+          id: "mnemonic:VH",
+          itemType: "mnemonic",
+          itemKey: "VH",
+          displayCode: "VH",
+          hasMaterial: false,
+        },
+        {
+          id: "formula:edge|UF|UL|RU",
+          itemType: "formula",
+          itemKey: "edge|UF|UL|RU",
+          displayCode: "VH",
+          hasMaterial: false,
+        },
+      ],
       progress: {
         version: 1,
         trustedThroughMoveIndex: 0,
+        mnemonicUnits: [
+          {
+            id: "mnemonic-1",
+            kind: "corner-cycle",
+            label: "角FQ",
+            edgeTargets: [],
+            cornerTargets: ["BLU", "LBD"],
+            source: "player",
+          },
+        ],
         units: [
           {
             id: "player-1",
@@ -91,6 +117,7 @@ describe("BLD replay panels", () => {
     expect(html).toContain("角GX，推导补全");
     expect(html).not.toContain("ULRU");
     expect(html).not.toContain("URBDRF");
+    expect(html).not.toContain("FQ");
     expect(html).toContain("is-player");
     expect(html).toContain("is-inferred");
     expect(html).not.toContain('title="已完成"');
@@ -138,6 +165,73 @@ describe("BLD replay panels", () => {
 
     expect(html).toContain("正在重新分析…");
     expect(html).toContain("disabled");
+  });
+
+  it("shows DNF feedback only for the newly completed replay under actual code", () => {
+    const record = bldRecord();
+    const html = renderToStaticMarkup(
+      <ReplayPage
+        record={record}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onClose={() => {}}
+        showKnowledgeFeedback
+        knowledgeIssues={[]}
+        onKnowledgeIssuesChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('aria-label="本局反馈"');
+    expect(html).toContain(">联想</span>");
+    expect(html).toContain(">公式</span>");
+    expect(html).not.toContain("其他或不确定");
+    expect(html).toContain("补充错误公式");
+    expect(html.indexOf('aria-label="本局反馈"')).toBeGreaterThan(
+      html.indexOf("玩家复原 code"),
+    );
+    expect(html.indexOf('aria-label="本局反馈"')).toBeLessThan(
+      html.indexOf("玩家复原序列"),
+    );
+
+    const historyHtml = renderToStaticMarkup(
+      <ReplayPage
+        record={record}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onClose={() => {}}
+      />,
+    );
+    expect(historyHtml).not.toContain('aria-label="本局反馈"');
+  });
+
+  it("opens completed feedback immediately without an extra click", () => {
+    const record = bldRecord();
+    record.outcome = "completed";
+    const html = renderToStaticMarkup(
+      <ReplayPage
+        record={record}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onClose={() => {}}
+        showKnowledgeFeedback
+        knowledgeIssues={[
+          { cardId: "mnemonic:VH", feedback: "hesitated" },
+          {
+            cardId: "formula:edge|UF|UL|RU",
+            feedback: "forgotten",
+          },
+        ]}
+        onKnowledgeIssuesChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain("<h4>复盘</h4>");
+    expect(html).toContain("联想");
+    expect(html).toContain("公式");
+    expect(html).toContain('class="is-hesitated is-selected"');
+    expect(html).toContain('class="is-forgotten is-selected"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain("完成评分");
+    expect(html).not.toContain("没有问题");
+    expect(html).not.toContain("本局有问题？");
+    expect(html).not.toContain("补充错误公式");
   });
 
   it("shows observation outside the BLD replay timeline", () => {

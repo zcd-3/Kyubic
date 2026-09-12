@@ -3,28 +3,33 @@ import type { SolveMethod } from "../types/records";
 import {
   BLD_CODE_LENGTH_LIMITS,
   type BldCodeLengthLimit,
+  type BldRecommendationMode,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
 
 export const SOLVE_PREFERENCE_STORAGE_KEY =
+  "cube-pulse.solve-preferences.v3";
+const LEGACY_SOLVE_PREFERENCE_V2_STORAGE_KEY =
   "cube-pulse.solve-preferences.v2";
 const LEGACY_SOLVE_PREFERENCE_STORAGE_KEY =
   "cube-pulse.solve-preferences.v1";
 
-export interface SolvePreferencesV2 {
-  version: 2;
+export interface SolvePreferencesV3 {
+  version: 3;
   method: Exclude<SolveMethod, "roux">;
   inputMode: InputMode;
   bldFilter: BldScrambleFilter;
   bldCodeLengthLimit: BldCodeLengthLimit;
+  bldRecommendationMode: BldRecommendationMode;
 }
 
-export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV2 = {
-  version: 2,
+export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV3 = {
+  version: 3,
   method: "cfop",
   inputMode: "keyboard",
   bldFilter: "none",
   bldCodeLengthLimit: 13,
+  bldRecommendationMode: "random",
 };
 
 type SolvePreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -37,16 +42,19 @@ function browserStorage(): SolvePreferenceStorage | null {
   }
 }
 
-function normalizeSolvePreferences(value: unknown): SolvePreferencesV2 {
+function normalizeSolvePreferences(
+  value: unknown,
+  legacyRecommendationMode: BldRecommendationMode,
+): SolvePreferencesV3 {
   const candidate =
     value && typeof value === "object"
-      ? (value as Partial<SolvePreferencesV2>)
+      ? (value as Partial<SolvePreferencesV3>)
       : {};
   const storedCodeLength = (candidate as {
     bldCodeLengthLimit?: unknown;
   }).bldCodeLengthLimit;
   return {
-    version: 2,
+    version: 3,
     method:
       candidate.method === "bld" || candidate.method === "cfop"
         ? candidate.method
@@ -68,6 +76,11 @@ function normalizeSolvePreferences(value: unknown): SolvePreferencesV2 {
       )
         ? storedCodeLength as BldCodeLengthLimit
         : DEFAULT_SOLVE_PREFERENCES.bldCodeLengthLimit,
+    bldRecommendationMode:
+      candidate.bldRecommendationMode === "adaptive" ||
+        candidate.bldRecommendationMode === "random"
+        ? candidate.bldRecommendationMode
+        : legacyRecommendationMode,
   };
 }
 
@@ -77,24 +90,42 @@ export class SolvePreferenceRepository {
       browserStorage(),
   ) {}
 
-  load(): SolvePreferencesV2 {
+  load(
+    legacyRecommendationMode: BldRecommendationMode = "random",
+  ): SolvePreferencesV3 {
     if (!this.storage) {
       return { ...DEFAULT_SOLVE_PREFERENCES };
     }
     try {
-      const raw =
-        this.storage.getItem(SOLVE_PREFERENCE_STORAGE_KEY) ??
+      const current = this.storage.getItem(SOLVE_PREFERENCE_STORAGE_KEY);
+      if (current) {
+        return normalizeSolvePreferences(
+          JSON.parse(current) as unknown,
+          legacyRecommendationMode,
+        );
+      }
+      const legacy =
+        this.storage.getItem(LEGACY_SOLVE_PREFERENCE_V2_STORAGE_KEY) ??
         this.storage.getItem(LEGACY_SOLVE_PREFERENCE_STORAGE_KEY);
-      return raw
-        ? normalizeSolvePreferences(JSON.parse(raw) as unknown)
-        : { ...DEFAULT_SOLVE_PREFERENCES };
+      const migrated = normalizeSolvePreferences(
+        legacy ? JSON.parse(legacy) as unknown : null,
+        legacyRecommendationMode,
+      );
+      this.storage.setItem(
+        SOLVE_PREFERENCE_STORAGE_KEY,
+        JSON.stringify(migrated),
+      );
+      return migrated;
     } catch {
       return { ...DEFAULT_SOLVE_PREFERENCES };
     }
   }
 
-  save(preferences: SolvePreferencesV2): SolvePreferencesV2 {
-    const normalized = normalizeSolvePreferences(preferences);
+  save(preferences: SolvePreferencesV3): SolvePreferencesV3 {
+    const normalized = normalizeSolvePreferences(
+      preferences,
+      preferences.bldRecommendationMode,
+    );
     try {
       this.storage?.setItem(
         SOLVE_PREFERENCE_STORAGE_KEY,

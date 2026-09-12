@@ -4,7 +4,10 @@ import type {
   BldSettingsV3,
   GeneratedBldScramble,
 } from "./bldTypes";
-import type { BldRecommendationSnapshot } from "./bldRecommendation";
+import type {
+  BldRecommendationSnapshot,
+  BldTrainingMaterialSnapshot,
+} from "./bldRecommendation";
 
 export interface BldGeneratorRequest {
   jobId: number;
@@ -12,6 +15,7 @@ export interface BldGeneratorRequest {
   codeLengthLimit: BldCodeLengthLimit;
   settings: BldSettingsV3;
   recommendation: BldRecommendationSnapshot | null;
+  training: BldTrainingMaterialSnapshot | null;
 }
 
 export type BldGeneratorResponse =

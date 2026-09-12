@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
-import type { FormulaEntryV1 } from "./bldLibraryTypes";
-import { reviewBldCard } from "./bldMemory";
+import {
+  formulaKey,
+  type FormulaEntryV1,
+} from "./bldLibraryTypes";
+import { createBldKnowledgeCard } from "./bldMemory";
 import {
   createBldRecommendationSnapshot,
   scoreBldRecommendation,
+  selectTopBldCandidate,
   selectWeightedCandidate,
+  type BldRecommendationSnapshot,
 } from "./bldRecommendation";
 import { getBldCodeLength, type BldSolveCode } from "./bldTypes";
-
-const FSRS_PARAMETERS = {
-  requestRetention: 0.9,
-  maximumIntervalDays: 36500,
-};
+import { getBldGenerationStrategy } from "./bldScrambleWorker";
 
 const formula: FormulaEntryV1 = {
   version: 1,
@@ -33,23 +34,100 @@ const code: BldSolveCode = {
   display: { edges: "AB", corners: "已复原" },
 };
 
+const NOW = Date.UTC(2026, 7, 31);
+
+function snapshot(
+  patch: Partial<BldRecommendationSnapshot> = {},
+): BldRecommendationSnapshot {
+  return {
+    formulaEnabled: true,
+    mnemonicEnabled: true,
+    knowledgeCards: [],
+    filledFormulaKeys: [],
+    filledMnemonicCodes: [],
+    recentSolveCardIds: [],
+    scoredAt: NOW,
+    ...patch,
+  };
+}
+
+function reviewedCard(
+  itemType: "formula" | "mnemonic",
+  itemKey: string,
+  familiarity: number,
+) {
+  return {
+    ...createBldKnowledgeCard(itemType, itemKey),
+    familiarity,
+    exposureCount: 3,
+    lastSeenAt: NOW,
+  };
+}
+
 describe("BLD recommendation scoring", () => {
+  it("keeps formula IDs stable and target order significant", () => {
+    expect(formulaKey(formula)).toBe("edge|UF|UR|UB");
+    expect(formulaKey({
+      ...formula,
+      hardCode: ["UB", "UR"],
+    })).toBe("edge|UF|UB|UR");
+  });
+
+  it("uses the displayed mnemonic code as its identity", () => {
+    expect(scoreBldRecommendation(
+      {
+        ...code,
+        edges: ["Y", "A"],
+      },
+      DEFAULT_BLD_SETTINGS,
+      snapshot({
+        formulaEnabled: false,
+        knowledgeCards: [reviewedCard("mnemonic", "YA", 0.75)],
+        filledMnemonicCodes: ["YA", "GH"],
+      }),
+    )).toBe(0.25);
+  });
+
+  it("scores only complete edge and corner pairs", () => {
+    expect(scoreBldRecommendation(
+      {
+        ...code,
+        edgeTargets: ["UR", "UB", "UL"],
+        edges: ["Y", "A", "Z"],
+        cornerTargets: ["UBL", "DRF", "DFL"],
+        corners: ["C", "D", "E"],
+      },
+      DEFAULT_BLD_SETTINGS,
+      snapshot({
+        knowledgeCards: [
+          reviewedCard("formula", "edge|UF|UR|UB", 0.8),
+          reviewedCard("formula", "corner|UFR|UBL|DRF", 0.4),
+          reviewedCard("mnemonic", "YA", 0.6),
+          reviewedCard("mnemonic", "CD", 0.2),
+        ],
+        filledFormulaKeys: [
+          "edge|UF|UR|UB",
+          "corner|UFR|UBL|DRF",
+        ],
+        filledMnemonicCodes: ["YA", "CD", "ZE"],
+      }),
+    )).toBeCloseTo(0.5);
+  });
+
   it("combines formula and mnemonic weakness without making them exclusive", () => {
-    const now = new Date("2026-08-31T00:00:00.000Z");
-    const reviewedFormula = reviewBldCard(
-      null,
-      "formula",
-      "edge|UF|UR|UB",
-      "good",
-      FSRS_PARAMETERS,
-      now,
-    );
+    const reviewedFormula = {
+      ...createBldKnowledgeCard("formula", "edge|UF|UR|UB"),
+      familiarity: 0.5,
+      exposureCount: 1,
+      lastSeenAt: Date.UTC(2026, 7, 31),
+    };
     const snapshot = createBldRecommendationSnapshot(
-      { formulaEnabled: true, mnemonicEnabled: true },
+      "adaptive",
       [formula],
       [{ version: 2, code: "AB", word: "测试" }],
       [reviewedFormula],
-      now,
+      [],
+      NOW,
     );
 
     expect(snapshot).not.toBeNull();
@@ -62,35 +140,117 @@ describe("BLD recommendation scoring", () => {
     expect(score).toBeLessThan(1);
   });
 
-  it("returns no recommendation for an empty formula-only library", () => {
-    expect(
-      createBldRecommendationSnapshot(
-        { formulaEnabled: true, mnemonicEnabled: false },
-        [],
-        [],
-        [],
-      ),
-    ).toBeNull();
+  it("keeps empty formula material enabled as unfamiliar training cards", () => {
+    const snapshot = createBldRecommendationSnapshot(
+      "adaptive",
+      [],
+      [],
+      [],
+      [],
+      NOW,
+    );
+
+    expect(snapshot).toMatchObject({
+      formulaEnabled: true,
+      mnemonicEnabled: true,
+      knowledgeCards: [],
+      filledFormulaKeys: [],
+    });
+    expect(scoreBldRecommendation(
+      code,
+      DEFAULT_BLD_SETTINGS,
+      snapshot!,
+    )).toBe(1.15);
   });
 
   it("treats a missing mnemonic as zero familiarity", () => {
     const snapshot = createBldRecommendationSnapshot(
-      { formulaEnabled: false, mnemonicEnabled: true },
+      "adaptive",
       [],
       [],
       [],
+      [],
+      NOW,
     );
 
-    expect(snapshot?.formulaWeakness).toBeNull();
-    expect(snapshot?.mnemonicWeakness).toEqual({});
+    expect(snapshot.formulaEnabled).toBe(true);
+    expect(snapshot.mnemonicEnabled).toBe(true);
     expect(
       scoreBldRecommendation(code, DEFAULT_BLD_SETTINGS, snapshot!),
-    ).toBe(1);
+    ).toBe(1.15);
+  });
+
+  it("scores both floating-position child formulas and keeps unfilled card state", () => {
+    const firstKey = "edge|UF|UR|UB";
+    const secondKey = "edge|UF|UB|UL";
+    const snapshot = createBldRecommendationSnapshot(
+      "adaptive",
+      [formula],
+      [],
+      [
+        reviewedCard("formula", firstKey, 0.8),
+        reviewedCard("formula", secondKey, 0.2),
+      ],
+      [],
+      NOW,
+    );
+
+    expect(scoreBldRecommendation(
+      {
+        ...code,
+        edgeTargets: ["UR", "UL"],
+        edges: ["G", "C"],
+      },
+      DEFAULT_BLD_SETTINGS,
+      snapshot!,
+    )).toBeCloseTo((0.2 + 0.8 + 1.15) / 3);
   });
 
   it("uses weakness as a bias while retaining randomness", () => {
     expect(selectWeightedCandidate([0, 1], () => 0)).toBe(0);
     expect(selectWeightedCandidate([0, 1], () => 0.2)).toBe(1);
+  });
+
+  it("weights only the Top 10 and does not always select the first", () => {
+    const scores = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+
+    expect(selectTopBldCandidate(scores, () => 0)).toBe(0);
+    expect(selectTopBldCandidate(scores, () => 0.999)).toBe(9);
+    expect(selectTopBldCandidate(scores, () => 0.5)).toBeLessThan(10);
+  });
+});
+
+describe("BLD Random generation baseline", () => {
+  it("uses one candidate and preserves the filter-to-scrambler mapping", () => {
+    expect(getBldGenerationStrategy("none", 13, null)).toEqual({
+      candidateCount: 1,
+      constrained: false,
+      scrambler: "3x3",
+    });
+    expect(getBldGenerationStrategy("edges-solved", 13, null)).toEqual({
+      candidateCount: 1,
+      constrained: false,
+      scrambler: "corners",
+    });
+    expect(getBldGenerationStrategy("corners-solved", 13, null)).toEqual({
+      candidateCount: 1,
+      constrained: false,
+      scrambler: "edges",
+    });
+  });
+
+  it("keeps limits below 13 on the constrained path", () => {
+    expect(getBldGenerationStrategy("none", 12, null)).toMatchObject({
+      candidateCount: 1,
+      constrained: true,
+    });
+    expect(getBldGenerationStrategy("none", 13, {
+      ...snapshot(),
+      mnemonicEnabled: false,
+    })).toMatchObject({
+      candidateCount: 64,
+      constrained: false,
+    });
   });
 });
 

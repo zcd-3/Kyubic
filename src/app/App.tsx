@@ -4,7 +4,10 @@ import { HistorySidebar } from "../history/HistorySidebar";
 import { HistoryGroupRepository } from "../history/HistoryGroupRepository";
 import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import type { SolveRepository } from "../records/SolveRepository";
-import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
+import {
+  reanalyzeAndSaveBldSolveRecord,
+  saveBldKnowledgeFeedback,
+} from "../records/createBldSolveRecord";
 import { ReplayPage } from "../replay/ReplayPage";
 import { BldScrambleClient } from "../bld/bldScrambleClient";
 import { BldLibraryRepository } from "../bld/BldLibraryRepository";
@@ -14,13 +17,13 @@ import {
   type MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
-  BldReviewCardV1,
-  BldReviewHandler,
+  BldKnowledgeIssue,
+  BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import { createBldRecommendationSnapshot } from "../bld/bldRecommendation";
 import {
   DEFAULT_APP_SETTINGS,
-  type AppSettingsV6,
+  type AppSettingsV8,
 } from "../settings/appSettings";
 import { AppSettingsRepository } from "../settings/appSettingsRepository";
 import {
@@ -35,7 +38,7 @@ import {
 import { MnemonicLibraryDialog } from "../solve/MnemonicLibraryDialog";
 import {
   SolvePreferenceRepository,
-  type SolvePreferencesV2,
+  type SolvePreferencesV3,
 } from "../solve/SolvePreferenceRepository";
 import {
   isBldSolveRecord,
@@ -61,6 +64,15 @@ function mergeRecords(
   );
 }
 
+function recentBldTrainingCardIds(
+  records: readonly SolveRecord[],
+): string[][] {
+  return records
+    .filter(isBldSolveRecord)
+    .slice(0, 5)
+    .map((record) => record.bld.trainingCards?.map((card) => card.id) ?? []);
+}
+
 export function App(): React.JSX.Element {
   const bldLibraryRepositoryRef = useRef<BldLibraryRepository | null>(null);
   if (!bldLibraryRepositoryRef.current) {
@@ -68,7 +80,8 @@ export function App(): React.JSX.Element {
   }
   const [formulaEntries, setFormulaEntries] = useState<FormulaEntryV1[]>([]);
   const [mnemonicEntries, setMnemonicEntries] = useState<MnemonicEntryV2[]>([]);
-  const [reviewCards, setReviewCards] = useState<BldReviewCardV1[]>([]);
+  const [knowledgeCards, setKnowledgeCards] =
+    useState<BldKnowledgeCardV1[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryDialog, setLibraryDialog] = useState<
     | { kind: "formula"; prefill?: FormulaLibraryPrefill }
@@ -79,7 +92,7 @@ export function App(): React.JSX.Element {
   if (!settingsRepositoryRef.current) {
     settingsRepositoryRef.current = new AppSettingsRepository();
   }
-  const [settings, setSettings] = useState<AppSettingsV6>(() =>
+  const [settings, setSettings] = useState<AppSettingsV8>(() =>
     settingsRepositoryRef.current?.load() ??
     structuredClone(DEFAULT_APP_SETTINGS),
   );
@@ -90,18 +103,31 @@ export function App(): React.JSX.Element {
       new SolvePreferenceRepository();
   }
   const [solvePreferences, setSolvePreferences] =
-    useState<SolvePreferencesV2>(() =>
-      solvePreferenceRepositoryRef.current?.load() ?? {
-        version: 2,
+    useState<SolvePreferencesV3>(() =>
+      solvePreferenceRepositoryRef.current?.load(
+        settingsRepositoryRef.current?.loadLegacyBldRecommendationMode() ??
+          "random",
+      ) ?? {
+        version: 3,
         method: "cfop",
         inputMode: "keyboard",
         bldFilter: "none",
         bldCodeLengthLimit: 13,
+        bldRecommendationMode: "random",
       },
     );
   const [records, setRecords] = useState<SolveRecord[]>([]);
   const [selectedRecord, setSelectedRecord] =
     useState<SolveRecord | null>(null);
+  const [latestFeedbackRecordId, setLatestFeedbackRecordId] =
+    useState<string | null>(null);
+  const [knowledgeIssues, setKnowledgeIssues] =
+    useState<BldKnowledgeIssue[]>([]);
+  const feedbackSaveRef = useRef<{
+    id: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const closeReplayRef = useRef<() => void>(() => {});
   const [pendingSave, setPendingSave] =
     useState<SolveRecord | null>(null);
   const [autoReplayPending, setAutoReplayPending] = useState(false);
@@ -136,12 +162,12 @@ export function App(): React.JSX.Element {
     void Promise.all([
       repository.listFormulas(),
       repository.listMnemonics(),
-      repository.listReviewCards(),
+      repository.listKnowledgeCards(),
     ]).then(([formulas, mnemonics, cards]) => {
       if (active) {
         setFormulaEntries(formulas);
         setMnemonicEntries(mnemonics);
-        setReviewCards(cards);
+        setKnowledgeCards(cards);
         setLibraryError(null);
       }
     }).catch((error: unknown) => {
@@ -159,13 +185,22 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     controller?.setBldRecommendation(
       createBldRecommendationSnapshot(
-        settings.learning.bldRecommendation,
+        solvePreferences.bldRecommendationMode,
         formulaEntries,
         mnemonicEntries,
-        reviewCards,
+        knowledgeCards,
+        recentBldTrainingCardIds(records),
       ),
     );
-  }, [controller, formulaEntries, mnemonicEntries, reviewCards, settings]);
+  }, [
+    controller,
+    formulaEntries,
+    knowledgeCards,
+    mnemonicEntries,
+    records,
+    settings,
+    solvePreferences.bldRecommendationMode,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -206,9 +241,13 @@ export function App(): React.JSX.Element {
           tracker,
           repository,
           {
-            onRecordCreated() {
+            onRecordCreated(record) {
               if (active) {
                 setAutoReplayPending(true);
+                if (isBldSolveRecord(record)) {
+                  setLatestFeedbackRecordId(record.id);
+                  setKnowledgeIssues([]);
+                }
               }
             },
             onRecordSaved(record) {
@@ -241,7 +280,7 @@ export function App(): React.JSX.Element {
               setSolvePreferences((current) =>
                 solvePreferenceRepositoryRef.current?.save({
                   ...current,
-                  version: 2,
+                  version: 3,
                   bldCodeLengthLimit: 13,
                 }) ?? { ...current, bldCodeLengthLimit: 13 },
               );
@@ -262,6 +301,13 @@ export function App(): React.JSX.Element {
             initialBldFilter: solvePreferences.bldFilter,
             initialBldCodeLengthLimit:
               solvePreferences.bldCodeLengthLimit,
+            initialBldRecommendation: createBldRecommendationSnapshot(
+              solvePreferences.bldRecommendationMode,
+              formulaEntries,
+              mnemonicEntries,
+              knowledgeCards,
+              recentBldTrainingCardIds(records),
+            ),
           },
         );
         unsubscribeSession = createdController.subscribe((session) => {
@@ -269,7 +315,7 @@ export function App(): React.JSX.Element {
           setSessionStatus(session.status);
           setSessionMethod(session.method);
           if (session.status === "inspection") {
-            setSelectedRecord(null);
+            closeReplayRef.current();
           }
         });
         setController(createdController);
@@ -415,7 +461,7 @@ export function App(): React.JSX.Element {
   };
 
   const saveSettings = async (
-    nextSettings: AppSettingsV6,
+    nextSettings: AppSettingsV8,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
@@ -425,10 +471,11 @@ export function App(): React.JSX.Element {
     controller?.setBldSettings(saved.methods.bld);
     controller?.setBldRecommendation(
       createBldRecommendationSnapshot(
-        saved.learning.bldRecommendation,
+        solvePreferences.bldRecommendationMode,
         formulaEntries,
         mnemonicEntries,
-        reviewCards,
+        knowledgeCards,
+        recentBldTrainingCardIds(records),
       ),
     );
     setSettings(saved);
@@ -438,14 +485,14 @@ export function App(): React.JSX.Element {
   };
 
   const saveSolvePreferences = (
-    patch: Partial<SolvePreferencesV2>,
+    patch: Partial<SolvePreferencesV3>,
   ): void => {
     setSolvePreferences((current) =>
       solvePreferenceRepositoryRef.current?.save({
         ...current,
         ...patch,
-        version: 2,
-      }) ?? { ...current, ...patch, version: 2 },
+        version: 3,
+      }) ?? { ...current, ...patch, version: 3 },
     );
   };
 
@@ -530,27 +577,62 @@ export function App(): React.JSX.Element {
     return saved;
   };
 
-  const reviewBldItem: BldReviewHandler = async (
-    itemType,
-    itemKey,
-    rating,
-    baseCard,
-    reviewedAt,
-  ) => {
-    const result = await bldLibraryRepositoryRef.current!.review(
-      itemType,
-      itemKey,
-      rating,
-      settings.learning.fsrs,
-      reviewedAt,
-      baseCard,
-    );
-    setReviewCards((current) => {
-      const cards = new Map(current.map((card) => [card.id, card]));
-      cards.set(result.card.id, result.card);
-      return [...cards.values()];
+  const settleKnowledgeFeedback = (
+    record: SolveRecord,
+  ): Promise<void> => {
+    if (!isBldSolveRecord(record) || record.bld.knowledgeFeedback) {
+      return Promise.resolve();
+    }
+    if (feedbackSaveRef.current?.id === record.id) {
+      return feedbackSaveRef.current.promise;
+    }
+    const promise = (async () => {
+      const saved = await saveBldKnowledgeFeedback({
+        record,
+        currentCards: knowledgeCards,
+        issues: knowledgeIssues,
+        saveCards: (cards) =>
+          bldLibraryRepositoryRef.current!.saveKnowledgeCards(cards),
+        saveRecord: (updated) => repositoryRef.current!.save(updated),
+      });
+      setKnowledgeCards(saved.cards);
+      setRecords((current) => mergeRecords(current, [saved.record]));
+      setSelectedRecord((current) =>
+        current?.id === saved.record.id ? saved.record : current
+      );
+      setLatestFeedbackRecordId(null);
+      setKnowledgeIssues([]);
+      setHistoryError(null);
+    })().finally(() => {
+      if (feedbackSaveRef.current?.id === record.id) {
+        feedbackSaveRef.current = null;
+      }
     });
-    return result;
+    feedbackSaveRef.current = { id: record.id, promise };
+    return promise;
+  };
+
+  const closeReplay = async (record: SolveRecord): Promise<void> => {
+    if (latestFeedbackRecordId === record.id && isBldSolveRecord(record)) {
+      try {
+        await settleKnowledgeFeedback(record);
+      } catch (error) {
+        setHistoryError(
+          error instanceof Error ? error.message : "反馈保存失败",
+        );
+        return;
+      }
+    }
+    setLatestFeedbackRecordId(null);
+    setKnowledgeIssues([]);
+    setSelectedRecord(null);
+    setReanalysisMessage(null);
+  };
+
+  closeReplayRef.current = () => {
+    if (selectedRecord) {
+      void closeReplay(selectedRecord);
+    }
   };
 
   if (loadError) {
@@ -579,6 +661,8 @@ export function App(): React.JSX.Element {
         busy={historyBusy}
         error={historyError}
         onReplay={(record) => {
+          setLatestFeedbackRecordId(null);
+          setKnowledgeIssues([]);
           setReanalysisMessage(null);
           setSelectedRecord(record);
         }}
@@ -616,22 +700,24 @@ export function App(): React.JSX.Element {
           onBldCodeLengthLimitChange={(bldCodeLengthLimit) =>
             saveSolvePreferences({ bldCodeLengthLimit })
           }
+          bldRecommendationMode={solvePreferences.bldRecommendationMode}
+          onBldRecommendationModeChange={(bldRecommendationMode) =>
+            saveSolvePreferences({ bldRecommendationMode })
+          }
           replayOpen={selectedRecord !== null}
           suppressScramble={autoReplayPending}
           formulas={formulaEntries}
           mnemonics={mnemonicEntries}
-          reviewCards={reviewCards}
+          knowledgeCards={knowledgeCards}
           onOpenFormulaLibrary={openFormulaLibrary}
           onOpenMnemonicLibrary={openMnemonicLibrary}
-          onReviewBldItem={reviewBldItem}
         />
         {selectedRecord ? (
           <ReplayPage
             record={selectedRecord}
             settings={settings}
             onClose={() => {
-              setSelectedRecord(null);
-              setReanalysisMessage(null);
+              void closeReplay(selectedRecord);
             }}
             onReanalyze={() => void reanalyzeRecord(selectedRecord)}
             reanalyzing={reanalyzingRecordId === selectedRecord.id}
@@ -639,10 +725,16 @@ export function App(): React.JSX.Element {
             offsetForBldGenerator={sessionMethod === "bld"}
             formulas={formulaEntries}
             mnemonics={mnemonicEntries}
-            reviewCards={reviewCards}
+            knowledgeCards={knowledgeCards}
             onOpenFormulaLibrary={openFormulaLibrary}
             onOpenMnemonicLibrary={openMnemonicLibrary}
-            onReviewBldItem={reviewBldItem}
+            showKnowledgeFeedback={
+              selectedRecord.id === latestFeedbackRecordId &&
+              isBldSolveRecord(selectedRecord) &&
+              !selectedRecord.bld.knowledgeFeedback
+            }
+            knowledgeIssues={knowledgeIssues}
+            onKnowledgeIssuesChange={setKnowledgeIssues}
           />
         ) : null}
         {pendingSave ? (

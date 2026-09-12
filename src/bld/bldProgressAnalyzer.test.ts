@@ -20,6 +20,10 @@ import {
 
 const EDGE_CYCLE = "R U' R U R U R U' R' U' R2";
 const CORNER_CYCLE = "R U R' D R U' R' D'";
+const CORNER_FG =
+  "R' U' L U R U R' D R U' R' D' U' L' U R";
+const CORNER_GQ =
+  "U D R' F' R U R' D R U' R' D' F R D' U'";
 const PARITY =
   "R U R' U' R' F R2 U' R' U' R U R' F'";
 const EDGE_FLIP =
@@ -72,6 +76,10 @@ const REPORTED_SINGLE_EDGE_STEP_SCRAMBLE =
   "R U2 R2 U' F2 L B' U2 D F' R2 B2 D L2 B2 U F2 U F2 U2 F2 D'";
 const REPORTED_SINGLE_EDGE_STEP_SOLUTION =
   "L B R' M2 U' M U2 M' U' M2 L' L R B' L' B L R B F' U' F U S' U' F' U D' B' U U2 D2 E2 L D' U B2 E' B E2 D D D' U' D L' D' M' D L D' M D U U2 F D2 D' U R E' R2 D' U F E' D2 B' U U B U2 D' U L E' L2 D' U B E' U2 F' R' B U' F' U B' U' F U R F' F' U' F U B U' F' U B' F F R' D F' U' F' U B' U' F U B F D' R";
+const REPORTED_SMALL_CYCLE_SCRAMBLE =
+  "F2 L2 B2 L' F2 L B2 L' F2 L' F2";
+const REPORTED_SMALL_CYCLE_SOLUTION =
+  "D R' D' R U R' D R U' D' D' R F' D R' U' R D' R' U R F R' D";
 
 function tokens(alg: string): string[] {
   return alg.split(/\s+/).filter(Boolean);
@@ -103,6 +111,22 @@ function changedCubies(state: CubeState): number {
         count +
         Number(
           piece !== position || data.orientation[position] !== 0,
+        ),
+      0,
+    );
+  }, 0);
+}
+
+function restoredCubies(before: CubeState, after: CubeState): number {
+  return (["EDGES", "CORNERS"] as const).reduce((total, orbit) => {
+    const beforeData = before.patternData[orbit];
+    const afterData = after.patternData[orbit];
+    return total + beforeData.pieces.reduce(
+      (count, piece, position) =>
+        count + Number(
+          (piece !== position || beforeData.orientation[position] !== 0) &&
+          afterData.pieces[position] === position &&
+          afterData.orientation[position] === 0,
         ),
       0,
     );
@@ -216,6 +240,122 @@ describe("BLD progress analyzer", () => {
     expect(
       result.progress.units.map((unit) => unit.source),
     ).toEqual(["player", "player"]);
+  });
+
+  it("keeps split visible steps while combining the actual mnemonic code", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const solution = `${CORNER_FG} ${CORNER_GQ}`;
+    const moves = timedMoves(solution);
+    const initial = solved.applyAlg(
+      calculateCorrection(tokens(solution)).join(" "),
+    );
+
+    expect(encodeBldState(initial, DEFAULT_BLD_SETTINGS).corners.join(""))
+      .toBe("FQ");
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label)).toEqual([
+      "角FG",
+      "角GQ",
+    ]);
+    expect(result.progress.units.map((unit) => unit.label)).toEqual([
+      "角FG",
+      "角GQ",
+    ]);
+    expect(result.progress.mnemonicUnits?.map((unit) => unit.label))
+      .toEqual(["角FQ"]);
+    expect(result.progress.mnemonicUnits?.[0].stepId).toBeUndefined();
+  });
+
+  it("keeps a zero-progress floating bridge as two visible steps", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const solution = [
+      CORNER_FG,
+      CORNER_GQ,
+      CORNER_FG,
+      CORNER_FG,
+      CORNER_CYCLE,
+    ].join(" ");
+    const moves = timedMoves(solution);
+    const initial = solved.applyAlg(
+      calculateCorrection(tokens(solution)).join(" "),
+    );
+    const afterFirst = initial.applyAlg(CORNER_FG);
+
+    expect(restoredCubies(initial, afterFirst)).toBe(0);
+    expect(
+      createBldCodeUnitsFromSolveCode(
+        encodeBldState(afterFirst, DEFAULT_BLD_SETTINGS),
+      ).units,
+    ).toHaveLength(
+      createBldCodeUnitsFromSolveCode(
+        encodeBldState(initial, DEFAULT_BLD_SETTINGS),
+      ).units.length,
+    );
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.slice(0, 2).map((step) => step.label))
+      .toEqual(["角FG", "角GQ"]);
+    expect(result.detectedSteps.slice(0, 2).map((step) => step.endMoveIndex))
+      .toEqual([
+        tokens(CORNER_FG).length - 1,
+        tokens(`${CORNER_FG} ${CORNER_GQ}`).length - 1,
+      ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("keeps a multi-pair small cycle in the implicit mnemonic chain", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_SMALL_CYCLE_SCRAMBLE);
+    const moves = timedMoves(REPORTED_SMALL_CYCLE_SOLUTION);
+
+    expect(
+      initial
+        .applyAlg(REPORTED_SMALL_CYCLE_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label))
+      .toEqual(["角GN", "角XG"]);
+    expect(result.progress.mnemonicUnits).toMatchObject([{
+      kind: "corner-cycle",
+      label: "角GN XG",
+      cornerTargets: ["G", "N", "X", "G"],
+      source: "player",
+      stepId: undefined,
+    }]);
+    expect(result.diagnostics).toEqual([]);
   });
 
   it("keeps detecting generated-code cycles when a cycle break does not reduce the changed-cubie count", async () => {
@@ -628,6 +768,38 @@ describe("BLD progress analyzer", () => {
     },
   );
 
+  it("keeps both stickers of one twisted corner as one visible stage", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const moves = timedMoves(CORNER_TWIST);
+    const initial = solved.applyAlg(
+      calculateCorrection(tokens(CORNER_TWIST)).join(" "),
+    );
+    const settings = structuredClone(DEFAULT_BLD_SETTINGS);
+    [settings.letters.corners.ULF, settings.letters.corners.RUF] =
+      [settings.letters.corners.RUF, settings.letters.corners.ULF];
+    [settings.letters.corners.FUL, settings.letters.corners.URB] =
+      [settings.letters.corners.URB, settings.letters.corners.FUL];
+
+    expect(encodeBldState(initial, settings).corners).toEqual(["K", "G"]);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings,
+    });
+
+    expect(result.detectedSteps).toMatchObject([{
+      kind: "bld-corner-cycle",
+      label: "角KG",
+      cornerTargets: ["K", "G"],
+    }]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it("keeps the whole unrecognized DNF tail as one error step", async () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const solved = kpuzzle.defaultPattern();
@@ -902,7 +1074,7 @@ describe("BLD progress analyzer", () => {
     expect(result.progress.units[0].cornerTargets).toHaveLength(6);
   });
 
-  it("keeps edge and parity units after a non-progress cycle", async () => {
+  it("keeps later units after a one-piece actual boundary", async () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const solved = kpuzzle.defaultPattern();
     const initial = solved.applyAlg(REPORTED_MISSING_EDGE_STEPS_SCRAMBLE);
@@ -921,6 +1093,7 @@ describe("BLD progress analyzer", () => {
       "角ES",
       "角BI",
       "角YN",
+      "角QG",
       "棱ER",
       "棱GK",
       "棱CH",
@@ -931,13 +1104,11 @@ describe("BLD progress analyzer", () => {
         ["角ES", "player"],
         ["角BI", "player"],
         ["角YN", "player"],
+        ["角QG", "player"],
         ["棱ER", "player"],
         ["棱GK", "player"],
         ["棱CH", "player"],
         ["棱IO", "player"],
-        ["棱MJ", "inferred"],
-        ["棱WY", "inferred"],
-        ["奇偶", "inferred"],
       ]);
     expect(result.progress.trustedThroughMoveIndex).toBe(99);
     expect(result.diagnostics).toContain(
@@ -974,9 +1145,11 @@ describe("BLD progress analyzer", () => {
       "棱CH",
       "棱NP",
       "棱XY",
+      "棱KG",
       "角FG",
       "角XO",
       "角SN",
+      "角YG",
       "奇偶",
     ]);
     expect(result.progress.units.map((unit) => [unit.label, unit.source]))
@@ -985,9 +1158,11 @@ describe("BLD progress analyzer", () => {
         ["棱CH", "player"],
         ["棱NP", "player"],
         ["棱XY", "player"],
+        ["棱KG", "player"],
         ["角FG", "player"],
         ["角XO", "player"],
         ["角SN", "player"],
+        ["角YG", "player"],
         ["奇偶", "player"],
       ]);
     expect(result.progress.trustedThroughMoveIndex).toBe(
@@ -1019,9 +1194,11 @@ describe("BLD progress analyzer", () => {
       "棱CH",
       "棱NP",
       "棱XY",
+      "棱KG",
       "角FG",
       "角XO",
       "角SN",
+      "角YG",
       "奇偶",
     ]);
     expect(result.progress.units.every((unit) => unit.source === "player"))
@@ -1103,9 +1280,6 @@ describe("BLD progress analyzer", () => {
     ];
 
     for (const settings of settingsCases) {
-      const expectedUnits = createBldCodeUnitsFromSolveCode(
-        encodeBldState(initial, settings),
-      ).units;
       const result = analyzeBldProgress({
         initialState: initial,
         solvedState: solved,
@@ -1116,13 +1290,13 @@ describe("BLD progress analyzer", () => {
       });
 
       expect.soft(
-        result.progress.units.map((unit) => unit.source),
+        result.progress.units.every((unit) => unit.source === "player"),
         JSON.stringify({
           edgeBuffer: settings.edgeBuffer,
           cornerBuffer: settings.cornerBuffer,
           orientation: settings.orientation,
         }),
-      ).toEqual(Array(expectedUnits.length).fill("player"));
+      ).toBe(true);
       expect.soft(result.progress.trustedThroughMoveIndex).toBe(
         moves.length - 1,
       );
@@ -1176,4 +1350,5 @@ describe("BLD progress analyzer", () => {
     );
     expect(result.diagnostics).toEqual([]);
   });
+
 });

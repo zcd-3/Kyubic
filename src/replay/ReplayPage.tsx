@@ -5,7 +5,7 @@ import {
   isBldSolveRecord,
   isCfopSolveRecord,
 } from "../types/records";
-import type { AppSettingsV6 } from "../settings/appSettings";
+import type { AppSettingsV8 } from "../settings/appSettings";
 import { isDnf } from "../records/solveResult";
 import {
   createReplayController,
@@ -25,10 +25,11 @@ import type {
   MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
-  BldReviewCardV1,
-  BldReviewHandler,
+  BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
+import type { BldKnowledgeIssue } from "../bld/bldMemory";
+import { BldKnowledgeFeedbackPanel } from "./BldKnowledgeFeedbackPanel";
 
 function formatCompletedAt(value: string): string {
   return new Intl.DateTimeFormat("zh-CN", {
@@ -52,13 +53,15 @@ export function ReplayPage({
   offsetForBldGenerator = false,
   formulas = [],
   mnemonics = [],
-  reviewCards = [],
+  knowledgeCards = [],
   onOpenFormulaLibrary,
   onOpenMnemonicLibrary,
-  onReviewBldItem,
+  showKnowledgeFeedback = false,
+  knowledgeIssues = [],
+  onKnowledgeIssuesChange,
 }: {
   record: SolveRecord;
-  settings: AppSettingsV6;
+  settings: AppSettingsV8;
   onClose(): void;
   onReanalyze?(): void;
   reanalyzing?: boolean;
@@ -66,10 +69,12 @@ export function ReplayPage({
   offsetForBldGenerator?: boolean;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV2[];
-  reviewCards?: readonly BldReviewCardV1[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
-  onReviewBldItem?: BldReviewHandler;
+  showKnowledgeFeedback?: boolean;
+  knowledgeIssues?: readonly BldKnowledgeIssue[];
+  onKnowledgeIssuesChange?(issues: BldKnowledgeIssue[]): void;
 }): React.JSX.Element {
   const [controller, setController] =
     useState<ReplayController | null>(null);
@@ -249,10 +254,21 @@ export function ReplayPage({
             hoverSettings={settings.display.bldCodeHover}
             formulas={formulas}
             mnemonics={mnemonics}
-            reviewCards={reviewCards}
+            knowledgeCards={knowledgeCards}
             onAddFormula={onOpenFormulaLibrary}
             onAddMnemonic={onOpenMnemonicLibrary}
-            onReview={onReviewBldItem}
+            feedbackPanel={
+              showKnowledgeFeedback && onKnowledgeIssuesChange
+                ? (
+                    <BldKnowledgeFeedbackPanel
+                      record={record}
+                      formulas={formulas}
+                      issues={knowledgeIssues}
+                      onIssuesChange={onKnowledgeIssuesChange}
+                    />
+                  )
+                : undefined
+            }
           />
         ) : null}
         <ReplayCubeViewer onAdapter={handleAdapter} />

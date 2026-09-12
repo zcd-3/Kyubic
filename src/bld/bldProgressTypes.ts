@@ -19,6 +19,8 @@ export interface BldCodeUnit {
 export interface BldProgressAnalysisV1 {
   version: 1;
   units: BldCodeUnit[];
+  /** Actual-player code boundaries used only for mnemonic review. */
+  mnemonicUnits?: BldCodeUnit[];
   trustedThroughMoveIndex: number;
   errorStepId?: "bld-error";
 }

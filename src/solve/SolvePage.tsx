@@ -6,7 +6,7 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV6 } from "../settings/appSettings";
+import type { AppSettingsV8 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import type {
@@ -14,14 +14,14 @@ import type {
   MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
-  BldReviewCardV1,
-  BldReviewHandler,
+  BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import {
   BLD_CODE_LENGTH_LABELS,
   BLD_FILTER_LABELS,
   type BldCodeLengthLimit,
+  type BldRecommendationMode,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
 import { SettingsDialog } from "../settings/SettingsDialog";
@@ -48,30 +48,32 @@ export function SolvePage({
   onInputModeChange,
   onBldFilterChange,
   onBldCodeLengthLimitChange,
+  bldRecommendationMode = "random",
+  onBldRecommendationModeChange,
   replayOpen = false,
   suppressScramble = false,
   formulas = [],
   mnemonics = [],
-  reviewCards = [],
+  knowledgeCards = [],
   onOpenFormulaLibrary,
   onOpenMnemonicLibrary,
-  onReviewBldItem,
 }: {
   controller: SolveSessionController;
-  settings: AppSettingsV6;
-  onSaveSettings(settings: AppSettingsV6): Promise<void>;
+  settings: AppSettingsV8;
+  onSaveSettings(settings: AppSettingsV8): Promise<void>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
   onBldFilterChange?(filter: BldScrambleFilter): void;
   onBldCodeLengthLimitChange?(limit: BldCodeLengthLimit): void;
+  bldRecommendationMode?: BldRecommendationMode;
+  onBldRecommendationModeChange?(mode: BldRecommendationMode): void;
   replayOpen?: boolean;
   suppressScramble?: boolean;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV2[];
-  reviewCards?: readonly BldReviewCardV1[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
-  onReviewBldItem?: BldReviewHandler;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
@@ -248,6 +250,20 @@ export function SolvePage({
                     )}
                   </select>
                 </label>
+                <label>
+                  <span>推荐</span>
+                  <select
+                    aria-label="BLD 推荐模式"
+                    value={bldRecommendationMode}
+                    disabled={!canReplace}
+                    onChange={(event) => onBldRecommendationModeChange?.(
+                      event.currentTarget.value as BldRecommendationMode,
+                    )}
+                  >
+                    <option value="random">Random</option>
+                    <option value="adaptive">Adaptive</option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   disabled={!canReplace}
@@ -262,10 +278,9 @@ export function SolvePage({
                     hoverSettings={settings.display.bldCodeHover}
                     formulas={formulas}
                     mnemonics={mnemonics}
-                    reviewCards={reviewCards}
+                    knowledgeCards={knowledgeCards}
                     onAddFormula={onOpenFormulaLibrary}
                     onAddMnemonic={onOpenMnemonicLibrary}
-                    onReview={onReviewBldItem}
                   />
                 ) : null}
               </div>
@@ -282,10 +297,9 @@ export function SolvePage({
             hoverSettings={settings.display.bldCodeHover}
             formulas={formulas}
             mnemonics={mnemonics}
-            reviewCards={reviewCards}
+            knowledgeCards={knowledgeCards}
             onAddFormula={onOpenFormulaLibrary}
             onAddMnemonic={onOpenMnemonicLibrary}
-            onReview={onReviewBldItem}
           />
         ) : null}
         <TimerDisplay session={session} />

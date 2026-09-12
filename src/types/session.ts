@@ -34,6 +34,8 @@ export interface BldSessionState {
   settings: BldSettingsV3;
   solveCode: BldSolveCode | null;
   scrambleFilter: BldRecordScrambleFilter;
+  trainingCards: import("../bld/bldTrainingCards").BldTrainingCard[];
+  trainingMaterial?: import("../bld/bldRecommendation").BldTrainingMaterialSnapshot;
 }
 
 export interface SolveSession {

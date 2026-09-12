@@ -18,10 +18,11 @@ import {
   validFrontColors,
 } from "../orientation/fixedOrientation";
 import type { CfopCrossColor } from "../types/records";
-import type { BldFsrsParameters } from "../bld/bldMemory";
 
-export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v6";
+export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v8";
 export const LEGACY_APP_SETTINGS_STORAGE_KEYS = [
+  "cube-pulse.settings.v7",
+  "cube-pulse.settings.v6",
   "cube-pulse.settings.v5",
   "cube-pulse.settings.v4",
   "cube-pulse.settings.v3",
@@ -38,13 +39,12 @@ export interface BldCodeHoverSettings {
   mnemonicEnabled: boolean;
   formulaEnabled: boolean;
   showFamiliarity: boolean;
-  showRating: boolean;
   showAlgorithm: boolean;
   showCommutator: boolean;
 }
 
-export interface AppSettingsV6 {
-  version: 6;
+export interface AppSettingsV8 {
+  version: 8;
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
     manualScrambleButton: boolean;
@@ -55,13 +55,6 @@ export interface AppSettingsV6 {
       crossColors: CfopCrossColor[];
     };
     bld: BldSettingsV3;
-  };
-  learning: {
-    fsrs: BldFsrsParameters;
-    bldRecommendation: {
-      formulaEnabled: boolean;
-      mnemonicEnabled: boolean;
-    };
   };
 }
 
@@ -81,8 +74,8 @@ export const DEFAULT_BLD_SETTINGS: BldSettingsV3 = {
   },
 };
 
-export const DEFAULT_APP_SETTINGS: AppSettingsV6 = {
-  version: 6,
+export const DEFAULT_APP_SETTINGS: AppSettingsV8 = {
+  version: 8,
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
     manualScrambleButton: false,
@@ -90,7 +83,6 @@ export const DEFAULT_APP_SETTINGS: AppSettingsV6 = {
       mnemonicEnabled: false,
       formulaEnabled: false,
       showFamiliarity: true,
-      showRating: true,
       showAlgorithm: true,
       showCommutator: true,
     },
@@ -100,16 +92,6 @@ export const DEFAULT_APP_SETTINGS: AppSettingsV6 = {
       crossColors: ["white", "yellow"],
     },
     bld: structuredClone(DEFAULT_BLD_SETTINGS),
-  },
-  learning: {
-    fsrs: {
-      requestRetention: 0.9,
-      maximumIntervalDays: 36500,
-    },
-    bldRecommendation: {
-      formulaEnabled: false,
-      mnemonicEnabled: false,
-    },
   },
 };
 
@@ -163,32 +145,8 @@ function normalizeBldCodeHover(value: unknown): BldCodeHoverSettings {
     mnemonicEnabled: candidate.mnemonicEnabled === true,
     formulaEnabled,
     showFamiliarity,
-    showRating: typeof candidate.showRating === "boolean"
-      ? candidate.showRating
-      : showFamiliarity,
     showAlgorithm,
     showCommutator,
-  };
-}
-
-function normalizeFsrsParameters(value: unknown): BldFsrsParameters {
-  const candidate = value && typeof value === "object"
-    ? value as Partial<BldFsrsParameters>
-    : {};
-  return {
-    requestRetention:
-      typeof candidate.requestRetention === "number" &&
-        Number.isFinite(candidate.requestRetention) &&
-        candidate.requestRetention >= 0.7 &&
-        candidate.requestRetention <= 0.99
-        ? candidate.requestRetention
-        : DEFAULT_APP_SETTINGS.learning.fsrs.requestRetention,
-    maximumIntervalDays:
-      Number.isInteger(candidate.maximumIntervalDays) &&
-        Number(candidate.maximumIntervalDays) >= 1 &&
-        Number(candidate.maximumIntervalDays) <= 36500
-        ? Number(candidate.maximumIntervalDays)
-        : DEFAULT_APP_SETTINGS.learning.fsrs.maximumIntervalDays,
   };
 }
 
@@ -321,7 +279,7 @@ export function normalizeBldSettings(value: unknown): BldSettingsV3 {
   };
 }
 
-export function normalizeAppSettings(value: unknown): AppSettingsV6 {
+export function normalizeAppSettings(value: unknown): AppSettingsV8 {
   if (!value || typeof value !== "object") {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
@@ -334,7 +292,6 @@ export function normalizeAppSettings(value: unknown): AppSettingsV6 {
         mnemonicEnabled?: unknown;
         formulaEnabled?: unknown;
         showFamiliarity?: unknown;
-        showRating?: unknown;
         showAlgorithm?: unknown;
         showCommutator?: unknown;
       };
@@ -343,19 +300,12 @@ export function normalizeAppSettings(value: unknown): AppSettingsV6 {
       cfop?: { crossColors?: unknown };
       bld?: unknown;
     };
-    learning?: {
-      fsrs?: unknown;
-      bldRecommendation?: {
-        formulaEnabled?: unknown;
-        mnemonicEnabled?: unknown;
-      };
-    };
   };
-  if (![1, 2, 3, 4, 5, 6].includes(candidate.version as number)) {
+  if (![1, 2, 3, 4, 5, 6, 7, 8].includes(candidate.version as number)) {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
   return {
-    version: 6,
+    version: 8,
     display: {
       bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
         candidate.display?.bldRecommendedCodeCloseTime,
@@ -366,12 +316,16 @@ export function normalizeAppSettings(value: unknown): AppSettingsV6 {
         (candidate.version === 3 ||
           candidate.version === 4 ||
           candidate.version === 5 ||
-          candidate.version === 6) &&
+          candidate.version === 6 ||
+          candidate.version === 7 ||
+          candidate.version === 8) &&
         candidate.display?.manualScrambleButton === true,
       bldCodeHover:
         candidate.version === 4 ||
         candidate.version === 5 ||
-        candidate.version === 6
+        candidate.version === 6 ||
+        candidate.version === 7 ||
+        candidate.version === 8
         ? normalizeBldCodeHover(candidate.display?.bldCodeHover)
         : structuredClone(DEFAULT_APP_SETTINGS.display.bldCodeHover),
     },
@@ -385,19 +339,6 @@ export function normalizeAppSettings(value: unknown): AppSettingsV6 {
         candidate.version === 1
           ? structuredClone(DEFAULT_BLD_SETTINGS)
           : normalizeBldSettings(candidate.methods?.bld),
-    },
-    learning: {
-      fsrs: candidate.version === 5 || candidate.version === 6
-        ? normalizeFsrsParameters(candidate.learning?.fsrs)
-        : structuredClone(DEFAULT_APP_SETTINGS.learning.fsrs),
-      bldRecommendation: {
-        formulaEnabled:
-          (candidate.version === 5 || candidate.version === 6) &&
-          candidate.learning?.bldRecommendation?.formulaEnabled === true,
-        mnemonicEnabled:
-          (candidate.version === 5 || candidate.version === 6) &&
-          candidate.learning?.bldRecommendation?.mnemonicEnabled === true,
-      },
     },
   };
 }

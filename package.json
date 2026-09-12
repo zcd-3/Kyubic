@@ -14,8 +14,7 @@
     "cube-solver": "2.4.1",
     "cubing": "^0.57.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "ts-fsrs": "^5.4.1"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

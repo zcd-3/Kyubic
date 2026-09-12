@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import { createInitialSession } from "../session/SolveSession";
 import type { BldProgressAnalysisResult } from "../bld/bldProgressTypes";
-import { createBldSolveRecord } from "./createBldSolveRecord";
+import { isBldSolveRecord } from "../types/records";
+import {
+  createBldSolveRecord,
+  saveBldKnowledgeFeedback,
+} from "./createBldSolveRecord";
 
 describe("createBldSolveRecord", () => {
-  it("uses the CFOP table timing fields with Inspect as step pause time", () => {
+  it("uses the CFOP table timing fields with Inspect as step pause time", async () => {
     const session = createInitialSession("ready");
     session.method = "bld";
     session.scramble = "R";
@@ -30,6 +34,20 @@ describe("createBldSolveRecord", () => {
         display: { edges: "CH", corners: "GH" },
       },
       scrambleFilter: "manual",
+      trainingCards: [{
+        id: "mnemonic:CH",
+        itemType: "mnemonic",
+        itemKey: "CH",
+        displayCode: "CH",
+        hasMaterial: true,
+      }],
+      trainingMaterial: {
+        filledFormulaKeys: [
+          "edge|UF|UL|RU",
+          "corner|UFR|URB|DRF",
+        ],
+        filledMnemonicCodes: ["VH", "GX", "CH"],
+      },
     };
     const analysis: BldProgressAnalysisResult = {
       detectedSteps: [
@@ -78,6 +96,24 @@ describe("createBldSolveRecord", () => {
             stepId: "bld-2",
           },
         ],
+        mnemonicUnits: [
+          {
+            id: "mnemonic-1",
+            kind: "edge-cycle",
+            label: "棱VH",
+            edgeTargets: ["V", "H"],
+            cornerTargets: [],
+            source: "player",
+          },
+          {
+            id: "mnemonic-2",
+            kind: "corner-cycle",
+            label: "角GX",
+            edgeTargets: [],
+            cornerTargets: ["G", "X"],
+            source: "player",
+          },
+        ],
         trustedThroughMoveIndex: 3,
       },
       diagnostics: [],
@@ -115,9 +151,74 @@ describe("createBldSolveRecord", () => {
       ),
     ).toBe(true);
     expect(record.bld).not.toHaveProperty("solveCode");
+    expect(record.bld?.trainingCards?.map((card) => card.id)).toEqual([
+      "mnemonic:VH",
+      "mnemonic:GX",
+      "formula:edge|UF|UL|RU",
+      "formula:corner|UFR|URB|DRF",
+    ]);
+    expect(record.bld?.trainingCards).not.toContainEqual(
+      expect.objectContaining({ id: "mnemonic:CH" }),
+    );
     expect(record.bld?.progress.units).toMatchObject([
       { edgeTargets: ["UL", "RU"] },
       { cornerTargets: ["URB", "DRF"] },
     ]);
+    expect(record.bld?.progress.mnemonicUnits).toMatchObject([
+      { edgeTargets: ["UL", "RU"] },
+      { cornerTargets: ["URB", "DRF"] },
+    ]);
+
+    if (!isBldSolveRecord(record)) {
+      throw new Error("expected BLD record");
+    }
+    let cardWrites = 0;
+    let recordWrites = 0;
+    const saveCards = async () => {
+      cardWrites += 1;
+    };
+    await expect(saveBldKnowledgeFeedback({
+      record,
+      currentCards: [],
+      issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
+      saveCards,
+      saveRecord: async () => {
+        throw new Error("save failed");
+      },
+      settledAt: 50,
+    })).rejects.toThrow("save failed");
+    const saved = await saveBldKnowledgeFeedback({
+      record,
+      currentCards: [],
+      issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
+      saveCards,
+      saveRecord: async () => {
+        recordWrites += 1;
+      },
+      settledAt: 50,
+    });
+    expect(saved.cards[0]).toMatchObject({
+      id: "mnemonic:VH",
+      exposureCount: 1,
+      issueCount: 1,
+      lastSeenAt: 50,
+    });
+    expect(saved.record.bld.knowledgeFeedback).toEqual({
+      settledAt: 50,
+      issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
+    });
+    await saveBldKnowledgeFeedback({
+      record: saved.record,
+      currentCards: saved.cards,
+      issues: [],
+      saveCards: async () => {
+        cardWrites += 1;
+      },
+      saveRecord: async () => {
+        recordWrites += 1;
+      },
+    });
+    expect(cardWrites).toBe(2);
+    expect(recordWrites).toBe(1);
   });
 });

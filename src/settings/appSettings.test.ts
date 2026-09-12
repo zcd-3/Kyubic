@@ -57,7 +57,7 @@ describe("app settings", () => {
         },
       }),
     ).toEqual({
-      version: 6,
+      version: 8,
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
@@ -65,7 +65,6 @@ describe("app settings", () => {
           mnemonicEnabled: false,
           formulaEnabled: false,
           showFamiliarity: true,
-          showRating: true,
           showAlgorithm: true,
           showCommutator: true,
         },
@@ -79,20 +78,10 @@ describe("app settings", () => {
           orientation: { up: "yellow", front: "green" },
         },
       },
-      learning: {
-        fsrs: {
-          requestRetention: 0.9,
-          maximumIntervalDays: 36500,
-        },
-        bldRecommendation: {
-          formulaEnabled: false,
-          mnemonicEnabled: false,
-        },
-      },
     });
   });
 
-  it("persists V6 display and independent BLD recommendation settings", () => {
+  it("persists V8 display settings without legacy recommendation switches", () => {
     const storage = new MemoryStorage();
     const repository = new AppSettingsRepository(storage);
     repository.save({
@@ -104,19 +93,8 @@ describe("app settings", () => {
           mnemonicEnabled: true,
           formulaEnabled: true,
           showFamiliarity: false,
-          showRating: true,
           showAlgorithm: false,
           showCommutator: true,
-        },
-      },
-      learning: {
-        fsrs: {
-          requestRetention: 0.95,
-          maximumIntervalDays: 120,
-        },
-        bldRecommendation: {
-          formulaEnabled: true,
-          mnemonicEnabled: false,
         },
       },
     });
@@ -128,19 +106,11 @@ describe("app settings", () => {
         mnemonicEnabled: true,
         formulaEnabled: true,
         showFamiliarity: false,
-        showRating: true,
         showAlgorithm: false,
         showCommutator: true,
       },
     });
-    expect(repository.load().learning.bldRecommendation).toEqual({
-      formulaEnabled: true,
-      mnemonicEnabled: false,
-    });
-    expect(repository.load().learning.fsrs).toEqual({
-      requestRetention: 0.95,
-      maximumIntervalDays: 120,
-    });
+    expect(repository.load()).not.toHaveProperty("learning");
   });
 
   it("loads V5 settings and fills the new floating positions", () => {
@@ -159,7 +129,7 @@ describe("app settings", () => {
     storage.values.set("cube-pulse.settings.v5", JSON.stringify(legacy));
 
     expect(new AppSettingsRepository(storage).load()).toMatchObject({
-      version: 6,
+      version: 8,
       methods: {
         bld: {
           version: 3,
@@ -169,6 +139,28 @@ describe("app settings", () => {
         },
       },
     });
+  });
+
+  it("loads V6 settings while dropping FSRS parameters", () => {
+    const storage = new MemoryStorage();
+    const legacy = {
+      ...structuredClone(DEFAULT_APP_SETTINGS),
+      version: 6,
+      learning: {
+        fsrs: { requestRetention: 0.99, maximumIntervalDays: 1 },
+        bldRecommendation: {
+          formulaEnabled: true,
+          mnemonicEnabled: false,
+        },
+      },
+    };
+    storage.values.set("cube-pulse.settings.v6", JSON.stringify(legacy));
+
+    const loaded = new AppSettingsRepository(storage).load();
+    expect(loaded.version).toBe(8);
+    expect(loaded).not.toHaveProperty("learning");
+    expect(new AppSettingsRepository(storage).loadLegacyBldRecommendationMode())
+      .toBe("adaptive");
   });
 
   it("falls back when persisted JSON or a letter column is invalid", () => {
@@ -276,7 +268,6 @@ describe("app settings", () => {
           mnemonicEnabled: false,
           formulaEnabled: true,
           showFamiliarity: true,
-          showRating: true,
           showAlgorithm: false,
           showCommutator: false,
         },
@@ -290,30 +281,34 @@ describe("app settings", () => {
     });
   });
 
-  it("repairs FSRS parameters outside the supported range", () => {
-    const custom = structuredClone(DEFAULT_APP_SETTINGS);
-    custom.learning.fsrs = {
-      requestRetention: 1,
-      maximumIntervalDays: 0,
+  it("drops legacy FSRS parameters when migrating V6 settings", () => {
+    const legacy = {
+      ...structuredClone(DEFAULT_APP_SETTINGS),
+      version: 6,
+      learning: {
+        fsrs: { requestRetention: 0.99, maximumIntervalDays: 1 },
+      },
     };
 
-    expect(normalizeAppSettings(custom).learning.fsrs).toEqual(
-      DEFAULT_APP_SETTINGS.learning.fsrs,
-    );
+    expect(normalizeAppSettings(legacy)).toEqual(DEFAULT_APP_SETTINGS);
+    expect(normalizeAppSettings(legacy)).not.toHaveProperty("learning");
   });
 
-  it("migrates the former combined familiarity and rating setting", () => {
+  it("drops the former hover rating setting", () => {
     const custom = structuredClone(DEFAULT_APP_SETTINGS) as unknown as {
       display: { bldCodeHover: Record<string, unknown> };
     };
     custom.display.bldCodeHover.showFamiliarity = false;
-    delete custom.display.bldCodeHover.showRating;
+    custom.display.bldCodeHover.showRating = false;
 
     expect(
       normalizeAppSettings(custom).display.bldCodeHover,
-    ).toMatchObject({
+    ).toEqual({
+      mnemonicEnabled: false,
+      formulaEnabled: false,
       showFamiliarity: false,
-      showRating: false,
+      showAlgorithm: true,
+      showCommutator: true,
     });
   });
 });

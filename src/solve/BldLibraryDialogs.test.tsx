@@ -5,6 +5,7 @@ import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
 import {
   FormulaLibraryDialog,
   getFormulaCoverageCodes,
+  parseFormulaBatchText,
 } from "./FormulaLibraryDialog";
 import {
   getBldLibraryLetters,
@@ -127,11 +128,32 @@ describe("BLD library dialogs", () => {
 
     expect(html).toContain("公式库");
     expect(html).toContain("导入");
+    expect(html).toContain("批量新增");
     expect(html).toContain("导出");
     expect(html).toContain('<option value="corner" selected="">角</option>');
     expect(html).toContain('value="AB"');
     expect(html).toContain("TEST FORMULA");
     expect(html).not.toContain(">查询</button>");
+  });
+
+  it("parses Excel and Markdown formula rows", () => {
+    expect(parseFormulaBatchText(
+      "GA\tR'  D R\nGD\tR U2 R'\u00a0",
+    )).toEqual([
+      { line: 1, code: "GA", algorithm: "R' D R" },
+      { line: 2, code: "GD", algorithm: "R U2 R'" },
+    ]);
+    expect(parseFormulaBatchText(
+      "| GA | R' D R |\n| -- | --- |\n| gd | R U2 R' |",
+    )).toEqual([
+      { line: 1, code: "GA", algorithm: "R' D R" },
+      { line: 3, code: "GD", algorithm: "R U2 R'" },
+    ]);
+  });
+
+  it("rejects duplicate batch formula codes with a line number", () => {
+    expect(() => parseFormulaBatchText("GA\tR U\nGA\tR U2"))
+      .toThrow("第 2 行包含重复编码 GA");
   });
 
   it("prefills a mnemonic quick-add request", () => {

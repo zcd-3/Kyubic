@@ -10,8 +10,7 @@ import type {
   MnemonicEntryV2,
 } from "../bld/bldLibraryTypes";
 import type {
-  BldReviewCardV1,
-  BldReviewHandler,
+  BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import { BldCodeText } from "./BldCodeText";
@@ -20,7 +19,6 @@ const NO_HOVER: BldCodeHoverSettings = {
   mnemonicEnabled: false,
   formulaEnabled: false,
   showFamiliarity: true,
-  showRating: true,
   showAlgorithm: true,
   showCommutator: true,
 };
@@ -65,20 +63,18 @@ export function BldRecommendedCode({
   hoverSettings = NO_HOVER,
   formulas = [],
   mnemonics = [],
-  reviewCards = [],
+  knowledgeCards = [],
   onAddFormula,
   onAddMnemonic,
-  onReview,
 }: {
   code: BldSolveCode;
   bldSettings?: BldSettings;
   hoverSettings?: BldCodeHoverSettings;
   formulas?: readonly FormulaEntryV1[];
   mnemonics?: readonly MnemonicEntryV2[];
-  reviewCards?: readonly BldReviewCardV1[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
   onAddFormula?(prefill: FormulaLibraryPrefill): void;
   onAddMnemonic?(prefill: string): void;
-  onReview?: BldReviewHandler;
 }): React.JSX.Element {
   const hoverEnabled = hoverSettings.mnemonicEnabled ||
     hoverSettings.formulaEnabled;
@@ -103,14 +99,13 @@ export function BldRecommendedCode({
               type="edge"
               letters={code.edges}
               targets={edgeTargets}
-              buffer={bldSettings.edgeBuffer}
+              settings={bldSettings}
               hoverSettings={hoverSettings}
               formulas={formulas}
               mnemonics={mnemonics}
-              reviewCards={reviewCards}
+              knowledgeCards={knowledgeCards}
               onAddFormula={onAddFormula}
               onAddMnemonic={onAddMnemonic}
-              onReview={onReview}
             />
           ) : code.display.edges}</dd>
         </div>
@@ -121,14 +116,13 @@ export function BldRecommendedCode({
               type="corner"
               letters={code.corners}
               targets={cornerTargets}
-              buffer={bldSettings.cornerBuffer}
+              settings={bldSettings}
               hoverSettings={hoverSettings}
               formulas={formulas}
               mnemonics={mnemonics}
-              reviewCards={reviewCards}
+              knowledgeCards={knowledgeCards}
               onAddFormula={onAddFormula}
               onAddMnemonic={onAddMnemonic}
-              onReview={onReview}
             />
           ) : code.display.corners}</dd>
         </div>

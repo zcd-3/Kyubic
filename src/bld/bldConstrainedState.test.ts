@@ -103,4 +103,51 @@ describe("constrained BLD state generation", () => {
 
     expect(getBldCodeLength(encodeBldState(state, settings))).toBe(1);
   });
+
+  it("repeats the same filtered result for the same random source", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const expected = {
+      none: {
+        edges: ["DL", "FR", "FD", "BU", "UR", "RB", "FL", "LB", "BD", "UL"],
+        corners: ["DRF", "BRD"],
+      },
+      "edges-solved": {
+        edges: [],
+        corners: ["ULF", "RBU", "LUB", "RFD", "BRD", "LDF", "DLB", "ULF"],
+      },
+      "corners-solved": {
+        edges: ["BR", "FR", "UR", "UB", "BD", "UL", "BL", "LD", "DF", "UL"],
+        corners: [],
+      },
+    } as const;
+
+    for (const filter of [
+      "none",
+      "edges-solved",
+      "corners-solved",
+    ] as const) {
+      const first = createConstrainedBldState(
+        kpuzzle,
+        filter,
+        DEFAULT_BLD_SETTINGS,
+        6,
+        seededRandom(0x52414e44),
+      );
+      const repeated = createConstrainedBldState(
+        kpuzzle,
+        filter,
+        DEFAULT_BLD_SETTINGS,
+        6,
+        seededRandom(0x52414e44),
+      );
+      const code = encodeBldState(first, DEFAULT_BLD_SETTINGS);
+
+      expect(repeated.patternData).toEqual(first.patternData);
+      expect({
+        edges: code.edgeTargets,
+        corners: code.cornerTargets,
+      }).toEqual(expected[filter]);
+      expect(getBldCodeLength(code)).toBeLessThanOrEqual(6);
+    }
+  });
 });
