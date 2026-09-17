@@ -390,12 +390,6 @@ export function MnemonicLibraryDialog({
                   pinyin: "",
                   tone: "",
                 };
-                const pronunciation = draft.pinyin && draft.tone
-                  ? normalizeInitialPronunciation({
-                      pinyin: draft.pinyin,
-                      tone: draft.tone,
-                    })
-                  : null;
                 return (
                   <div className="mnemonic-pronunciation-cell">
                     <input
@@ -424,11 +418,6 @@ export function MnemonicLibraryDialog({
                         <option key={value} value={value}>{value}</option>
                       ))}
                     </select>
-                    {pronunciation ? (
-                      <span aria-hidden="true">
-                        {formatPinyin(pronunciation.pinyin, pronunciation.tone)}
-                      </span>
-                    ) : null}
                   </div>
                 );
               }}

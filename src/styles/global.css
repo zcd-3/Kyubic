@@ -2112,13 +2112,14 @@ select:disabled {
 }
 
 .mnemonic-library-dialog .library-browser {
-  overflow-y: auto;
+  overflow: auto;
   grid-template-rows: max-content max-content max-content;
   align-content: start;
 }
 
 .mnemonic-browse-section {
   display: grid;
+  width: max-content;
   min-height: 0;
   gap: 8px;
 }
@@ -2129,8 +2130,7 @@ select:disabled {
 }
 
 .mnemonic-browse-section .library-browse-table-wrap {
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: visible;
 }
 
 .library-browse-table-frame {
@@ -2152,26 +2152,15 @@ select:disabled {
   overflow: hidden;
 }
 
-.mnemonic-browse-section:not(.pronunciation-browser)
+.mnemonic-browse-section
   .library-browse-parent-sticky-header th:not(.library-browse-corner) {
   width: 96px;
   min-width: 96px;
 }
 
-.pronunciation-browser
-  .library-browse-parent-sticky-header th:not(.library-browse-corner) {
-  width: 120px;
-  min-width: 120px;
-}
-
-.pronunciation-browser .library-browse-table td {
-  width: 120px;
-  min-width: 120px;
-}
-
 .mnemonic-pronunciation-cell {
   display: grid;
-  min-height: 42px;
+  min-height: 31px;
   grid-template-columns: minmax(0, 1fr) 38px;
   align-items: center;
 }
@@ -2183,13 +2172,6 @@ select:disabled {
   border-block: 0;
   border-right: 0;
   border-radius: 0;
-}
-
-.mnemonic-pronunciation-cell span {
-  grid-column: 1 / -1;
-  padding: 1px 5px 3px;
-  color: var(--absolute-muted);
-  font-size: 0.68rem;
 }
 
 .mnemonic-pronunciation-preview {
