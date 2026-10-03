@@ -78,16 +78,17 @@ stateDiagram-v2
 | 数据 | 所有者 | 存储 |
 |---|---|---|
 | CFOP/BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
-| BLD 公式、交换子、联想词与 FSRS 复习卡 | `BldLibraryRepository` | IndexedDB |
-| CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、悬停与记忆推荐开关、FSRS 参数、推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
-| 当前 CFOP/BLD 方法、键盘/蓝牙输入、棱角筛选与 code 长度上限 | `SolvePreferenceRepository` | `localStorage` |
+| BLD 公式、交换子、联想词与 Knowledge Card 熟悉度 | `BldLibraryRepository` | IndexedDB |
+| CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、悬停与推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| 当前 CFOP/BLD 方法、键盘/蓝牙输入、棱角筛选、code 长度上限、专项练习与推荐模式 | `SolvePreferenceRepository` | `localStorage` |
+| 最近 5 局 BLD 训练卡 ID 上下文 | `BldRecentTrainingContextRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
 | Moyu 命名设备档案与已验证 MAC | 蓝牙 identity 模块 | `localStorage` |
 | 当前会话和 3D 动画 | controller / adapter | 内存 |
 
 现有数据库名和 storage key 仍保留早期的 `cube-pulse` 前缀，以继续读取当前浏览器中的
-本地数据；用户可见项目名为 Kyubic。`cube-pulse` IndexedDB 当前为 v3，包含
-`solve-records`、`bld-formulas`、`bld-mnemonics` 和 `bld-review-cards` 四个 store；
+本地数据；用户可见项目名为 Kyubic。`cube-pulse` IndexedDB 当前为 v4，包含
+`solve-records`、`bld-formulas`、`bld-mnemonics` 和 `bld-knowledge-cards` 四个 store；
 升级不会重写历史记录。联想词内容使用 V2，可选保存首字基础拼音与 1–4 声；V1 读取后保留
 缺失读音状态，旧 `memoryLevel` 字段仍会被忽略。
 
@@ -182,6 +183,18 @@ BLD 设置包含：
 - 不筛选；
 - 棱块全复原，只练角；
 - 角块全复原，只练棱。
+
+“联想词专项练习”通过显式开关叠加在棱角筛选上。弹窗按当前玩家字母表排除 buffer
+整块后，分别显示 22 个棱与 21 个角选项；开启时各组至少选一个才能保存。
+[`src/bld/bldMnemonicPractice.ts`](../src/bld/bldMnemonicPractice.ts) 分别检查两侧完整二字母
+code 的第 1、3、5… 个首字母；第二个字母与奇偶留下的单字母尾码不限。专项开启后，
+长度条件由“≤”改为“=”，生成器必须构造与当前选择完全等长的 code；不兼容的首字母、
+长度和棱角筛选组合会明确报错，不会缩短 code 或放宽条件。保存变更立即换一把，偏好随刷新
+和统一备份恢复；即使两侧全选，只要开关开启，仍使用精确长度。
+
+专项开启时先按所选首字母构造合法 buffer 循环，再校验精确长度，避免极少首字母下反复
+随机拒绝造成卡顿；两侧全选时可直接使用通用精确长度构造。专项筛选失败会报错，不会
+静默放宽首字母或长度条件。
 
 BLD 打乱面板另有 `Random / Adaptive` solve preference：
 
@@ -426,10 +439,12 @@ Inspect、Execute、步数、TPS、状态。
 会保留评分前卡片与评分时间；首次评分写入一条复习，改选其他按钮时从相同基线重算并覆盖，
 不会重复增加 `reps`。保存成功后当前按钮高亮；关闭任一显示开关只隐藏对应控件，不关闭推荐。
 
-打乱栏的 code 长度按二字母单元计数，而不是按字母 target 数计数：棱、角 target 数分别除以
-2 并向上取整后相加，理论上限为 8 + 5 = 13。界面只提供 1–13，其中 1–12 走受约束状态
-构造，13 表示不限制并走普通随机路径。受限生成失败时 controller 将会话和持久化偏好改为
-13 并只重试一次；13 下再次失败会进入可重试的错误状态。
+打乱栏的 code 长度按二字母单元计数，而不是按字母 target 数计数：将棱、角 target 总数
+除以 2 后向上取整，奇偶时两侧单字母尾码合计只算 1。界面只提供 1–13；联想词专项关闭时
+显示“≤”，其中 1–12 走受约束状态构造，13 表示不限制并直接采样合法随机状态；专项开启时
+显示“=”，1–13 都表示必须构造的精确长度。两种模式都只对最终选中状态求解一次。
+未启用专项筛选时，受限生成失败会将会话和持久化偏好改为 13 并只重试一次；
+13 下再次失败会进入可重试的错误状态。专项筛选开启时不放宽条件。
 
 两套资料库还提供原生表格浏览。公式浏览按当前 buffer 和玩家字母表显示棱 22×22 或角
 21×21 矩阵，有数据的格子只显示 SVG 勾选；联想词浏览固定使用当前棱编码的两张 22×22
@@ -475,14 +490,17 @@ BLD 复盘额外显示：
 - 切换 CFOP/BLD 会自动 Reset，确保 BLD 的 `lastTrustedState` 不跨方法复用。
 - 蓝牙丢包超过可恢复窗口会使输入流失效，避免用不完整动作序列生成可信阶段。
 - IndexedDB 保存失败不会假装成功；App 保留待保存记录并提供重试。
-
+- 设置页可导出 `kyubic.local-data` V2 统一备份。导入先校验完整文件，再替换公式、联想词、
+  Knowledge Card 和第 1–5 组完整历史记录，并恢复设置、求解偏好和最近 BLD 上下文；旧 V1
+  备份仍可导入且不会覆盖历史，蓝牙设备档案不在备份中。
 ## 11. 当前能力边界
 
 - CFOP 与 BLD 已接线；Roux 仍不可用。
 - BLD 阶段只在结束时分析，不提供复原过程中的实时阶段提示。
 - 不使用大模型；Cross/XCross 只服务 CFOP。
-- 固定朝向支持所有合法“朝上 + 相邻朝前”组合，但不提供云同步或设置导入导出。
-- 历史、设置和命名蓝牙设备都只属于当前浏览器 profile。
+- 固定朝向支持所有合法“朝上 + 相邻朝前”组合；统一备份支持本地 JSON 手动设备切换，
+  但不提供官方账号、云同步或跨 origin 自动迁移。
+- 历史、设置和命名蓝牙设备默认只属于当前浏览器 profile；统一备份不包含蓝牙设备档案。
 - 内部仍保留少量兼容旧 CFOP timing/设置数据的 normalizer；当前 BLD 动态 step 不为已删除的
   旧单一 `all` 记录新增兼容分支。
 

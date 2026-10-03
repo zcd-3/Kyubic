@@ -27,6 +27,7 @@ export function HistorySidebar({
   onReplay,
   onDelete,
   onClear,
+  onSummary,
   group,
   onGroupChange,
 }: {
@@ -38,6 +39,7 @@ export function HistorySidebar({
   onReplay(record: SolveRecord): void;
   onDelete(record: SolveRecord): void;
   onClear(): void;
+  onSummary(): void;
   group: SolveGroup;
   onGroupChange(group: SolveGroup): void;
 }): React.JSX.Element {
@@ -51,7 +53,10 @@ export function HistorySidebar({
   return (
     <aside className="history-sidebar" aria-label="历史记录">
       <div className="history-header">
-        <h1>历史记录</h1>
+        <div className="history-heading">
+          <h1>历史记录</h1>
+          <span>第 {group} 组 · {records.length} 次</span>
+        </div>
         <div className="history-header-actions">
           <label className="history-group-select">
             <span>组别</span>
@@ -72,6 +77,14 @@ export function HistorySidebar({
               ))}
             </select>
           </label>
+          <button
+            className="history-summary-button"
+            type="button"
+            disabled={loading || busy}
+            onClick={onSummary}
+          >
+            汇总
+          </button>
           <button
             type="button"
             disabled={loading || busy || records.length === 0}

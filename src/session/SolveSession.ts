@@ -57,6 +57,7 @@ export function canReplaceScramble(session: SolveSession): boolean {
 export function cloneSession(session: SolveSession): SolveSession {
   return {
     ...session,
+    bldMnemonicPractice: session.bldMnemonicPractice && structuredClone(session.bldMnemonicPractice),
     scrambleTokens: session.scrambleTokens.map((token) => ({ ...token })),
     pendingScrambleMove: session.pendingScrambleMove
       ? {

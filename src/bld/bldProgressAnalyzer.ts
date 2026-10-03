@@ -374,6 +374,54 @@ function candidateFromConsumedStateUnit(
   return previous[0] ? candidateFromCodeUnit(previous[0]) : null;
 }
 
+function candidateFromRebasedStateUnit(
+  previous: readonly BldCodeUnit[],
+  current: readonly BldCodeUnit[],
+  segmentCandidate: CandidateUnit,
+): CandidateUnit | null {
+  if (current.length !== previous.length) {
+    return null;
+  }
+  let changedIndex = -1;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (sameCodeUnit(previous[index], current[index])) {
+      continue;
+    }
+    if (changedIndex >= 0) {
+      return null;
+    }
+    changedIndex = index;
+  }
+  if (changedIndex < 0) {
+    return null;
+  }
+  const previousCandidate = candidateFromCodeUnit(previous[changedIndex]);
+  const currentCandidate = candidateFromCodeUnit(current[changedIndex]);
+  if (
+    previousCandidate.kind !== currentCandidate.kind ||
+    previousCandidate.kind !== segmentCandidate.kind ||
+    previousCandidate.kind === "bld-parity"
+  ) {
+    return null;
+  }
+  const previousTargets = candidateTargets(previousCandidate);
+  const currentTargets = candidateTargets(currentCandidate);
+  const segmentTargets = candidateTargets(segmentCandidate);
+  if (
+    previousTargets.length !== 2 ||
+    currentTargets.length !== 2 ||
+    segmentTargets.length !== 2 ||
+    previousTargets[1] !== currentTargets[1] ||
+    currentTargets[0] !== segmentTargets[0]
+  ) {
+    return null;
+  }
+  const targets = [previousTargets[0], currentTargets[0]];
+  return previousCandidate.kind === "bld-edge-cycle"
+    ? { kind: previousCandidate.kind, edgeTargets: targets, cornerTargets: [] }
+    : { kind: previousCandidate.kind, edgeTargets: [], cornerTargets: targets };
+}
+
 function canConsumeRemainingUnitsInOrder(
   state: CubeState,
   moves: readonly TimedMove[],
@@ -466,7 +514,11 @@ export function analyzeBldProgress({
 }: AnalyzeBldProgressInput): BldProgressAnalysisResult {
   const detectedSteps: BldDetectedStep[] = [];
   const playerUnits: BldCodeUnit[] = [];
-  const mnemonicUnits: BldCodeUnit[] = [];
+  const mnemonicBoundaries: Array<{
+    previousState: CubeState;
+    boundaryState: CubeState;
+    candidate: CandidateUnit;
+  }> = [];
   const diagnostics: string[] = [];
   let actualState = initialState;
   let lastTrustedActualState = initialState;
@@ -494,54 +546,20 @@ export function analyzeBldProgress({
   let trustedChangedCubies = changedCubies(
     normalizeCubeOrientation(initialState).state,
   );
-  let lastMnemonicState = normalizeCubeOrientation(initialState).state;
-  let pendingMnemonicCandidate: CandidateUnit | null = null;
-
   function recordMnemonicBoundary(
     previousVisibleState: CubeState,
     boundaryState: CubeState,
     boundaryCandidate: CandidateUnit,
   ): void {
-    const normalizedBoundaryState = normalizeCubeOrientation(
-      boundaryState,
-    ).state;
-    if (boundaryCandidate.kind === "bld-parity") {
-      lastMnemonicState = normalizedBoundaryState;
-      pendingMnemonicCandidate = null;
-      return;
-    }
-    if (
-      pendingMnemonicCandidate !== null &&
-      pendingMnemonicCandidate.kind !== boundaryCandidate.kind
-    ) {
-      lastMnemonicState = previousVisibleState;
-      pendingMnemonicCandidate = null;
-    }
-    pendingMnemonicCandidate = pendingMnemonicCandidate
-      ? mergeMnemonicCandidates(
-          pendingMnemonicCandidate,
-          boundaryCandidate,
-        )
-      : {
-          kind: boundaryCandidate.kind,
-          edgeTargets: [...boundaryCandidate.edgeTargets],
-          cornerTargets: [...boundaryCandidate.cornerTargets],
-        };
-    if (restoredCubies(lastMnemonicState, normalizedBoundaryState) < 2) {
-      return;
-    }
-    if (!pendingMnemonicCandidate) {
-      return;
-    }
-    mnemonicUnits.push(createBldCodeUnit({
-      id: `mnemonic-${mnemonicUnits.length + 1}`,
-      kind: codeUnitKind(pendingMnemonicCandidate.kind),
-      edgeTargets: pendingMnemonicCandidate.edgeTargets,
-      cornerTargets: pendingMnemonicCandidate.cornerTargets,
-      source: "player",
-    }));
-    lastMnemonicState = normalizedBoundaryState;
-    pendingMnemonicCandidate = null;
+    mnemonicBoundaries.push({
+      previousState: normalizeCubeOrientation(previousVisibleState).state,
+      boundaryState: normalizeCubeOrientation(boundaryState).state,
+      candidate: {
+        kind: boundaryCandidate.kind,
+        edgeTargets: [...boundaryCandidate.edgeTargets],
+        cornerTargets: [...boundaryCandidate.cornerTargets],
+      },
+    });
   }
 
   for (let offset = 0; offset < moves.length; offset += 1) {
@@ -643,7 +661,16 @@ export function analyzeBldProgress({
       // bridge such as FG + GQ = FQ. An unrelated move + undo never composes
       // to the later progress-producing transition and remains discarded.
       deferredDisplayBoundary = candidate
-        ? { candidate, offset, actualState }
+        ? {
+            candidate:
+              candidateFromRebasedStateUnit(
+                trustedStateUnits,
+                candidateRemainingUnits,
+                candidate,
+              ) ?? candidate,
+            offset,
+            actualState,
+          }
         : null;
       segmentMoves = [];
       segmentDelta = solvedState;
@@ -746,7 +773,11 @@ export function analyzeBldProgress({
             actualState: boundaryActualState,
           },
         ];
-    let previousVisibleState = lastTrustedState;
+    recordMnemonicBoundary(
+      lastTrustedState,
+      boundaryActualState,
+      boundaryCandidate,
+    );
     for (const displayBoundary of displayBoundaries) {
       const id = `bld-${detectedSteps.length + 1}` as const;
       const unit = createBldCodeUnit({
@@ -770,14 +801,6 @@ export function analyzeBldProgress({
         endMs: displayBoundary.endMove.tMs,
       });
       playerUnits.push(unit);
-      recordMnemonicBoundary(
-        previousVisibleState,
-        displayBoundary.actualState,
-        displayBoundary.candidate,
-      );
-      previousVisibleState = normalizeCubeOrientation(
-        displayBoundary.actualState,
-      ).state;
       previousEndMs = displayBoundary.endMove.tMs;
     }
     deferredDisplayBoundary = null;
@@ -921,6 +944,86 @@ export function analyzeBldProgress({
     } catch {
       diagnostics.push(BLD_INFERRED_CODE_FAILED);
     }
+  }
+
+  const mnemonicUnits: BldCodeUnit[] = [];
+  let lastMnemonicState = normalizeCubeOrientation(initialState).state;
+  let pendingMnemonicCandidate: CandidateUnit | null = null;
+  const flushPendingMnemonicBoundary = (
+    boundaryState: CubeState,
+    forceBoundary = false,
+  ): void => {
+    if (
+      !pendingMnemonicCandidate ||
+      (
+        !forceBoundary &&
+        restoredCubies(lastMnemonicState, boundaryState) < 2
+      )
+    ) {
+      return;
+    }
+    mnemonicUnits.push(createBldCodeUnit({
+      id: `mnemonic-${mnemonicUnits.length + 1}`,
+      kind: codeUnitKind(pendingMnemonicCandidate.kind),
+      edgeTargets: pendingMnemonicCandidate.edgeTargets,
+      cornerTargets: pendingMnemonicCandidate.cornerTargets,
+      source: "player",
+    }));
+    lastMnemonicState = boundaryState;
+    pendingMnemonicCandidate = null;
+  };
+  for (let index = 0; index < mnemonicBoundaries.length; index += 1) {
+    const boundary = mnemonicBoundaries[index];
+    if (boundary.candidate.kind === "bld-parity") {
+      lastMnemonicState = boundary.boundaryState;
+      pendingMnemonicCandidate = null;
+      continue;
+    }
+    if (
+      pendingMnemonicCandidate !== null &&
+      pendingMnemonicCandidate.kind !== boundary.candidate.kind
+    ) {
+      lastMnemonicState = boundary.previousState;
+      pendingMnemonicCandidate = null;
+    }
+
+    let bridgedCandidate = boundary.candidate;
+    let bridgeEnd = index;
+    while (bridgeEnd + 1 < mnemonicBoundaries.length) {
+      const next = mnemonicBoundaries[bridgeEnd + 1];
+      const merged = mergeMnemonicCandidates(
+        bridgedCandidate,
+        next.candidate,
+      );
+      if (
+        !merged ||
+        !isBridgedCandidateSplit(bridgedCandidate, next.candidate, merged)
+      ) {
+        break;
+      }
+      bridgedCandidate = merged;
+      bridgeEnd += 1;
+    }
+    if (bridgeEnd > index) {
+      // A shared-target run is a stronger boundary than the restored-cubie
+      // heuristic: BG + GP is the single hidden code BP.
+      flushPendingMnemonicBoundary(boundary.previousState, true);
+      pendingMnemonicCandidate = bridgedCandidate;
+      flushPendingMnemonicBoundary(
+        mnemonicBoundaries[bridgeEnd].boundaryState,
+        true,
+      );
+      index = bridgeEnd;
+      continue;
+    }
+
+    pendingMnemonicCandidate = pendingMnemonicCandidate
+      ? mergeMnemonicCandidates(
+          pendingMnemonicCandidate,
+          boundary.candidate,
+        )
+      : boundary.candidate;
+    flushPendingMnemonicBoundary(boundary.boundaryState);
   }
 
   return {

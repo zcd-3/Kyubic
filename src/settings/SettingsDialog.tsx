@@ -13,6 +13,7 @@ import {
 import { validFrontColors } from "../orientation/fixedOrientation";
 import type { CfopCrossColor } from "../types/records";
 import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
+import { DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT } from "../bld/bldRecommendation";
 import {
   DEFAULT_BLD_SETTINGS,
   type AppSettingsV8,
@@ -36,14 +37,26 @@ const CUBE_COLOR_LABELS: Record<CubeColor, string> = {
 
 export function SettingsDialog({
   settings,
+  bldAdaptiveFormulaWeight = DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
   onCancel,
   onSave,
+  onExportLocalData,
+  onImportLocalData,
+  onImported,
 }: {
   settings: AppSettingsV8;
+  bldAdaptiveFormulaWeight?: number;
   onCancel(): void;
-  onSave(settings: AppSettingsV8): Promise<void>;
+  onSave(
+    settings: AppSettingsV8,
+    bldAdaptiveFormulaWeight: number,
+  ): Promise<void>;
+  onExportLocalData?(): Promise<void>;
+  onImportLocalData?(value: unknown): Promise<boolean>;
+  onImported?(): void;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [colors, setColors] = useState<CfopCrossColor[]>(() => [
     ...settings.methods.cfop.crossColors,
   ]);
@@ -78,10 +91,14 @@ export function SettingsDialog({
   const [bldCodeHover, setBldCodeHover] = useState(() => ({
     ...settings.display.bldCodeHover,
   }));
+  const [adaptiveFormulaWeight, setAdaptiveFormulaWeight] = useState(
+    bldAdaptiveFormulaWeight,
+  );
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
   const [saving, setSaving] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const setHoverOption = (
     key: keyof BldCodeHoverSettings,
     checked: boolean,
@@ -101,6 +118,7 @@ export function SettingsDialog({
     recommendedCodeCloseTime !==
       settings.display.bldRecommendedCodeCloseTime ||
     manualScrambleButton !== settings.display.manualScrambleButton ||
+    adaptiveFormulaWeight !== bldAdaptiveFormulaWeight ||
     JSON.stringify(bldCodeHover) !==
       JSON.stringify(settings.display.bldCodeHover);
   const floatingPositionError = areSameBldPiece(
@@ -111,7 +129,6 @@ export function SettingsDialog({
     : areSameBldPiece(cornerBuffer, cornerFloatingPosition)
       ? "角叠加位不能与角缓冲块属于同一个块"
       : null;
-
   useEffect(() => {
     dialogRef.current?.showModal();
   }, []);
@@ -164,26 +181,29 @@ export function SettingsDialog({
           }
           setSaving(true);
           setValidationMessage(null);
-          void onSave({
-            version: 8,
-            display: {
-              bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
-              manualScrambleButton,
-              bldCodeHover: { ...bldCodeHover },
-            },
-            methods: {
-              cfop: { crossColors: [...colors] },
-              bld: {
-                version: 3,
-                edgeBuffer,
-                cornerBuffer,
-                edgeFloatingPosition,
-                cornerFloatingPosition,
-                orientation: { up: upColor, front: frontColor },
-                letters: structuredClone(letters),
+          void onSave(
+            {
+              version: 8,
+              display: {
+                bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
+                manualScrambleButton,
+                bldCodeHover: { ...bldCodeHover },
+              },
+              methods: {
+                cfop: { crossColors: [...colors] },
+                bld: {
+                  version: 3,
+                  edgeBuffer,
+                  cornerBuffer,
+                  edgeFloatingPosition,
+                  cornerFloatingPosition,
+                  orientation: { up: upColor, front: frontColor },
+                  letters: structuredClone(letters),
+                },
               },
             },
-          }).catch((error: unknown) => {
+            adaptiveFormulaWeight,
+          ).catch((error: unknown) => {
             setSaving(false);
             setValidationMessage(
               error instanceof Error ? error.message : "无法保存设置",
@@ -215,6 +235,68 @@ export function SettingsDialog({
             />
             <span>显示 Manual 打乱按钮</span>
           </label>
+        </section>
+
+        <section>
+          <h3>本地数据</h3>
+          <p>迁移当前资料、Adaptive 状态和第 1–5 组历史记录。</p>
+          <div className="settings-data-actions">
+            <button
+              type="button"
+              disabled={transferring || !onExportLocalData}
+              onClick={() => {
+                setTransferring(true);
+                setValidationMessage(null);
+                void onExportLocalData?.().catch((error: unknown) => {
+                  setValidationMessage(
+                    error instanceof Error ? error.message : "无法导出备份",
+                  );
+                }).finally(() => setTransferring(false));
+              }}
+            >
+              导出备份
+            </button>
+            <button
+              type="button"
+              disabled={transferring || !onImportLocalData}
+              onClick={() => importInputRef.current?.click()}
+            >
+              导入备份
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                input.value = "";
+                if (!file || !onImportLocalData) {
+                  return;
+                }
+                setTransferring(true);
+                setValidationMessage(null);
+                void file.text().then((text) => {
+                  let value: unknown;
+                  try {
+                    value = JSON.parse(text) as unknown;
+                  } catch {
+                    throw new Error("备份文件不是有效 JSON");
+                  }
+                  return onImportLocalData(value);
+                }).then((imported) => {
+                  if (imported) {
+                    onImported?.();
+                  }
+                }).catch((error: unknown) => {
+                  setValidationMessage(
+                    error instanceof Error ? error.message : "无法导入备份",
+                  );
+                }).finally(() => setTransferring(false));
+              }}
+            />
+          </div>
         </section>
 
         <section>
@@ -377,6 +459,24 @@ export function SettingsDialog({
                 <option value="never">不关闭</option>
               </select>
             </label>
+            <fieldset className="settings-adaptive-weight">
+              <legend>Adaptive 权重</legend>
+              <div>
+                <span>公式 {adaptiveFormulaWeight}%</span>
+                <span>联想词 {100 - adaptiveFormulaWeight}%</span>
+              </div>
+              <input
+                type="range"
+                aria-label="Adaptive 公式权重"
+                min="0"
+                max="100"
+                step="5"
+                value={adaptiveFormulaWeight}
+                onChange={(event) =>
+                  setAdaptiveFormulaWeight(Number(event.currentTarget.value))
+                }
+              />
+            </fieldset>
             <fieldset className="settings-bld-hover">
               <legend>悬停显示</legend>
               <label>
@@ -458,13 +558,19 @@ export function SettingsDialog({
         </section>
 
         <footer>
-          <button type="button" disabled={saving} onClick={onCancel}>
+          <button
+            type="button"
+            disabled={saving || transferring}
+            onClick={onCancel}
+          >
             取消
           </button>
           <button
             type="submit"
             className="is-primary"
-            disabled={saving || !changed || Boolean(floatingPositionError)}
+            disabled={
+              saving || transferring || !changed || Boolean(floatingPositionError)
+            }
           >
             {saving ? "保存中…" : "保存"}
           </button>

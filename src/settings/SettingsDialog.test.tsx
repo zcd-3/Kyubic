@@ -18,6 +18,15 @@ describe("SettingsDialog", () => {
 
     expect(html).toContain("棱叠加位");
     expect(html).toContain("角叠加位");
+    expect(html).toContain("Adaptive 权重");
+    expect(html.indexOf("公式 50%")).toBeLessThan(
+      html.indexOf("联想词 50%"),
+    );
+    expect(html).not.toContain('dir="rtl"');
+    expect(html).toContain("本地数据");
+    expect(html).toContain("导出备份");
+    expect(html).toContain("导入备份");
+    expect(html).not.toContain("WebDAV");
     expect(html).toContain("棱叠加位不能与棱缓冲块属于同一个块");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>保存<\/button>/);
   });

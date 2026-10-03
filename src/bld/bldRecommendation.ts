@@ -15,6 +15,8 @@ import {
 import type { BldSettings, BldSolveCode } from "./bldTypes";
 import type { BldRecommendationMode } from "./bldTypes";
 
+export const DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT = 50;
+
 export interface BldTrainingMaterialSnapshot {
   filledFormulaKeys: string[];
   filledMnemonicCodes: string[];
@@ -23,6 +25,8 @@ export interface BldTrainingMaterialSnapshot {
 export interface BldRecommendationSnapshot extends BldTrainingMaterialSnapshot {
   formulaEnabled: boolean;
   mnemonicEnabled: boolean;
+  formulaWeight: number;
+  mnemonicWeight: number;
   knowledgeCards: BldKnowledgeCardV1[];
   recentSolveCardIds: string[][];
   scoredAt: number;
@@ -35,10 +39,14 @@ export function createBldRecommendationSnapshot(
   knowledgeCards: readonly BldKnowledgeCardV1[],
   recentSolveCardIds: readonly (readonly string[])[] = [],
   scoredAt = Date.now(),
+  formulaWeightPercent = DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
 ): BldRecommendationSnapshot {
+  const formulaWeight = Math.max(0, Math.min(100, formulaWeightPercent));
   return {
     formulaEnabled: mode === "adaptive",
     mnemonicEnabled: mode === "adaptive",
+    formulaWeight,
+    mnemonicWeight: 100 - formulaWeight,
     knowledgeCards: knowledgeCards.map((card) => ({ ...card })),
     filledFormulaKeys: formulas.map(formulaKey),
     filledMnemonicCodes: mnemonics.map((entry) => entry.code),
@@ -79,12 +87,31 @@ export function scoreBldRecommendation(
       ? recommendation.formulaEnabled
       : recommendation.mnemonicEnabled
   );
-  return getBldCandidateAverageNeedScore(
-    cards.map((card) => card.id),
-    recommendation.knowledgeCards,
-    recommendation.recentSolveCardIds,
-    recommendation.scoredAt,
-  );
+  const groups = [
+    {
+      weight: recommendation.formulaWeight,
+      cardIds: cards
+        .filter((card) => card.itemType === "formula")
+        .map((card) => card.id),
+    },
+    {
+      weight: recommendation.mnemonicWeight,
+      cardIds: cards
+        .filter((card) => card.itemType === "mnemonic")
+        .map((card) => card.id),
+    },
+  ].filter(({ weight, cardIds }) => weight > 0 && cardIds.length > 0);
+  const totalWeight = groups.reduce((sum, group) => sum + group.weight, 0);
+  if (totalWeight === 0) {
+    return 0;
+  }
+  return groups.reduce((sum, group) =>
+    sum + group.weight * getBldCandidateAverageNeedScore(
+      group.cardIds,
+      recommendation.knowledgeCards,
+      recommendation.recentSolveCardIds,
+      recommendation.scoredAt,
+    ), 0) / totalWeight;
 }
 
 export function selectWeightedCandidate(

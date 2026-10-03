@@ -125,6 +125,8 @@ select:disabled {
 .history-header {
   display: flex;
   margin: 0 8px 16px;
+  gap: 6px;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
 }
@@ -133,6 +135,17 @@ select:disabled {
   margin: 0;
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.history-heading {
+  display: grid;
+  gap: 2px;
+}
+
+.history-heading span {
+  color: var(--absolute-muted);
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .history-header-actions {
@@ -171,6 +184,10 @@ select:disabled {
 
 .history-header button:hover:not(:disabled) {
   background: var(--absolute-hover);
+}
+
+.history-header .history-summary-button {
+  color: var(--absolute-accent);
 }
 
 .history-best-table {
@@ -353,6 +370,18 @@ select:disabled {
   height: 15px;
 }
 
+.mnemonic-browse-button {
+  display: inline-grid;
+  width: 34px;
+  padding: 6px;
+  place-items: center;
+}
+
+.mnemonic-browse-button svg {
+  width: 15px;
+  height: 15px;
+}
+
 .reset-button {
   margin-left: auto;
 }
@@ -505,6 +534,60 @@ select:disabled {
 
 .bld-generator-panel > button {
   font-size: calc(0.7rem + 2px);
+}
+
+.bld-generator-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 8px;
+  font-size: calc(0.7rem + 2px);
+}
+
+.bld-generator-panel button.is-active {
+  border-color: var(--absolute-accent);
+  color: var(--absolute-accent);
+}
+
+.bld-mnemonic-practice-dialog form {
+  min-width: 0;
+}
+
+.bld-practice-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bld-practice-section-heading h3 {
+  flex: 1;
+}
+
+.bld-practice-section-heading small {
+  color: var(--absolute-muted);
+  font-weight: normal;
+}
+
+.bld-practice-letter-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bld-mnemonic-practice-dialog .bld-practice-letter-grid button {
+  padding: 6px;
+  font-family: var(--font-sequence);
+}
+
+.bld-mnemonic-practice-dialog .bld-practice-letter-grid button[aria-pressed="true"] {
+  color: white;
+  background: var(--absolute-accent);
+  border-color: var(--absolute-accent);
+}
+
+.bld-mnemonic-practice-dialog button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .bld-generator-panel select,
@@ -1050,32 +1133,6 @@ select:disabled {
   color: var(--absolute-muted);
 }
 
-.bld-code-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  color: var(--absolute-muted);
-  font-size: calc(0.6rem + 2px);
-}
-
-.bld-code-legend .is-player::before,
-.bld-code-legend .is-inferred::before {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  border-radius: 50%;
-  content: "";
-}
-
-.bld-code-legend .is-player::before {
-  background: #397a55;
-}
-
-.bld-code-legend .is-inferred::before {
-  background: #a78000;
-}
-
 .bld-code-empty {
   margin: 0;
   color: var(--absolute-muted);
@@ -1176,9 +1233,10 @@ select:disabled {
 }
 
 .bld-feedback-card-copy {
-  display: grid;
+  display: flex;
   min-width: 0;
-  gap: 1px;
+  gap: 7px;
+  align-items: center;
 }
 
 .bld-feedback-card-copy strong {
@@ -1187,8 +1245,10 @@ select:disabled {
   letter-spacing: 0.04em;
 }
 
-.bld-feedback-card-copy small {
-  color: var(--absolute-muted);
+.bld-feedback-panel .bld-feedback-add {
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--absolute-accent);
   font-size: calc(0.54rem + 2px);
 }
 
@@ -1562,7 +1622,8 @@ select:disabled {
 
 .mac-dialog,
 .manual-scramble-dialog,
-.settings-dialog {
+.settings-dialog,
+.history-summary-dialog {
   width: min(440px, calc(100vw - 32px));
   padding: 0;
   border: 1px solid var(--absolute-border);
@@ -1573,13 +1634,15 @@ select:disabled {
 
 .mac-dialog::backdrop,
 .manual-scramble-dialog::backdrop,
-.settings-dialog::backdrop {
+.settings-dialog::backdrop,
+.history-summary-dialog::backdrop {
   background: rgb(45 45 43 / 18%);
 }
 
 .mac-dialog form,
 .manual-scramble-dialog form,
-.settings-dialog form {
+.settings-dialog form,
+.history-summary-dialog form {
   display: grid;
   padding: 22px;
   gap: 12px;
@@ -1587,7 +1650,8 @@ select:disabled {
 
 .mac-dialog h2,
 .manual-scramble-dialog h2,
-.settings-dialog h2 {
+.settings-dialog h2,
+.history-summary-dialog h2 {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
@@ -1596,7 +1660,8 @@ select:disabled {
 .mac-dialog p,
 .mac-dialog small,
 .manual-scramble-dialog p,
-.settings-dialog p {
+.settings-dialog p,
+.history-summary-dialog p {
   margin: 0;
   color: var(--absolute-muted);
   font-size: 0.72rem;
@@ -1628,7 +1693,8 @@ select:disabled {
 
 .mac-dialog button,
 .manual-scramble-dialog button,
-.settings-dialog button {
+.settings-dialog button,
+.history-summary-dialog button {
   min-height: 34px;
   padding: 6px 10px;
   border: 1px solid var(--absolute-border);
@@ -1661,6 +1727,73 @@ select:disabled {
 
 .settings-dialog footer {
   justify-content: flex-end;
+}
+
+.history-summary-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.history-summary-dialog header,
+.history-summary-dialog footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.history-summary-dialog header {
+  justify-content: space-between;
+}
+
+.history-summary-dialog header div {
+  display: grid;
+  gap: 3px;
+}
+
+.history-summary-dialog footer {
+  justify-content: flex-end;
+}
+
+.history-summary-dialog .dialog-close {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 2px;
+  border: 0;
+  font-size: 1.1rem;
+}
+
+.history-summary-grid {
+  display: grid;
+  margin: 4px 0 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.history-summary-grid div {
+  padding: 10px 12px;
+  border: 1px solid var(--absolute-border);
+  border-radius: var(--radius);
+}
+
+.history-summary-grid dt {
+  color: var(--absolute-muted);
+  font-size: 0.66rem;
+}
+
+.history-summary-grid dd {
+  margin: 3px 0 0;
+  color: var(--absolute-accent);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.history-summary-dialog .history-method-counts {
+  color: var(--absolute-fg);
+  text-align: center;
+}
+
+.history-summary-dialog .history-transfer-message {
+  color: var(--absolute-accent);
 }
 
 .settings-dialog .dialog-close {
@@ -1730,6 +1863,22 @@ select:disabled {
   width: 100%;
 }
 
+.settings-bld .settings-adaptive-weight {
+  display: grid;
+  gap: 7px;
+}
+
+.settings-adaptive-weight div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--absolute-muted);
+  font-size: 0.68rem;
+}
+
+.settings-adaptive-weight input[type="range"] {
+  width: 100%;
+}
+
 .settings-toggle {
   display: inline-flex;
   gap: 8px;
@@ -1739,6 +1888,12 @@ select:disabled {
 
 .settings-toggle input {
   accent-color: var(--absolute-accent);
+}
+
+.settings-data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
 }
 
 .settings-bld-code-row {
@@ -1959,6 +2114,132 @@ select:disabled {
 .library-dialog.is-browsing {
   width: min(1460px, calc(100vw - 32px));
   overflow: hidden;
+}
+
+.knowledge-card-dialog {
+  width: min(1100px, calc(100vw - 32px));
+  overflow: hidden;
+}
+
+.knowledge-card-browser {
+  display: grid;
+  max-height: calc(100vh - 110px);
+  padding: 0 18px 18px;
+  gap: 12px;
+}
+
+.knowledge-card-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.knowledge-card-toolbar span {
+  margin-right: auto;
+  color: var(--absolute-muted);
+  font-size: 0.72rem;
+}
+
+.knowledge-card-toolbar input {
+  width: min(260px, 40vw);
+}
+
+.knowledge-card-grid {
+  display: grid;
+  overflow: auto;
+  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  gap: 10px;
+}
+
+.library-dialog .knowledge-card-tile {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  padding: 9px;
+  overflow: hidden;
+  aspect-ratio: 1;
+  align-content: space-between;
+  isolation: isolate;
+}
+
+.knowledge-card-tile[aria-pressed="true"] {
+  border-color: var(--absolute-accent);
+  outline: 1px solid var(--absolute-accent);
+}
+
+.knowledge-card-fill {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: color-mix(in srgb, var(--absolute-accent) 34%, transparent);
+}
+
+.knowledge-card-tile strong {
+  overflow-wrap: anywhere;
+  font-family: var(--font-sequence);
+  font-size: 0.78rem;
+}
+
+.knowledge-card-tile > span:last-child {
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.knowledge-card-details {
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--absolute-border);
+  border-radius: var(--radius);
+}
+
+.knowledge-card-details header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+}
+
+.knowledge-card-details h3,
+.knowledge-card-details p,
+.knowledge-card-details dl {
+  margin: 0;
+}
+
+.knowledge-card-details small,
+.knowledge-card-details dt,
+.knowledge-card-details p span {
+  color: var(--absolute-muted);
+  font-size: 0.66rem;
+}
+
+.knowledge-card-details dl {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.knowledge-card-details dd {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+}
+
+.knowledge-card-details p {
+  display: grid;
+  padding-top: 10px;
+  gap: 3px;
+}
+
+.knowledge-card-details code {
+  overflow-wrap: anywhere;
+  font-size: 0.68rem;
+}
+
+.knowledge-card-empty {
+  padding: 28px 0;
+  color: var(--absolute-muted);
+  text-align: center;
 }
 
 .mnemonic-library-dialog.is-browsing {

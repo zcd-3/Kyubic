@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { puzzles } from "cubing/puzzles";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
-import { createConstrainedBldState } from "./bldConstrainedState";
+import {
+  createConstrainedBldState,
+  createExactBldState,
+  createUnrestrictedBldState,
+} from "./bldConstrainedState";
 import { encodeBldState } from "./bldEncoder";
 import {
   areBldCornersSolved,
@@ -52,13 +56,15 @@ describe("constrained BLD state generation", () => {
 
     for (const filter of filters) {
       for (const limit of BLD_CODE_LENGTH_LIMITS) {
-        const state = createConstrainedBldState(
-          kpuzzle,
-          filter,
-          DEFAULT_BLD_SETTINGS,
-          limit,
-          random,
-        );
+        const state = isRestrictedBldCodeLength(limit)
+          ? createConstrainedBldState(
+              kpuzzle,
+              filter,
+              DEFAULT_BLD_SETTINGS,
+              limit,
+              random,
+            )
+          : createUnrestrictedBldState(kpuzzle, filter, random);
         const codeLength = getBldCodeLength(
           encodeBldState(state, DEFAULT_BLD_SETTINGS),
         );
@@ -86,6 +92,41 @@ describe("constrained BLD state generation", () => {
     }
   });
 
+  it("constructs every selectable exact code length", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const random = seededRandom(0x45584143);
+
+    for (const length of BLD_CODE_LENGTH_LIMITS) {
+      const state = createExactBldState(
+        kpuzzle,
+        "none",
+        DEFAULT_BLD_SETTINGS,
+        length,
+        random,
+      );
+      expect(getBldCodeLength(encodeBldState(state, DEFAULT_BLD_SETTINGS)))
+        .toBe(length);
+    }
+  });
+
+  it("includes oriented home-position pieces when unrestricted", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const random = seededRandom(0x554e4c49);
+    const states = Array.from(
+      { length: 16 },
+      () => createUnrestrictedBldState(kpuzzle, "none", random),
+    );
+
+    expect(states.some((state) =>
+      [state.patternData.EDGES, state.patternData.CORNERS].some((orbit) =>
+        orbit.pieces.some(
+          (piece, position) =>
+            piece === position && orbit.orientation[position] !== 0,
+        )
+      )
+    )).toBe(true);
+  });
+
   it("uses the player's directed buffer stickers", async () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const settings = {
@@ -108,8 +149,8 @@ describe("constrained BLD state generation", () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const expected = {
       none: {
-        edges: ["DL", "FR", "FD", "BU", "UR", "RB", "FL", "LB", "BD", "UL"],
-        corners: ["DRF", "BRD"],
+        edges: ["FR", "RD", "LF", "UB", "DF", "RB", "DB", "LD", "DF"],
+        corners: ["DRF", "BRD", "LDF"],
       },
       "edges-solved": {
         edges: [],

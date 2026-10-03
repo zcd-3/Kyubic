@@ -63,6 +63,11 @@ export type BldScrambleFilter =
 
 export type BldRecommendationMode = "random" | "adaptive";
 
+export interface BldMnemonicPracticeFilter {
+  edges: string[];
+  corners: string[];
+}
+
 export type BldRecordScrambleFilter =
   | BldScrambleFilter
   | "manual";
@@ -99,6 +104,7 @@ export interface BldScrambleGenerator {
     settings: BldSettingsV3,
     options?: {
       codeLengthLimit: BldCodeLengthLimit;
+      mnemonicPractice?: BldMnemonicPracticeFilter;
       recommendation: import("./bldRecommendation").BldRecommendationSnapshot | null;
     },
   ): Promise<GeneratedBldScramble>;
@@ -144,6 +150,15 @@ export const BLD_CODE_LENGTH_LABELS = Object.fromEntries(
   ]),
 ) as Record<BldCodeLengthLimit, string>;
 
+export const BLD_EXACT_CODE_LENGTH_MAXIMUM: Record<
+  BldScrambleFilter,
+  BldCodeLengthLimit
+> = {
+  none: 13,
+  "edges-solved": 5,
+  "corners-solved": 8,
+};
+
 export function isRestrictedBldCodeLength(
   limit: BldCodeLengthLimit,
 ): boolean {
@@ -154,7 +169,16 @@ export function areSameBldPiece(left: string, right: string): boolean {
   return [...left].sort().join("") === [...right].sort().join("");
 }
 
+export function getBldTargetCodeLength(
+  edgeTargetCount: number,
+  cornerTargetCount: number,
+): number {
+  return Math.ceil((edgeTargetCount + cornerTargetCount) / 2);
+}
+
 export function getBldCodeLength(code: BldSolveCode): number {
-  return Math.ceil(code.edgeTargets.length / 2) +
-    Math.ceil(code.cornerTargets.length / 2);
+  return getBldTargetCodeLength(
+    code.edgeTargets.length,
+    code.cornerTargets.length,
+  );
 }

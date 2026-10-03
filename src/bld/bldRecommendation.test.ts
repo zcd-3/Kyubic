@@ -42,6 +42,8 @@ function snapshot(
   return {
     formulaEnabled: true,
     mnemonicEnabled: true,
+    formulaWeight: 50,
+    mnemonicWeight: 50,
     knowledgeCards: [],
     filledFormulaKeys: [],
     filledMnemonicCodes: [],
@@ -140,6 +142,38 @@ describe("BLD recommendation scoring", () => {
     expect(score).toBeLessThan(1);
   });
 
+  it("applies the configured formula and mnemonic weight ratio", () => {
+    const formulaCard = reviewedCard(
+      "formula",
+      "edge|UF|UR|UB",
+      0.8,
+    );
+    const mnemonicCard = reviewedCard("mnemonic", "AB", 0.2);
+    const formulaOnly = createBldRecommendationSnapshot(
+      "adaptive",
+      [formula],
+      [{ version: 2, code: "AB", word: "测试" }],
+      [formulaCard, mnemonicCard],
+      [],
+      NOW,
+      100,
+    );
+    const mnemonicOnly = createBldRecommendationSnapshot(
+      "adaptive",
+      [formula],
+      [{ version: 2, code: "AB", word: "测试" }],
+      [formulaCard, mnemonicCard],
+      [],
+      NOW,
+      0,
+    );
+
+    expect(scoreBldRecommendation(code, DEFAULT_BLD_SETTINGS, formulaOnly))
+      .toBeCloseTo(0.2);
+    expect(scoreBldRecommendation(code, DEFAULT_BLD_SETTINGS, mnemonicOnly))
+      .toBeCloseTo(0.8);
+  });
+
   it("keeps empty formula material enabled as unfamiliar training cards", () => {
     const snapshot = createBldRecommendationSnapshot(
       "adaptive",
@@ -203,7 +237,7 @@ describe("BLD recommendation scoring", () => {
       },
       DEFAULT_BLD_SETTINGS,
       snapshot!,
-    )).toBeCloseTo((0.2 + 0.8 + 1.15) / 3);
+    )).toBeCloseTo(((0.2 + 0.8) / 2 + 1.15) / 2);
   });
 
   it("uses weakness as a bias while retaining randomness", () => {
@@ -221,30 +255,19 @@ describe("BLD recommendation scoring", () => {
 });
 
 describe("BLD Random generation baseline", () => {
-  it("uses one candidate and preserves the filter-to-scrambler mapping", () => {
-    expect(getBldGenerationStrategy("none", 13, null)).toEqual({
+  it("uses one candidate for unrestricted random generation", () => {
+    expect(getBldGenerationStrategy(13, null)).toEqual({
       candidateCount: 1,
       constrained: false,
-      scrambler: "3x3",
-    });
-    expect(getBldGenerationStrategy("edges-solved", 13, null)).toEqual({
-      candidateCount: 1,
-      constrained: false,
-      scrambler: "corners",
-    });
-    expect(getBldGenerationStrategy("corners-solved", 13, null)).toEqual({
-      candidateCount: 1,
-      constrained: false,
-      scrambler: "edges",
     });
   });
 
   it("keeps limits below 13 on the constrained path", () => {
-    expect(getBldGenerationStrategy("none", 12, null)).toMatchObject({
+    expect(getBldGenerationStrategy(12, null)).toMatchObject({
       candidateCount: 1,
       constrained: true,
     });
-    expect(getBldGenerationStrategy("none", 13, {
+    expect(getBldGenerationStrategy(13, {
       ...snapshot(),
       mnemonicEnabled: false,
     })).toMatchObject({
@@ -255,6 +278,16 @@ describe("BLD Random generation baseline", () => {
 });
 
 describe("BLD code length", () => {
+  it("counts the edge and corner odd tails as one parity code", () => {
+    expect(getBldCodeLength({
+      ...code,
+      edgeTargets: ["UR", "UB", "UL"],
+      cornerTargets: ["URB"],
+      edges: ["A", "B", "C"],
+      corners: ["D"],
+    })).toBe(2);
+  });
+
   it("counts two-letter code units, with an 8 + 5 maximum of 13", () => {
     expect(getBldCodeLength({
       ...code,

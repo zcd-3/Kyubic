@@ -19,8 +19,10 @@ import type {
 import type { FormulaLibraryPrefill } from "./FormulaLibraryDialog";
 import {
   BLD_CODE_LENGTH_LABELS,
+  BLD_EXACT_CODE_LENGTH_MAXIMUM,
   BLD_FILTER_LABELS,
   type BldCodeLengthLimit,
+  type BldMnemonicPracticeFilter,
   type BldRecommendationMode,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
@@ -33,6 +35,8 @@ import {
 import { DnfButton } from "./DnfButton";
 import { InputModeSelect } from "./InputModeSelect";
 import { ManualScrambleDialog } from "./ManualScrambleDialog";
+import { BldMnemonicPracticeDialog } from "./BldMnemonicPracticeDialog";
+import { BldKnowledgeCardBrowserDialog } from "./BldKnowledgeCardBrowserDialog";
 import { MethodSelect } from "./MethodSelect";
 import { ResetButton } from "./ResetButton";
 import { ScrambleDisplay } from "./ScrambleDisplay";
@@ -44,10 +48,14 @@ export function SolvePage({
   controller,
   settings,
   onSaveSettings,
+  onExportLocalData,
+  onImportLocalData,
   onMethodChange,
   onInputModeChange,
   onBldFilterChange,
   onBldCodeLengthLimitChange,
+  onBldMnemonicPracticeChange,
+  bldAdaptiveFormulaWeight,
   bldRecommendationMode = "random",
   onBldRecommendationModeChange,
   replayOpen = false,
@@ -57,14 +65,22 @@ export function SolvePage({
   knowledgeCards = [],
   onOpenFormulaLibrary,
   onOpenMnemonicLibrary,
+  onBrowseMnemonicLibrary,
 }: {
   controller: SolveSessionController;
   settings: AppSettingsV8;
-  onSaveSettings(settings: AppSettingsV8): Promise<void>;
+  onSaveSettings(
+    settings: AppSettingsV8,
+    bldAdaptiveFormulaWeight: number,
+  ): Promise<void>;
+  onExportLocalData?(): Promise<void>;
+  onImportLocalData?(value: unknown): Promise<boolean>;
   onMethodChange?(method: SolveMethod): void;
   onInputModeChange?(mode: InputMode): void;
   onBldFilterChange?(filter: BldScrambleFilter): void;
   onBldCodeLengthLimitChange?(limit: BldCodeLengthLimit): void;
+  onBldMnemonicPracticeChange?(filter: BldMnemonicPracticeFilter | undefined): void;
+  bldAdaptiveFormulaWeight?: number;
   bldRecommendationMode?: BldRecommendationMode;
   onBldRecommendationModeChange?(mode: BldRecommendationMode): void;
   replayOpen?: boolean;
@@ -74,10 +90,13 @@ export function SolvePage({
   knowledgeCards?: readonly BldKnowledgeCardV1[];
   onOpenFormulaLibrary?(prefill?: FormulaLibraryPrefill): void;
   onOpenMnemonicLibrary?(prefill?: string): void;
+  onBrowseMnemonicLibrary?(): void;
 }): React.JSX.Element {
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [mnemonicPracticeOpen, setMnemonicPracticeOpen] = useState(false);
+  const [knowledgeCardsOpen, setKnowledgeCardsOpen] = useState(false);
 
   useEffect(() => controller.subscribe(setSession), [controller]);
 
@@ -163,6 +182,33 @@ export function SolvePage({
           联想词库
         </button>
         <button
+          className="toolbar-button mnemonic-browse-button"
+          type="button"
+          aria-label="浏览联想词库"
+          title="浏览联想词库"
+          onClick={() => onBrowseMnemonicLibrary?.()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14M15 5v14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          className="toolbar-button"
+          type="button"
+          onClick={() => {
+            controller.setInputSuspended(true);
+            setKnowledgeCardsOpen(true);
+          }}
+        >
+          记忆状态
+        </button>
+        <button
           className="toolbar-button settings-button"
           type="button"
           aria-label="打开设置"
@@ -205,7 +251,7 @@ export function SolvePage({
             <ScrambleDisplay session={session} />
             {session.method === "bld" &&
             session.status === "ready" &&
-            session.scrambleLoadState === "ready" ? (
+            session.scrambleLoadState !== "generating" ? (
               <div className="bld-generator-panel">
                 <label>
                   <span>筛选</span>
@@ -217,6 +263,14 @@ export function SolvePage({
                         .value as BldScrambleFilter;
                       controller.setBldFilter(filter);
                       onBldFilterChange?.(filter);
+                      const maximum = BLD_EXACT_CODE_LENGTH_MAXIMUM[filter];
+                      if (
+                        session.bldMnemonicPractice &&
+                        session.bldCodeLengthLimit > maximum
+                      ) {
+                        controller.setBldCodeLengthLimit(maximum);
+                        onBldCodeLengthLimitChange?.(maximum);
+                      }
                     }}
                   >
                     {Object.entries(BLD_FILTER_LABELS).map(
@@ -229,7 +283,7 @@ export function SolvePage({
                   </select>
                 </label>
                 <label>
-                  <span>code 长度 ≤</span>
+                  <span>code 长度 {session.bldMnemonicPractice ? "=" : "≤"}</span>
                   <select
                     value={session.bldCodeLengthLimit}
                     disabled={!canReplace}
@@ -241,10 +295,14 @@ export function SolvePage({
                       onBldCodeLengthLimitChange?.(limit);
                     }}
                   >
-                    {Object.entries(BLD_CODE_LENGTH_LABELS).map(
+                    {Object.entries(BLD_CODE_LENGTH_LABELS)
+                      .filter(([value]) =>
+                        !session.bldMnemonicPractice ||
+                        Number(value) <= BLD_EXACT_CODE_LENGTH_MAXIMUM[session.bldFilter]
+                      ).map(
                       ([value, label]) => (
                         <option key={value} value={value}>
-                          {label}
+                          {session.bldMnemonicPractice ? value : label}
                         </option>
                       ),
                     )}
@@ -264,13 +322,25 @@ export function SolvePage({
                     <option value="adaptive">Adaptive</option>
                   </select>
                 </label>
-                <button
-                  type="button"
-                  disabled={!canReplace}
-                  onClick={() => controller.reset()}
-                >
-                  Next
-                </button>
+                <div className="bld-generator-actions">
+                  <button
+                    type="button"
+                    className={session.bldMnemonicPractice ? "is-active" : undefined}
+                    aria-haspopup="dialog"
+                    disabled={!canReplace}
+                    onClick={() => {
+                      controller.setInputSuspended(true);
+                      setMnemonicPracticeOpen(true);
+                    }}
+                  >联想词专项练习</button>
+                  <button
+                    type="button"
+                    disabled={!canReplace}
+                    onClick={() => controller.reset()}
+                  >
+                    Next
+                  </button>
+                </div>
                 {replayOpen && showBldRecommendedCode ? (
                   <BldRecommendedCode
                     code={showBldRecommendedCode}
@@ -332,15 +402,55 @@ export function SolvePage({
           }}
         />
       ) : null}
+      {mnemonicPracticeOpen ? (
+        <BldMnemonicPracticeDialog
+          settings={settings.methods.bld}
+          selection={session.bldMnemonicPractice}
+          onCancel={() => {
+            setMnemonicPracticeOpen(false);
+            controller.setInputSuspended(false);
+          }}
+          onSave={(selection) => {
+            const changed = JSON.stringify(selection) !== JSON.stringify(session.bldMnemonicPractice);
+            controller.setBldMnemonicPractice(selection);
+            onBldMnemonicPracticeChange?.(selection);
+            const maximum = BLD_EXACT_CODE_LENGTH_MAXIMUM[session.bldFilter];
+            if (selection && session.bldCodeLengthLimit > maximum) {
+              controller.setBldCodeLengthLimit(maximum);
+              onBldCodeLengthLimitChange?.(maximum);
+            }
+            setMnemonicPracticeOpen(false);
+            controller.setInputSuspended(false);
+            if (changed) controller.reset();
+          }}
+        />
+      ) : null}
+      {knowledgeCardsOpen ? (
+        <BldKnowledgeCardBrowserDialog
+          cards={knowledgeCards}
+          settings={settings.methods.bld}
+          onCancel={() => {
+            setKnowledgeCardsOpen(false);
+            controller.setInputSuspended(false);
+          }}
+        />
+      ) : null}
       {settingsDialogOpen ? (
         <SettingsDialog
           settings={settings}
+          bldAdaptiveFormulaWeight={bldAdaptiveFormulaWeight}
+          onExportLocalData={onExportLocalData}
+          onImportLocalData={onImportLocalData}
           onCancel={() => {
             setSettingsDialogOpen(false);
             controller.setInputSuspended(false);
           }}
-          onSave={async (nextSettings) => {
-            await onSaveSettings(nextSettings);
+          onSave={async (nextSettings, adaptiveFormulaWeight) => {
+            await onSaveSettings(nextSettings, adaptiveFormulaWeight);
+            setSettingsDialogOpen(false);
+            controller.setInputSuspended(false);
+          }}
+          onImported={() => {
             setSettingsDialogOpen(false);
             controller.setInputSuspended(false);
           }}

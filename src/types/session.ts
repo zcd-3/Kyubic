@@ -11,6 +11,7 @@ import type {
 } from "./scramble";
 import type {
   BldCodeLengthLimit,
+  BldMnemonicPracticeFilter,
   BldRecordScrambleFilter,
   BldScrambleFilter,
   BldSettingsV3,
@@ -45,6 +46,7 @@ export interface SolveSession {
   method: SolveMethod;
   bldFilter: BldScrambleFilter;
   bldCodeLengthLimit: BldCodeLengthLimit;
+  bldMnemonicPractice?: BldMnemonicPracticeFilter;
   bld: BldSessionState | null;
   inputMode: InputMode;
   bluetoothConnectionState: BluetoothConnectionState;

@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import { HistorySidebar } from "../history/HistorySidebar";
 import { HistoryGroupRepository } from "../history/HistoryGroupRepository";
+import { HistorySummaryDialog } from "../history/HistorySummaryDialog";
+import {
+  createHistoryGroupData,
+  parseHistoryGroupData,
+} from "../history/historyGroupData";
 import { LocalSolveRepository } from "../records/LocalSolveRepository";
-import type { SolveRepository } from "../records/SolveRepository";
 import {
   reanalyzeAndSaveBldSolveRecord,
   saveBldKnowledgeFeedback,
@@ -20,7 +24,10 @@ import type {
   BldKnowledgeIssue,
   BldKnowledgeCardV1,
 } from "../bld/bldMemory";
-import { createBldRecommendationSnapshot } from "../bld/bldRecommendation";
+import {
+  createBldRecommendationSnapshot,
+  DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
+} from "../bld/bldRecommendation";
 import {
   DEFAULT_APP_SETTINGS,
   type AppSettingsV8,
@@ -49,6 +56,13 @@ import {
 import type { SessionStatus } from "../types/session";
 import { getSolveGroup } from "../records/solveResult";
 import { PwaStatus } from "../PwaStatus";
+import {
+  BldRecentTrainingContextRepository,
+  createLocalDataBackup,
+  type LocalDataBackupV2,
+  parseLocalDataBackup,
+} from "../backup/localDataBackup";
+import { datedJsonFilename, downloadJson } from "../bld/bldLibraryJson";
 
 function mergeRecords(
   current: SolveRecord[],
@@ -74,6 +88,7 @@ function recentBldTrainingCardIds(
 }
 
 export function App(): React.JSX.Element {
+  globalThis.localStorage?.removeItem("kyubic.webdav.v1");
   const bldLibraryRepositoryRef = useRef<BldLibraryRepository | null>(null);
   if (!bldLibraryRepositoryRef.current) {
     bldLibraryRepositoryRef.current = new BldLibraryRepository();
@@ -85,7 +100,11 @@ export function App(): React.JSX.Element {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryDialog, setLibraryDialog] = useState<
     | { kind: "formula"; prefill?: FormulaLibraryPrefill }
-    | { kind: "mnemonic"; prefill?: string }
+    | {
+        kind: "mnemonic";
+        prefill?: string;
+        initialView?: "manage" | "browse";
+      }
     | null
   >(null);
   const settingsRepositoryRef = useRef<AppSettingsRepository | null>(null);
@@ -117,6 +136,21 @@ export function App(): React.JSX.Element {
       },
     );
   const [records, setRecords] = useState<SolveRecord[]>([]);
+  const recentContextRepositoryRef =
+    useRef<BldRecentTrainingContextRepository | null>(null);
+  if (!recentContextRepositoryRef.current) {
+    recentContextRepositoryRef.current =
+      new BldRecentTrainingContextRepository();
+  }
+  const initialRecentContextRef = useRef<string[][] | null>(
+    recentContextRepositoryRef.current.load(),
+  );
+  const recentContextRef = useRef<string[][] | null>(
+    initialRecentContextRef.current,
+  );
+  const [recentBldContext, setRecentBldContext] = useState<string[][]>(
+    initialRecentContextRef.current ?? [],
+  );
   const [selectedRecord, setSelectedRecord] =
     useState<SolveRecord | null>(null);
   const [latestFeedbackRecordId, setLatestFeedbackRecordId] =
@@ -147,6 +181,7 @@ export function App(): React.JSX.Element {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historySummaryOpen, setHistorySummaryOpen] = useState(false);
   const [reanalyzingRecordId, setReanalyzingRecordId] =
     useState<string | null>(null);
   const [reanalysisMessage, setReanalysisMessage] =
@@ -154,7 +189,31 @@ export function App(): React.JSX.Element {
   const [controller, setController] =
     useState<SolveSessionController | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const repositoryRef = useRef<SolveRepository | null>(null);
+  const repositoryRef = useRef<LocalSolveRepository | null>(null);
+
+  const storeRecentBldContext = (
+    context: readonly (readonly string[])[],
+  ): string[][] => {
+    let saved = context.map((ids) => [...ids]);
+    try {
+      saved = recentContextRepositoryRef.current!.save(context);
+    } catch {
+      // Keep solving usable when localStorage is unavailable.
+    }
+    recentContextRef.current = saved;
+    setRecentBldContext(saved);
+    return saved;
+  };
+
+  const rememberBldRecord = (record: SolveRecord): void => {
+    if (!isBldSolveRecord(record)) {
+      return;
+    }
+    storeRecentBldContext([
+      record.bld.trainingCards?.map((card) => card.id) ?? [],
+      ...(recentContextRef.current ?? []),
+    ].slice(0, 5));
+  };
 
   useEffect(() => {
     let active = true;
@@ -189,7 +248,10 @@ export function App(): React.JSX.Element {
         formulaEntries,
         mnemonicEntries,
         knowledgeCards,
-        recentBldTrainingCardIds(records),
+        recentBldContext,
+        Date.now(),
+        solvePreferences.bldAdaptiveFormulaWeight ??
+          DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
       ),
     );
   }, [
@@ -197,8 +259,8 @@ export function App(): React.JSX.Element {
     formulaEntries,
     knowledgeCards,
     mnemonicEntries,
-    records,
-    settings,
+    recentBldContext,
+    solvePreferences.bldAdaptiveFormulaWeight,
     solvePreferences.bldRecommendationMode,
   ]);
 
@@ -214,6 +276,9 @@ export function App(): React.JSX.Element {
       .list()
       .then((savedRecords) => {
         if (active) {
+          if (recentContextRef.current === null) {
+            storeRecentBldContext(recentBldTrainingCardIds(savedRecords));
+          }
           setRecords((current) =>
             mergeRecords(current, savedRecords),
           );
@@ -258,6 +323,7 @@ export function App(): React.JSX.Element {
               setPendingSave(null);
               setHistoryError(null);
               setRecords((current) => mergeRecords(current, [record]));
+              rememberBldRecord(record);
               if (
                 currentStatus === "ready" ||
                 currentStatus === "correcting"
@@ -299,6 +365,7 @@ export function App(): React.JSX.Element {
             initialMethod: solvePreferences.method,
             initialInputMode: solvePreferences.inputMode,
             initialBldFilter: solvePreferences.bldFilter,
+            initialBldMnemonicPractice: solvePreferences.bldMnemonicPractice,
             initialBldCodeLengthLimit:
               solvePreferences.bldCodeLengthLimit,
             initialBldRecommendation: createBldRecommendationSnapshot(
@@ -307,6 +374,9 @@ export function App(): React.JSX.Element {
               mnemonicEntries,
               knowledgeCards,
               recentBldTrainingCardIds(records),
+              Date.now(),
+              solvePreferences.bldAdaptiveFormulaWeight ??
+                DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
             ),
           },
         );
@@ -346,6 +416,7 @@ export function App(): React.JSX.Element {
     try {
       await repositoryRef.current.save(pendingSave);
       setRecords((current) => mergeRecords(current, [pendingSave]));
+      rememberBldRecord(pendingSave);
       setSelectedRecord(pendingSave);
       setPendingSave(null);
     } catch (error) {
@@ -435,11 +506,7 @@ export function App(): React.JSX.Element {
     setHistoryBusy(true);
     setHistoryError(null);
     try {
-      await Promise.all(
-        groupRecords.map((record) =>
-          repositoryRef.current!.delete(record.id),
-        ),
-      );
+      await repositoryRef.current.replaceGroup(historyGroup, []);
       const clearedIds = new Set(groupRecords.map((record) => record.id));
       setRecords((current) =>
         current.filter((record) => !clearedIds.has(record.id)),
@@ -460,13 +527,98 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const exportHistoryGroup = (): void => {
+    downloadJson(
+      datedJsonFilename(`kyubic-group-${historyGroup}-records`),
+      createHistoryGroupData(historyGroup, groupRecords),
+    );
+  };
+
+  const importHistoryGroup = async (
+    value: unknown,
+  ): Promise<number | null> => {
+    if (!repositoryRef.current || historyBusy) {
+      throw new Error("记录仓库尚未准备好");
+    }
+    const parsedRecords = parseHistoryGroupData(value, historyGroup);
+    if (
+      !window.confirm(
+        `导入 ${parsedRecords.length} 条记录并覆盖第 ${historyGroup} 组？其他组不会受影响。`,
+      )
+    ) {
+      return null;
+    }
+
+    const occupiedIds = new Set(
+      records
+        .filter((record) => getSolveGroup(record) !== historyGroup)
+        .map((record) => record.id),
+    );
+    const importedIds = new Set(occupiedIds);
+    const importedRecords = parsedRecords.map((record) => {
+      let id = record.id;
+      while (importedIds.has(id)) {
+        id = globalThis.crypto.randomUUID();
+      }
+      importedIds.add(id);
+      return id === record.id ? record : { ...record, id };
+    });
+
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      await repositoryRef.current.replaceGroup(
+        historyGroup,
+        importedRecords,
+      );
+      setRecords((current) =>
+        mergeRecords(
+          current.filter(
+            (record) => getSolveGroup(record) !== historyGroup,
+          ),
+          importedRecords,
+        ),
+      );
+      setSelectedRecord((current) =>
+        current && getSolveGroup(current) === historyGroup ? null : current,
+      );
+      setPendingSave((current) =>
+        current && getSolveGroup(current) === historyGroup ? null : current,
+      );
+      setAutoReplayPending(false);
+      return importedRecords.length;
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "导入组别记录失败";
+      setHistoryError(message);
+      throw new Error(message);
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
+  const openHistorySummary = (): void => {
+    controller?.setInputSuspended(true);
+    setHistorySummaryOpen(true);
+  };
+
+  const closeHistorySummary = (): void => {
+    setHistorySummaryOpen(false);
+    controller?.setInputSuspended(false);
+  };
+
   const saveSettings = async (
     nextSettings: AppSettingsV8,
+    bldAdaptiveFormulaWeight: number,
   ): Promise<void> => {
     const saved = settingsRepositoryRef.current?.save(nextSettings);
     if (!saved) {
       throw new Error("无法保存设置");
     }
+    const savedPreferences = solvePreferenceRepositoryRef.current!.save({
+      ...solvePreferences,
+      bldAdaptiveFormulaWeight,
+    });
     controller?.setCfopCrossColors(saved.methods.cfop.crossColors);
     controller?.setBldSettings(saved.methods.bld);
     controller?.setBldRecommendation(
@@ -476,9 +628,13 @@ export function App(): React.JSX.Element {
         mnemonicEntries,
         knowledgeCards,
         recentBldTrainingCardIds(records),
+        Date.now(),
+        savedPreferences.bldAdaptiveFormulaWeight ??
+          DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
       ),
     );
     setSettings(saved);
+    setSolvePreferences(savedPreferences);
     setSelectedRecord(null);
     setAutoReplayPending(false);
     controller?.reset();
@@ -496,6 +652,142 @@ export function App(): React.JSX.Element {
     );
   };
 
+  const buildLocalDataBackup = async (): Promise<LocalDataBackupV2> => {
+    const repository = bldLibraryRepositoryRef.current!;
+    const [formulas, mnemonics, cards, allRecords] = await Promise.all([
+      repository.listFormulas(),
+      repository.listMnemonics(),
+      repository.listKnowledgeCards(),
+      repositoryRef.current!.list(),
+    ]);
+    const context = recentContextRef.current ?? recentBldTrainingCardIds(
+      allRecords,
+    );
+    if (recentContextRef.current === null) {
+      storeRecentBldContext(context);
+    }
+    const exportedAt = new Date().toISOString();
+    return createLocalDataBackup(
+      {
+        formulas,
+        mnemonics,
+        knowledgeCards: cards,
+        settings,
+        solvePreferences,
+        recentBldTrainingCardIds: context,
+        historyGroups: ([1, 2, 3, 4, 5] as const).map((group) =>
+          createHistoryGroupData(
+            group,
+            allRecords.filter((record) => getSolveGroup(record) === group),
+            exportedAt,
+          )
+        ),
+      },
+      exportedAt,
+    );
+  };
+
+  const exportLocalData = async (): Promise<void> => {
+    downloadJson(
+      datedJsonFilename("kyubic-local-backup"),
+      await buildLocalDataBackup(),
+    );
+  };
+
+  const importLocalData = async (value: unknown): Promise<boolean> => {
+    const backup = parseLocalDataBackup(value);
+    const importedRecords = backup.version === 2
+      ? backup.data.historyGroups.flatMap((group) => group.records)
+      : null;
+    if (!window.confirm(
+      importedRecords
+        ? "导入会替换当前公式、联想词、熟悉度、设置、求解偏好和第 1–5 组历史记录。继续吗？"
+        : "这是旧版备份，将替换当前公式、联想词、熟悉度、设置和求解偏好，但保留历史记录。继续吗？",
+    )) {
+      return false;
+    }
+    const libraryRepository = bldLibraryRepositoryRef.current!;
+    const [previousFormulas, previousMnemonics, previousCards] =
+      await Promise.all([
+        libraryRepository.listFormulas(),
+        libraryRepository.listMnemonics(),
+        libraryRepository.listKnowledgeCards(),
+      ]);
+    const previousRecords = await repositoryRef.current!.list();
+    const previousContext = recentContextRef.current ??
+      recentBldTrainingCardIds(previousRecords);
+    try {
+      settingsRepositoryRef.current!.save(backup.data.settings);
+      solvePreferenceRepositoryRef.current!.saveStrict(
+        backup.data.solvePreferences,
+      );
+      recentContextRepositoryRef.current!.save(
+        backup.data.recentBldTrainingCardIds,
+      );
+      await libraryRepository.replaceBackupData(
+        backup.data.formulas,
+        backup.data.mnemonics,
+        backup.data.knowledgeCards,
+      );
+      if (importedRecords) {
+        await repositoryRef.current!.replaceAll(importedRecords);
+      }
+    } catch (error) {
+      settingsRepositoryRef.current!.save(settings);
+      solvePreferenceRepositoryRef.current!.saveStrict(solvePreferences);
+      recentContextRepositoryRef.current!.save(previousContext);
+      await libraryRepository.replaceBackupData(
+        previousFormulas,
+        previousMnemonics,
+        previousCards,
+      );
+      if (importedRecords) {
+        await repositoryRef.current!.replaceAll(previousRecords);
+      }
+      throw error;
+    }
+
+    setFormulaEntries(backup.data.formulas);
+    setMnemonicEntries(backup.data.mnemonics);
+    setKnowledgeCards(backup.data.knowledgeCards);
+    setSettings(backup.data.settings);
+    setSolvePreferences(backup.data.solvePreferences);
+    storeRecentBldContext(backup.data.recentBldTrainingCardIds);
+    if (importedRecords) {
+      setRecords(mergeRecords([], importedRecords));
+      setPendingSave(null);
+    }
+    setSelectedRecord(null);
+    setAutoReplayPending(false);
+    controller?.setCfopCrossColors(
+      backup.data.settings.methods.cfop.crossColors,
+    );
+    controller?.setBldSettings(backup.data.settings.methods.bld);
+    controller?.setBldRecommendation(
+      createBldRecommendationSnapshot(
+        backup.data.solvePreferences.bldRecommendationMode,
+        backup.data.formulas,
+        backup.data.mnemonics,
+        backup.data.knowledgeCards,
+        backup.data.recentBldTrainingCardIds,
+        Date.now(),
+        backup.data.solvePreferences.bldAdaptiveFormulaWeight ??
+          DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
+      ),
+    );
+    controller?.setMethod(backup.data.solvePreferences.method);
+    controller?.setBldMnemonicPractice(backup.data.solvePreferences.bldMnemonicPractice);
+    controller?.setInputMode(backup.data.solvePreferences.inputMode);
+    if (backup.data.solvePreferences.method === "bld") {
+      controller?.setBldFilter(backup.data.solvePreferences.bldFilter);
+      controller?.setBldCodeLengthLimit(
+        backup.data.solvePreferences.bldCodeLengthLimit,
+      );
+    }
+    controller?.reset();
+    return true;
+  };
+
   const openFormulaLibrary = (prefill?: FormulaLibraryPrefill): void => {
     controller?.setInputSuspended(true);
     setLibraryDialog({ kind: "formula", prefill });
@@ -504,6 +796,11 @@ export function App(): React.JSX.Element {
   const openMnemonicLibrary = (prefill?: string): void => {
     controller?.setInputSuspended(true);
     setLibraryDialog({ kind: "mnemonic", prefill });
+  };
+
+  const browseMnemonicLibrary = (): void => {
+    controller?.setInputSuspended(true);
+    setLibraryDialog({ kind: "mnemonic", initialView: "browse" });
   };
 
   const closeLibrary = (): void => {
@@ -668,6 +965,7 @@ export function App(): React.JSX.Element {
         }}
         onDelete={(record) => void deleteRecord(record)}
         onClear={() => void clearRecords()}
+        onSummary={openHistorySummary}
         group={historyGroup}
         onGroupChange={(group) => {
           const savedGroup =
@@ -681,11 +979,22 @@ export function App(): React.JSX.Element {
           );
         }}
       />
+      {historySummaryOpen ? (
+        <HistorySummaryDialog
+          group={historyGroup}
+          records={groupRecords}
+          onCancel={closeHistorySummary}
+          onExport={exportHistoryGroup}
+          onImport={importHistoryGroup}
+        />
+      ) : null}
       <div className="main-shell">
         <SolvePage
           controller={controller}
           settings={settings}
           onSaveSettings={saveSettings}
+          onExportLocalData={exportLocalData}
+          onImportLocalData={importLocalData}
           onMethodChange={(method) =>
             saveSolvePreferences({
               method: method === "bld" ? "bld" : "cfop",
@@ -700,6 +1009,13 @@ export function App(): React.JSX.Element {
           onBldCodeLengthLimitChange={(bldCodeLengthLimit) =>
             saveSolvePreferences({ bldCodeLengthLimit })
           }
+          onBldMnemonicPracticeChange={(bldMnemonicPractice) =>
+            saveSolvePreferences({ bldMnemonicPractice })
+          }
+          bldAdaptiveFormulaWeight={
+            solvePreferences.bldAdaptiveFormulaWeight ??
+              DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT
+          }
           bldRecommendationMode={solvePreferences.bldRecommendationMode}
           onBldRecommendationModeChange={(bldRecommendationMode) =>
             saveSolvePreferences({ bldRecommendationMode })
@@ -711,6 +1027,7 @@ export function App(): React.JSX.Element {
           knowledgeCards={knowledgeCards}
           onOpenFormulaLibrary={openFormulaLibrary}
           onOpenMnemonicLibrary={openMnemonicLibrary}
+          onBrowseMnemonicLibrary={browseMnemonicLibrary}
         />
         {selectedRecord ? (
           <ReplayPage
@@ -761,6 +1078,7 @@ export function App(): React.JSX.Element {
             entries={mnemonicEntries}
             settings={settings.methods.bld}
             prefill={libraryDialog.prefill}
+            initialView={libraryDialog.initialView}
             loadError={libraryError}
             onSave={saveMnemonicEntry}
             onImport={importMnemonicEntries}

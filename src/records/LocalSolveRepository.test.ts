@@ -247,6 +247,79 @@ describe("LocalSolveRepository", () => {
     ]);
   });
 
+  it("replaces one group without changing records in other groups", async () => {
+    const factory = new IDBFactory();
+    const repository = new LocalSolveRepository(
+      factory,
+      "replace-group-records",
+    );
+    await repository.save({
+      ...record("keep", "2026-07-29T01:00:00.000Z"),
+      group: 1,
+    });
+    await repository.save({
+      ...record("old", "2026-07-29T02:00:00.000Z"),
+      group: 2,
+    });
+
+    await repository.replaceGroup(2, [
+      record("new", "2026-07-29T03:00:00.000Z"),
+    ]);
+
+    expect(await repository.list()).toMatchObject([
+      { id: "new", group: 2 },
+      { id: "keep", group: 1 },
+    ]);
+  });
+
+  it("rejects an imported id collision without deleting the target group", async () => {
+    const factory = new IDBFactory();
+    const repository = new LocalSolveRepository(
+      factory,
+      "replace-group-collision",
+    );
+    await repository.save({
+      ...record("shared", "2026-07-29T01:00:00.000Z"),
+      group: 1,
+    });
+    await repository.save({
+      ...record("old", "2026-07-29T02:00:00.000Z"),
+      group: 2,
+    });
+
+    await expect(
+      repository.replaceGroup(2, [
+        record("shared", "2026-07-29T03:00:00.000Z"),
+      ]),
+    ).rejects.toThrow("与其他组冲突");
+    expect((await repository.list()).map((item) => item.id)).toEqual([
+      "old",
+      "shared",
+    ]);
+  });
+
+  it("atomically replaces all five groups", async () => {
+    const factory = new IDBFactory();
+    const repository = new LocalSolveRepository(
+      factory,
+      "replace-all-records",
+    );
+    await repository.save({
+      ...record("old", "2026-07-29T01:00:00.000Z"),
+      group: 1,
+    });
+
+    await repository.replaceAll([
+      { ...record("group-2", "2026-07-29T02:00:00.000Z"), group: 2 },
+      { ...record("group-5", "2026-07-29T05:00:00.000Z"), group: 5 },
+    ]);
+
+    expect(await repository.list()).toMatchObject([
+      { id: "group-5", group: 5 },
+      { id: "group-2", group: 2 },
+    ]);
+  });
+
   it("clears every persisted record", async () => {
     const factory = new IDBFactory();
     const repository = new LocalSolveRepository(

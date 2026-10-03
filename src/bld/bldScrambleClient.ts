@@ -1,5 +1,6 @@
 import type {
   BldCodeLengthLimit,
+  BldMnemonicPracticeFilter,
   BldScrambleFilter,
   BldScrambleGenerator,
   BldSettingsV3,
@@ -60,6 +61,7 @@ export class BldScrambleClient implements BldScrambleGenerator {
     settings: BldSettingsV3,
     options: {
       codeLengthLimit: BldCodeLengthLimit;
+      mnemonicPractice?: BldMnemonicPracticeFilter;
       recommendation: BldRecommendationSnapshot | null;
     } = { codeLengthLimit: 13, recommendation: null },
   ): Promise<GeneratedBldScramble> {
@@ -68,6 +70,7 @@ export class BldScrambleClient implements BldScrambleGenerator {
       jobId,
       filter,
       codeLengthLimit: options.codeLengthLimit,
+      mnemonicPractice: options.mnemonicPractice && structuredClone(options.mnemonicPractice),
       settings: structuredClone(settings),
       recommendation: options.recommendation && (
           options.recommendation.formulaEnabled ||

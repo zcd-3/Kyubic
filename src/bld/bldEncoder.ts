@@ -55,11 +55,11 @@ export const DEFAULT_CORNER_LETTERS: Readonly<
   DBR: "R", BRD: "T", RDB: "S",
 };
 
-const EDGE_BREAK_PRIORITY = [
+export const EDGE_BREAK_PRIORITY = [
   "UR", "UF", "UL", "UB", "DR", "DF",
   "DL", "DB", "FR", "FL", "BL", "BR",
 ] as const;
-const CORNER_BREAK_PRIORITY = [
+export const CORNER_BREAK_PRIORITY = [
   "UFR", "ULF", "UBL", "URB",
   "DRF", "DFL", "DLB", "DBR",
 ] as const;
@@ -112,6 +112,13 @@ export function getEdgeBufferPosition(buffer: EdgeBufferSticker): number {
 
 export function getCornerBufferPosition(buffer: CornerBufferSticker): number {
   return stickerPosition(buffer, CORNER_NAMES).position;
+}
+
+export function getBldStickerPosition(sticker: string): {
+  position: number;
+  stickerIndex: number;
+} {
+  return stickerPosition(sticker, sticker.length === 2 ? EDGE_NAMES : CORNER_NAMES);
 }
 
 function orbitTargets(

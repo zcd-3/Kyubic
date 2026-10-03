@@ -24,6 +24,9 @@ const CORNER_FG =
   "R' U' L U R U R' D R U' R' D' U' L' U R";
 const CORNER_GQ =
   "U D R' F' R U R' D R U' R' D' F R D' U'";
+const CORNER_KG =
+  "U R' D R D' R' D R U' R' D' R D R' D' R";
+const CORNER_GZ = `D2 ${CORNER_GQ} D2`;
 const PARITY =
   "R U R' U' R' F R2 U' R' U' R U R' F'";
 const EDGE_FLIP =
@@ -80,6 +83,10 @@ const REPORTED_SMALL_CYCLE_SCRAMBLE =
   "F2 L2 B2 L' F2 L B2 L' F2 L' F2";
 const REPORTED_SMALL_CYCLE_SOLUTION =
   "D R' D' R U R' D R U' D' D' R F' D R' U' R D' R' U R F R' D";
+const REPORTED_SPLIT_MNEMONIC_SCRAMBLE =
+  "F' U2 R D2 R L2 B F2 L' F2 B2 D2 L' U2 L' B2 R B2";
+const REPORTED_SPLIT_MNEMONIC_SOLUTION =
+  "R' U2 R' D' R U U R' D R R R R D R' U2 R D' R' U U R' D' U' R D R' U R D' R' D D R' B R U R' D' R U' R' D B' R D' R' D' R U R' D R U' U R' D R U' R' D' R";
 
 function tokens(alg: string): string[] {
   return alg.split(/\s+/).filter(Boolean);
@@ -322,6 +329,49 @@ describe("BLD progress analyzer", () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it("keeps a zero-progress corner twist in a KZ to KG plus GZ split", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const settings = structuredClone(DEFAULT_BLD_SETTINGS);
+    [settings.letters.corners.RBU, settings.letters.corners.RUF] =
+      [settings.letters.corners.RUF, settings.letters.corners.RBU];
+    const solution = `${CORNER_KG} ${CORNER_GZ}`;
+    const moves = timedMoves(solution);
+    const initial = solved.applyAlg(
+      calculateCorrection(tokens(solution)).join(" "),
+    );
+    const afterKg = initial.applyAlg(CORNER_KG);
+
+    expect(encodeBldState(initial, settings).corners.join("")).toBe("KZ");
+    expect(encodeBldState(afterKg, settings).corners.join("")).toBe("GZ");
+    expect(restoredCubies(initial, afterKg)).toBe(0);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings,
+    });
+
+    expect(result.detectedSteps.map((step) => step.label)).toEqual([
+      "角KG",
+      "角GZ",
+    ]);
+    expect(result.detectedSteps.map((step) => step.endMoveIndex)).toEqual([
+      tokens(CORNER_KG).length - 1,
+      tokens(solution).length - 1,
+    ]);
+    expect(result.progress.units.map((unit) => unit.label)).toEqual([
+      "角KG",
+      "角GZ",
+    ]);
+    expect(result.progress.mnemonicUnits?.map((unit) => unit.label))
+      .toEqual(["角KZ"]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it("keeps a multi-pair small cycle in the implicit mnemonic chain", async () => {
     const kpuzzle = await puzzles["3x3x3"].kpuzzle();
     const solved = kpuzzle.defaultPattern();
@@ -355,6 +405,47 @@ describe("BLD progress analyzer", () => {
       source: "player",
       stepId: undefined,
     }]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("keeps confirmed split cycles intact in the implicit mnemonic chain", async () => {
+    const kpuzzle = await puzzles["3x3x3"].kpuzzle();
+    const solved = kpuzzle.defaultPattern();
+    const initial = solved.applyAlg(REPORTED_SPLIT_MNEMONIC_SCRAMBLE);
+    const moves = timedMoves(REPORTED_SPLIT_MNEMONIC_SOLUTION);
+
+    expect(
+      initial
+        .applyAlg(REPORTED_SPLIT_MNEMONIC_SOLUTION)
+        .experimentalIsSolved({
+          ignorePuzzleOrientation: true,
+          ignoreCenterOrientation: true,
+        }),
+    ).toBe(true);
+
+    const result = analyzeBldProgress({
+      initialState: initial,
+      solvedState: solved,
+      moves,
+      durationMs: moves.at(-1)!.tMs,
+      outcome: "completed",
+      settings: DEFAULT_BLD_SETTINGS,
+    });
+
+    expect(result.progress.units.map((unit) => unit.label)).toEqual([
+      "角FG",
+      "角BG",
+      "角GP",
+      "角RG",
+      "角GZ",
+      "角MG",
+    ]);
+    expect(result.progress.mnemonicUnits?.map((unit) => unit.label)).toEqual([
+      "角FG",
+      "角BP",
+      "角RZ",
+      "角MG",
+    ]);
     expect(result.diagnostics).toEqual([]);
   });
 

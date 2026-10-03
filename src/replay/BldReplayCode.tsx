@@ -110,10 +110,6 @@ export function BldReplayCode({
             placeholder="没有记录到复原动作"
           />
         </label>
-        <div className="bld-code-legend" aria-label="复原 code 图例">
-          <span className="is-player">绿色：玩家已完成</span>
-          <span className="is-inferred">黄色：DNF 后推导补全</span>
-        </div>
       </div>
     </section>
   );

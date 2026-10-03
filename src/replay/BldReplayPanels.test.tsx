@@ -125,6 +125,8 @@ describe("BLD replay panels", () => {
     expect(html).toContain("玩家复原序列");
     expect(html).toContain("readOnly");
     expect(html).toContain("R&#x27;");
+    expect(html).not.toContain("绿色：玩家已完成");
+    expect(html).not.toContain("黄色：DNF 后推导补全");
   });
 
   it("shows the persisted completion time for a BLD record", () => {
@@ -169,6 +171,7 @@ describe("BLD replay panels", () => {
 
   it("shows DNF feedback only for the newly completed replay under actual code", () => {
     const record = bldRecord();
+    record.bld.trainingCards![0].hasMaterial = true;
     const html = renderToStaticMarkup(
       <ReplayPage
         record={record}
@@ -176,6 +179,8 @@ describe("BLD replay panels", () => {
         onClose={() => {}}
         showKnowledgeFeedback
         knowledgeIssues={[]}
+        onOpenFormulaLibrary={() => {}}
+        onOpenMnemonicLibrary={() => {}}
         onKnowledgeIssuesChange={() => {}}
       />,
     );
@@ -183,6 +188,10 @@ describe("BLD replay panels", () => {
     expect(html).toContain('aria-label="本局反馈"');
     expect(html).toContain(">联想</span>");
     expect(html).toContain(">公式</span>");
+    expect(html).not.toContain("已收录");
+    expect(html).not.toContain("未填写内容");
+    expect(html).not.toContain('aria-label="新增联想 VH"');
+    expect(html).toContain('aria-label="新增公式 VH"');
     expect(html).not.toContain("其他或不确定");
     expect(html).toContain("补充错误公式");
     expect(html.indexOf('aria-label="本局反馈"')).toBeGreaterThan(
@@ -200,6 +209,34 @@ describe("BLD replay panels", () => {
       />,
     );
     expect(historyHtml).not.toContain('aria-label="本局反馈"');
+  });
+
+  it("shows mnemonic material when hovering its feedback code", () => {
+    const record = bldRecord();
+    record.bld.trainingCards![0] = {
+      id: "mnemonic:AB",
+      itemType: "mnemonic",
+      itemKey: "AB",
+      displayCode: "AB",
+      hasMaterial: true,
+    };
+    const settings = structuredClone(DEFAULT_APP_SETTINGS);
+    settings.display.bldCodeHover.mnemonicEnabled = true;
+    const html = renderToStaticMarkup(
+      <ReplayPage
+        record={record}
+        settings={settings}
+        onClose={() => {}}
+        showKnowledgeFeedback
+        mnemonics={[{ version: 2, code: "AB", word: "苹果" }]}
+        knowledgeIssues={[]}
+        onKnowledgeIssuesChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('class="bld-code-token has-tooltip"');
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain("联想词：苹果");
   });
 
   it("opens completed feedback immediately without an extra click", () => {

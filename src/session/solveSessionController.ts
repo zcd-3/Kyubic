@@ -20,6 +20,7 @@ import { encodeBldScramble } from "../bld/bldEncoder";
 import { analyzeBldProgress } from "../bld/bldProgressAnalyzer";
 import type {
   BldCodeLengthLimit,
+  BldMnemonicPracticeFilter,
   BldScrambleFilter,
   BldScrambleGenerator,
   BldSettingsV3,
@@ -32,6 +33,7 @@ import type {
 import { getBldRecommendationTrainingCards } from "../bld/bldRecommendation";
 import type { BldTrainingCard } from "../bld/bldTrainingCards";
 import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
+import { normalizeBldMnemonicPractice } from "../bld/bldMnemonicPractice";
 import { resolveFixedOrientation } from "../orientation/fixedOrientation";
 import {
   calculateCorrection,
@@ -81,6 +83,7 @@ export interface SolveSessionController {
   setBldRecommendation(recommendation: BldRecommendationSnapshot | null): void;
   setBldFilter(filter: BldScrambleFilter): void;
   setBldCodeLengthLimit(limit: BldCodeLengthLimit): void;
+  setBldMnemonicPractice(filter: BldMnemonicPracticeFilter | undefined): void;
   setRecordGroup(group: SolveGroup): void;
   setInputSuspended(suspended: boolean): void;
   setInputMode(mode: InputMode): void;
@@ -120,6 +123,7 @@ export interface SolveSessionControllerOptions {
   initialInputMode?: InputMode;
   initialBldFilter?: BldScrambleFilter;
   initialBldCodeLengthLimit?: BldCodeLengthLimit;
+  initialBldMnemonicPractice?: BldMnemonicPracticeFilter;
   initialBldRecommendation?: BldRecommendationSnapshot | null;
 }
 
@@ -138,6 +142,7 @@ export function createSolveSessionController(
     method: options.initialMethod ?? state.method,
     inputMode: options.initialInputMode ?? state.inputMode,
     bldFilter: options.initialBldFilter ?? state.bldFilter,
+    bldMnemonicPractice: normalizeBldMnemonicPractice(options.initialBldMnemonicPractice),
     bldCodeLengthLimit:
       options.initialBldCodeLengthLimit ?? state.bldCodeLengthLimit,
   };
@@ -260,6 +265,7 @@ export function createSolveSessionController(
       method: state.method,
       bldFilter: state.bldFilter,
       bldCodeLengthLimit: state.bldCodeLengthLimit,
+      bldMnemonicPractice: state.bldMnemonicPractice,
       inputMode: state.inputMode,
       bluetoothConnectionState: state.bluetoothConnectionState,
       connectedDevice: state.connectedDevice,
@@ -328,6 +334,15 @@ export function createSolveSessionController(
       return;
     }
     state = { ...state, bldCodeLengthLimit: limit };
+    emit();
+  }
+
+  function setBldMnemonicPractice(filter: BldMnemonicPracticeFilter | undefined): void {
+    const normalized = normalizeBldMnemonicPractice(filter);
+    if (filter && !normalized) {
+      throw new Error("棱、角至少各选择一个首字母");
+    }
+    state = { ...state, bldMnemonicPractice: normalized };
     emit();
   }
 
@@ -505,6 +520,7 @@ export function createSolveSessionController(
             pendingBldSettings,
             {
               codeLengthLimit: state.bldCodeLengthLimit,
+              ...(state.bldMnemonicPractice ? { mnemonicPractice: structuredClone(state.bldMnemonicPractice) } : {}),
               recommendation,
             },
           )
@@ -535,6 +551,7 @@ export function createSolveSessionController(
         if (
           state.method === "bld" &&
           state.bldCodeLengthLimit < 13 &&
+          !state.bldMnemonicPractice &&
           options.bldScrambleGenerator
         ) {
           state = { ...state, bldCodeLengthLimit: 13 };
@@ -1175,6 +1192,7 @@ export function createSolveSessionController(
     setBldRecommendation,
     setBldFilter,
     setBldCodeLengthLimit,
+    setBldMnemonicPractice,
     setRecordGroup,
     setInputSuspended,
     setInputMode,

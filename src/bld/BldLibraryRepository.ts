@@ -114,6 +114,57 @@ export class BldLibraryRepository {
     await completion;
   }
 
+  async replaceBackupData(
+    formulas: readonly FormulaEntryV1[],
+    mnemonics: readonly MnemonicEntryV2[],
+    cards: readonly BldKnowledgeCardV1[],
+  ): Promise<void> {
+    const normalizedFormulas = formulas.map(normalizeFormulaEntry);
+    const normalizedMnemonics = mnemonics.map(normalizeMnemonicEntry);
+    const normalizedCards = cards.map(normalizeBldKnowledgeCard);
+    if (
+      normalizedFormulas.some((entry) => entry === null) ||
+      normalizedMnemonics.some((entry) => entry === null) ||
+      normalizedCards.some((card) => card === null)
+    ) {
+      throw new Error("备份中的 BLD 数据无效");
+    }
+    const preparedFormulas = normalizedFormulas as FormulaEntryV1[];
+    const preparedMnemonics = normalizedMnemonics as MnemonicEntryV2[];
+    const preparedCards = normalizedCards as BldKnowledgeCardV1[];
+    if (
+      new Set(preparedFormulas.map(formulaKey)).size !== preparedFormulas.length ||
+      new Set(preparedMnemonics.map((entry) => entry.code)).size !==
+        preparedMnemonics.length ||
+      new Set(preparedCards.map((card) => card.id)).size !== preparedCards.length
+    ) {
+      throw new Error("备份中的 BLD 数据包含重复项");
+    }
+
+    const database = await this.openDatabase();
+    const transaction = database.transaction(
+      [BLD_FORMULA_STORE, BLD_MNEMONIC_STORE, BLD_KNOWLEDGE_CARD_STORE],
+      "readwrite",
+    );
+    const completion = transactionComplete(transaction);
+    const formulaStore = transaction.objectStore(BLD_FORMULA_STORE);
+    const mnemonicStore = transaction.objectStore(BLD_MNEMONIC_STORE);
+    const cardStore = transaction.objectStore(BLD_KNOWLEDGE_CARD_STORE);
+    formulaStore.clear();
+    mnemonicStore.clear();
+    cardStore.clear();
+    for (const entry of preparedFormulas) {
+      formulaStore.put(structuredClone(entry), formulaKey(entry));
+    }
+    for (const entry of preparedMnemonics) {
+      mnemonicStore.put(structuredClone(entry), entry.code);
+    }
+    for (const card of preparedCards) {
+      cardStore.put(structuredClone(card), card.id);
+    }
+    await completion;
+  }
+
   async saveFormula(
     entry: FormulaEntryV1,
     previousKey?: string,

@@ -2,10 +2,14 @@ import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import {
   BLD_CODE_LENGTH_LIMITS,
+  BLD_EXACT_CODE_LENGTH_MAXIMUM,
   type BldCodeLengthLimit,
+  type BldMnemonicPracticeFilter,
   type BldRecommendationMode,
   type BldScrambleFilter,
 } from "../bld/bldTypes";
+import { normalizeBldMnemonicPractice } from "../bld/bldMnemonicPractice";
+import { DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT } from "../bld/bldRecommendation";
 
 export const SOLVE_PREFERENCE_STORAGE_KEY =
   "cube-pulse.solve-preferences.v3";
@@ -21,6 +25,8 @@ export interface SolvePreferencesV3 {
   bldFilter: BldScrambleFilter;
   bldCodeLengthLimit: BldCodeLengthLimit;
   bldRecommendationMode: BldRecommendationMode;
+  bldAdaptiveFormulaWeight?: number;
+  bldMnemonicPractice?: BldMnemonicPracticeFilter;
 }
 
 export const DEFAULT_SOLVE_PREFERENCES: SolvePreferencesV3 = {
@@ -42,7 +48,7 @@ function browserStorage(): SolvePreferenceStorage | null {
   }
 }
 
-function normalizeSolvePreferences(
+export function normalizeSolvePreferences(
   value: unknown,
   legacyRecommendationMode: BldRecommendationMode,
 ): SolvePreferencesV3 {
@@ -53,8 +59,32 @@ function normalizeSolvePreferences(
   const storedCodeLength = (candidate as {
     bldCodeLengthLimit?: unknown;
   }).bldCodeLengthLimit;
+  const bldMnemonicPractice = normalizeBldMnemonicPractice(candidate.bldMnemonicPractice);
+  const bldAdaptiveFormulaWeight =
+    typeof candidate.bldAdaptiveFormulaWeight === "number" &&
+      Number.isInteger(candidate.bldAdaptiveFormulaWeight) &&
+      candidate.bldAdaptiveFormulaWeight >= 0 &&
+      candidate.bldAdaptiveFormulaWeight <= 100
+      ? candidate.bldAdaptiveFormulaWeight
+      : DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT;
+  const bldFilter =
+    candidate.bldFilter === "edges-solved" ||
+      candidate.bldFilter === "corners-solved"
+      ? candidate.bldFilter
+      : DEFAULT_SOLVE_PREFERENCES.bldFilter;
+  const storedLimit = storedCodeLength === 0
+    ? 13
+    : BLD_CODE_LENGTH_LIMITS.includes(
+      storedCodeLength as (typeof BLD_CODE_LENGTH_LIMITS)[number],
+    )
+      ? storedCodeLength as BldCodeLengthLimit
+      : DEFAULT_SOLVE_PREFERENCES.bldCodeLengthLimit;
   return {
     version: 3,
+    ...(bldMnemonicPractice ? { bldMnemonicPractice } : {}),
+    ...(bldAdaptiveFormulaWeight !== DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT
+      ? { bldAdaptiveFormulaWeight }
+      : {}),
     method:
       candidate.method === "bld" || candidate.method === "cfop"
         ? candidate.method
@@ -64,18 +94,10 @@ function normalizeSolvePreferences(
       candidate.inputMode === "keyboard"
         ? candidate.inputMode
         : DEFAULT_SOLVE_PREFERENCES.inputMode,
-    bldFilter:
-      candidate.bldFilter === "edges-solved" ||
-      candidate.bldFilter === "corners-solved"
-        ? candidate.bldFilter
-        : DEFAULT_SOLVE_PREFERENCES.bldFilter,
-    bldCodeLengthLimit: storedCodeLength === 0
-      ? 13
-      : BLD_CODE_LENGTH_LIMITS.includes(
-        storedCodeLength as (typeof BLD_CODE_LENGTH_LIMITS)[number],
-      )
-        ? storedCodeLength as BldCodeLengthLimit
-        : DEFAULT_SOLVE_PREFERENCES.bldCodeLengthLimit,
+    bldFilter,
+    bldCodeLengthLimit: bldMnemonicPractice
+      ? Math.min(storedLimit, BLD_EXACT_CODE_LENGTH_MAXIMUM[bldFilter]) as BldCodeLengthLimit
+      : storedLimit,
     bldRecommendationMode:
       candidate.bldRecommendationMode === "adaptive" ||
         candidate.bldRecommendationMode === "random"
@@ -134,6 +156,21 @@ export class SolvePreferenceRepository {
     } catch {
       // Keep selectors usable when browser storage is unavailable.
     }
+    return { ...normalized };
+  }
+
+  saveStrict(preferences: SolvePreferencesV3): SolvePreferencesV3 {
+    const normalized = normalizeSolvePreferences(
+      preferences,
+      preferences.bldRecommendationMode,
+    );
+    if (!this.storage) {
+      throw new Error("当前浏览器无法保存求解偏好");
+    }
+    this.storage.setItem(
+      SOLVE_PREFERENCE_STORAGE_KEY,
+      JSON.stringify(normalized),
+    );
     return { ...normalized };
   }
 }

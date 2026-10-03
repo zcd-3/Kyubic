@@ -42,6 +42,7 @@ export function MnemonicLibraryDialog({
   entries,
   settings,
   prefill,
+  initialView = "manage",
   loadError,
   onSave,
   onImport,
@@ -51,6 +52,7 @@ export function MnemonicLibraryDialog({
   entries: readonly MnemonicEntryV2[];
   settings: BldSettings;
   prefill?: string;
+  initialView?: "manage" | "browse";
   loadError?: string | null;
   onSave(entry: MnemonicEntryV2, previousKey?: string): Promise<void>;
   onImport(entries: MnemonicEntryV2[]): Promise<void>;
@@ -68,9 +70,13 @@ export function MnemonicLibraryDialog({
   const [queryCode, setQueryCode] = useState(prefill ?? "");
   const [message, setMessage] = useState<string | null>(loadError ?? null);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"manage" | "browse">("manage");
-  const [browseDraft, setBrowseDraft] = useState<Record<string, MnemonicDraft>>({});
-  const [browseSnapshot, setBrowseSnapshot] = useState<Record<string, MnemonicDraft>>({});
+  const [view, setView] = useState<"manage" | "browse">(initialView);
+  const [browseDraft, setBrowseDraft] = useState<Record<string, MnemonicDraft>>(
+    () => draftsFromEntries(entries),
+  );
+  const [browseSnapshot, setBrowseSnapshot] = useState<Record<string, MnemonicDraft>>(
+    () => draftsFromEntries(entries),
+  );
   const entryByCode = useMemo(
     () => new Map(entries.map((entry) => [entry.code, entry])),
     [entries],
@@ -130,14 +136,6 @@ export function MnemonicLibraryDialog({
     if (view !== "browse" || confirmDiscard()) {
       onCancel();
     }
-  };
-
-  const openBrowse = (): void => {
-    const drafts = draftsFromEntries(entries);
-    setBrowseDraft(drafts);
-    setBrowseSnapshot(drafts);
-    setMessage(null);
-    setView("browse");
   };
 
   const updateBrowseDraft = (
@@ -329,7 +327,6 @@ export function MnemonicLibraryDialog({
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void importFile(file); }} />
               <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>导入</button>
               <button type="button" disabled={busy} onClick={() => downloadJson(datedJsonFilename("kyubic-bld-mnemonics"), { schema: "kyubic.bld-mnemonics", version: 2, items: [...entries] } satisfies MnemonicExportV2)}>导出</button>
-              <button type="button" onClick={openBrowse}>浏览</button>
             </>
           ) : (
             <>

@@ -1,5 +1,6 @@
 import type {
   BldCodeLengthLimit,
+  BldMnemonicPracticeFilter,
   BldScrambleFilter,
   BldSettingsV3,
   GeneratedBldScramble,
@@ -13,6 +14,7 @@ export interface BldGeneratorRequest {
   jobId: number;
   filter: BldScrambleFilter;
   codeLengthLimit: BldCodeLengthLimit;
+  mnemonicPractice?: BldMnemonicPracticeFilter;
   settings: BldSettingsV3;
   recommendation: BldRecommendationSnapshot | null;
   training: BldTrainingMaterialSnapshot | null;

@@ -187,6 +187,39 @@ describe("BLD recommended code visibility", () => {
     expect(html).not.toContain("不超过 14");
   });
 
+  it("renders exact BLD length while mnemonic-head practice is enabled", () => {
+    const session = bldSession();
+    session.bldMnemonicPractice = { edges: ["G"], corners: ["A"] };
+    const html = renderToStaticMarkup(
+      <SolvePage
+        controller={{ getState: () => session } as SolveSessionController}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onSaveSettings={async () => {}}
+      />,
+    );
+
+    expect(html).toContain("code 长度 =");
+    expect(html).toContain('<option value="13" selected="">13</option>');
+    expect(html).not.toContain("13（不限制）");
+  });
+
+  it("limits corner-only exact practice to length 5", () => {
+    const session = bldSession();
+    session.bldFilter = "edges-solved";
+    session.bldCodeLengthLimit = 5;
+    session.bldMnemonicPractice = { edges: ["G"], corners: ["A"] };
+    const html = renderToStaticMarkup(
+      <SolvePage
+        controller={{ getState: () => session } as SolveSessionController}
+        settings={structuredClone(DEFAULT_APP_SETTINGS)}
+        onSaveSettings={async () => {}}
+      />,
+    );
+
+    expect(html).toContain('<option value="5" selected="">5</option>');
+    expect(html).not.toContain('<option value="6"');
+  });
+
   it("shows Manual only when enabled and keeps libraries between Reset and Settings", () => {
     const session = bldSession();
     const controller = {
@@ -210,10 +243,13 @@ describe("BLD recommended code visibility", () => {
     const reset = html.indexOf('class="reset-button"');
     const formulas = html.indexOf(">公式库</button>");
     const mnemonics = html.indexOf(">联想词库</button>");
+    const mnemonicBrowser = html.indexOf('aria-label="浏览联想词库"');
     const settings = html.indexOf('class="toolbar-button settings-button"');
     expect(reset).toBeLessThan(formulas);
     expect(formulas).toBeLessThan(mnemonics);
-    expect(mnemonics).toBeLessThan(settings);
+    expect(mnemonics).toBeLessThan(mnemonicBrowser);
+    expect(mnemonicBrowser).toBeLessThan(settings);
+    expect(html.slice(mnemonicBrowser, settings)).toContain("<svg");
   });
 
   it("renders all edge and corner letter inputs with Save disabled", () => {

@@ -14,8 +14,32 @@ import {
   LibraryCompletionProgress,
 } from "./LibraryBrowseTable";
 import { MnemonicLibraryDialog } from "./MnemonicLibraryDialog";
+import { BldMnemonicPracticeDialog } from "./BldMnemonicPracticeDialog";
 
 describe("BLD library dialogs", () => {
+  it("exposes an explicit mnemonic-head practice switch", () => {
+    const disabled = renderToStaticMarkup(
+      <BldMnemonicPracticeDialog
+        settings={DEFAULT_BLD_SETTINGS}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const enabled = renderToStaticMarkup(
+      <BldMnemonicPracticeDialog
+        settings={DEFAULT_BLD_SETTINGS}
+        selection={{ edges: ["G"], corners: ["A"] }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(disabled).toContain("启用编码头筛选");
+    expect(disabled).not.toContain('type="checkbox" checked=""');
+    expect(enabled).toContain('type="checkbox" checked=""');
+    expect(enabled).toContain("按当前长度构造等长 code");
+  });
+
   it("uses active edge and corner letters and excludes diagonal codes", () => {
     const edgeLetters = getBldLibraryLetters("edge", DEFAULT_BLD_SETTINGS);
     const cornerLetters = getBldLibraryLetters("corner", DEFAULT_BLD_SETTINGS);
@@ -182,5 +206,24 @@ describe("BLD library dialogs", () => {
     expect(html).toContain("首字拼音");
     expect(html).toContain("cè");
     expect(html).not.toContain(">查询</button>");
+    expect(html).not.toContain(">浏览</button>");
+  });
+
+  it("opens the mnemonic browser directly from the top-level shortcut", () => {
+    const html = renderToStaticMarkup(
+      <MnemonicLibraryDialog
+        entries={[]}
+        settings={DEFAULT_BLD_SETTINGS}
+        initialView="browse"
+        onSave={vi.fn()}
+        onImport={vi.fn()}
+        onReplace={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain("联想词一览");
+    expect(html).toContain(">返回</button>");
+    expect(html).not.toContain(">浏览</button>");
   });
 });

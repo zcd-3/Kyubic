@@ -3,10 +3,11 @@ import {
   getCornerBufferPosition,
   getEdgeBufferPosition,
 } from "./bldEncoder";
-import type {
-  BldCodeLengthLimit,
-  BldScrambleFilter,
-  BldSettings,
+import {
+  getBldTargetCodeLength,
+  type BldCodeLengthLimit,
+  type BldScrambleFilter,
+  type BldSettings,
 } from "./bldTypes";
 
 type Parity = 0 | 1;
@@ -101,14 +102,11 @@ function enumerateOrbitShapes(size: number, orientationBase: number): OrbitShape
 const CORNER_SHAPES = enumerateOrbitShapes(8, 3);
 const EDGE_SHAPES = enumerateOrbitShapes(12, 2);
 
-function codeUnits(targetCount: number): number {
-  return Math.ceil(targetCount / 2);
-}
-
 function chooseShapePair(
   filter: BldScrambleFilter,
   limit: BldCodeLengthLimit,
   random: () => number,
+  exact: boolean,
 ): ShapePair {
   const pairs: ShapePair[] = [];
   let totalWeight = 0;
@@ -120,12 +118,14 @@ function chooseShapePair(
       if (filter === "edges-solved" && edges.targetCount !== 0) {
         continue;
       }
-      const length = codeUnits(corners.targetCount) +
-        codeUnits(edges.targetCount);
+      const length = getBldTargetCodeLength(
+        edges.targetCount,
+        corners.targetCount,
+      );
       if (
         corners.parity !== edges.parity ||
         length === 0 ||
-        length > limit
+        (exact ? length !== limit : length > limit)
       ) {
         continue;
       }
@@ -135,7 +135,11 @@ function chooseShapePair(
     }
   }
   if (pairs.length === 0) {
-    throw new Error(`不存在 code 长度不超过 ${limit} 的合法盲拧状态`);
+    throw new Error(
+      exact
+        ? `不存在 code 长度等于 ${limit} 的合法盲拧状态`
+        : `不存在 code 长度不超过 ${limit} 的合法盲拧状态`,
+    );
   }
   let selected = random() * totalWeight;
   for (const pair of pairs) {
@@ -151,6 +155,76 @@ function shuffle(values: number[], random: () => number): void {
   for (let index = values.length - 1; index > 0; index -= 1) {
     const other = Math.floor(random() * (index + 1));
     [values[index], values[other]] = [values[other], values[index]];
+  }
+}
+
+function permutationParity(pieces: readonly number[]): Parity {
+  let inversions = 0;
+  for (let left = 0; left < pieces.length; left += 1) {
+    for (let right = left + 1; right < pieces.length; right += 1) {
+      if (pieces[left] > pieces[right]) {
+        inversions += 1;
+      }
+    }
+  }
+  return (inversions & 1) as Parity;
+}
+
+function buildRandomOrbitState(
+  size: number,
+  orientationBase: number,
+  random: () => number,
+): OrbitState {
+  const pieces = Array.from({ length: size }, (_, index) => index);
+  const orientation = Array<number>(size).fill(0);
+  shuffle(pieces, random);
+  let orientationSum = 0;
+  for (let index = 0; index < size - 1; index += 1) {
+    orientation[index] = Math.floor(random() * orientationBase);
+    orientationSum += orientation[index];
+  }
+  orientation[size - 1] =
+    (orientationBase - orientationSum % orientationBase) % orientationBase;
+  return { pieces, orientation };
+}
+
+function solvedOrbitState(size: number): OrbitState {
+  return {
+    pieces: Array.from({ length: size }, (_, index) => index),
+    orientation: Array<number>(size).fill(0),
+  };
+}
+
+function isSolvedOrbit(state: OrbitState): boolean {
+  return state.pieces.every((piece, position) => piece === position) &&
+    state.orientation.every((value) => value === 0);
+}
+
+export function createUnrestrictedBldState(
+  kpuzzle: KPuzzle,
+  filter: BldScrambleFilter,
+  random: () => number,
+): KPattern {
+  while (true) {
+    const corners = filter === "corners-solved"
+      ? solvedOrbitState(8)
+      : buildRandomOrbitState(8, 3, random);
+    const edges = filter === "edges-solved"
+      ? solvedOrbitState(12)
+      : buildRandomOrbitState(12, 2, random);
+    if (permutationParity(corners.pieces) !== permutationParity(edges.pieces)) {
+      const pieces = filter === "edges-solved" ? corners.pieces : edges.pieces;
+      [pieces[0], pieces[1]] = [pieces[1], pieces[0]];
+    }
+    if (isSolvedOrbit(corners) && isSolvedOrbit(edges)) {
+      continue;
+    }
+    const data = structuredClone(
+      kpuzzle.defaultPattern().patternData,
+    ) as KPatternData;
+    data.CORNERS = corners;
+    data.EDGES = edges;
+    return new KPattern(kpuzzle, data);
   }
 }
 
@@ -210,7 +284,28 @@ export function createConstrainedBldState(
   limit: BldCodeLengthLimit,
   random: () => number = Math.random,
 ): KPattern {
-  const pair = chooseShapePair(filter, limit, random);
+  return createBldState(kpuzzle, filter, settings, limit, random, false);
+}
+
+export function createExactBldState(
+  kpuzzle: KPuzzle,
+  filter: BldScrambleFilter,
+  settings: BldSettings,
+  length: BldCodeLengthLimit,
+  random: () => number = Math.random,
+): KPattern {
+  return createBldState(kpuzzle, filter, settings, length, random, true);
+}
+
+function createBldState(
+  kpuzzle: KPuzzle,
+  filter: BldScrambleFilter,
+  settings: BldSettings,
+  length: BldCodeLengthLimit,
+  random: () => number,
+  exact: boolean,
+): KPattern {
+  const pair = chooseShapePair(filter, length, random, exact);
   const data = structuredClone(
     kpuzzle.defaultPattern().patternData,
   ) as KPatternData;

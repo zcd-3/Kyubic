@@ -18,6 +18,13 @@ class MemoryStorage {
 }
 
 describe("solve preference persistence", () => {
+  it("restores independent mnemonic selections and defaults old or empty choices to all", () => {
+    const repository = new SolvePreferenceRepository(new MemoryStorage());
+    repository.save({ ...DEFAULT_SOLVE_PREFERENCES, bldMnemonicPractice: { edges: ["G"], corners: ["A"] } });
+    expect(repository.load().bldMnemonicPractice).toEqual({ edges: ["G"], corners: ["A"] });
+    repository.save({ ...DEFAULT_SOLVE_PREFERENCES, bldMnemonicPractice: { edges: [], corners: ["A"] } });
+    expect(repository.load().bldMnemonicPractice).toBeUndefined();
+  });
   it("defaults missing or invalid preferences", () => {
     const storage = new MemoryStorage();
     const repository = new SolvePreferenceRepository(storage);
@@ -43,6 +50,7 @@ describe("solve preference persistence", () => {
       bldFilter: "corners-solved",
       bldCodeLengthLimit: 13,
       bldRecommendationMode: "adaptive",
+      bldAdaptiveFormulaWeight: 70,
     });
 
     expect(repository.load()).toEqual({
@@ -52,7 +60,39 @@ describe("solve preference persistence", () => {
       bldFilter: "corners-solved",
       bldCodeLengthLimit: 13,
       bldRecommendationMode: "adaptive",
+      bldAdaptiveFormulaWeight: 70,
     });
+  });
+
+  it("keeps the default Adaptive ratio implicit and rejects invalid weights", () => {
+    const repository = new SolvePreferenceRepository(new MemoryStorage());
+
+    expect(repository.save({
+      ...DEFAULT_SOLVE_PREFERENCES,
+      bldAdaptiveFormulaWeight: 50,
+    })).not.toHaveProperty("bldAdaptiveFormulaWeight");
+    expect(repository.save({
+      ...DEFAULT_SOLVE_PREFERENCES,
+      bldAdaptiveFormulaWeight: 101,
+    })).not.toHaveProperty("bldAdaptiveFormulaWeight");
+  });
+
+  it("clamps exact mnemonic practice length to the selected orbit", () => {
+    const repository = new SolvePreferenceRepository(new MemoryStorage());
+    expect(repository.save({
+      ...DEFAULT_SOLVE_PREFERENCES,
+      method: "bld",
+      bldFilter: "edges-solved",
+      bldCodeLengthLimit: 8,
+      bldMnemonicPractice: { edges: ["G"], corners: ["A"] },
+    }).bldCodeLengthLimit).toBe(5);
+    expect(repository.save({
+      ...DEFAULT_SOLVE_PREFERENCES,
+      method: "bld",
+      bldFilter: "corners-solved",
+      bldCodeLengthLimit: 13,
+      bldMnemonicPractice: { edges: ["G"], corners: ["A"] },
+    }).bldCodeLengthLimit).toBe(8);
   });
 
   it("migrates v1 preferences with no code length limit", () => {

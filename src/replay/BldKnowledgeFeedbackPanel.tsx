@@ -1,21 +1,84 @@
-import { useMemo, useState } from "react";
-import { formulaKey, type FormulaEntryV1, type FormulaType } from "../bld/bldLibraryTypes";
-import type { BldKnowledgeIssue } from "../bld/bldMemory";
+import { useId, useMemo, useState } from "react";
+import {
+  formulaKey,
+  type FormulaEntryV1,
+  type FormulaType,
+  type MnemonicEntryV2,
+} from "../bld/bldLibraryTypes";
+import {
+  bldKnowledgeCardId,
+  getBldFamiliarity,
+  type BldKnowledgeCardV1,
+  type BldKnowledgeIssue,
+} from "../bld/bldMemory";
 import {
   parseBldManualFormulaTrainingCards,
   type BldTrainingCard,
 } from "../bld/bldTrainingCards";
+import type { BldCodeHoverSettings } from "../settings/appSettings";
 import type { BldSolveRecord } from "../types/records";
+import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
+
+function MnemonicCode({
+  code,
+  hoverSettings,
+  mnemonics,
+  knowledgeCards,
+}: {
+  code: string;
+  hoverSettings: BldCodeHoverSettings;
+  mnemonics: readonly MnemonicEntryV2[];
+  knowledgeCards: readonly BldKnowledgeCardV1[];
+}): React.JSX.Element {
+  const tooltipId = useId();
+  const mnemonic = hoverSettings.mnemonicEnabled
+    ? mnemonics.find((entry) => entry.code === code)
+    : undefined;
+  if (!mnemonic) {
+    return <>{code}</>;
+  }
+  return (
+    <span
+      className="bld-code-token has-tooltip"
+      tabIndex={0}
+      aria-describedby={tooltipId}
+    >
+      {code}
+      <span id={tooltipId} className="bld-code-tooltip" role="tooltip">
+        <span>联想词：{mnemonic.word}</span>
+        {hoverSettings.showFamiliarity ? (
+          <div className="bld-memory-review">
+            <span>
+              联想词熟悉度：{Math.round(getBldFamiliarity(
+                knowledgeCards.find(
+                  (card) => card.id === bldKnowledgeCardId("mnemonic", code),
+                ),
+              ) * 100)}%
+            </span>
+          </div>
+        ) : null}
+      </span>
+    </span>
+  );
+}
 
 function CardIssues({
   title,
   cards,
   issues,
+  hoverSettings,
+  mnemonics = [],
+  knowledgeCards = [],
+  onAdd,
   onChange,
 }: {
   title: string;
   cards: readonly BldTrainingCard[];
   issues: readonly BldKnowledgeIssue[];
+  hoverSettings?: BldCodeHoverSettings;
+  mnemonics?: readonly MnemonicEntryV2[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
+  onAdd?(card: BldTrainingCard): void;
   onChange(issues: BldKnowledgeIssue[]): void;
 }): React.JSX.Element {
   const issueById = new Map(issues.map((issue) => [issue.cardId, issue.feedback]));
@@ -41,8 +104,26 @@ function CardIssues({
         return (
           <div key={card.id} className="bld-feedback-card">
             <span className="bld-feedback-card-copy">
-              <strong>{card.displayCode}</strong>
-              <small>{card.hasMaterial ? "已收录" : "未填写内容"}</small>
+              <strong>
+                {card.itemType === "mnemonic" && hoverSettings ? (
+                  <MnemonicCode
+                    code={card.displayCode}
+                    hoverSettings={hoverSettings}
+                    mnemonics={mnemonics}
+                    knowledgeCards={knowledgeCards}
+                  />
+                ) : card.displayCode}
+              </strong>
+              {!card.hasMaterial && onAdd ? (
+                <button
+                  type="button"
+                  className="bld-feedback-add"
+                  aria-label={`新增${title} ${card.displayCode}`}
+                  onClick={() => onAdd(card)}
+                >
+                  新增
+                </button>
+              ) : null}
             </span>
             <div
               className="bld-feedback-rating"
@@ -90,12 +171,22 @@ function CardIssues({
 export function BldKnowledgeFeedbackPanel({
   record,
   formulas,
+  mnemonics = [],
+  knowledgeCards = [],
+  hoverSettings,
   issues,
+  onAddFormula,
+  onAddMnemonic,
   onIssuesChange,
 }: {
   record: BldSolveRecord;
   formulas: readonly FormulaEntryV1[];
+  mnemonics?: readonly MnemonicEntryV2[];
+  knowledgeCards?: readonly BldKnowledgeCardV1[];
+  hoverSettings: BldCodeHoverSettings;
   issues: readonly BldKnowledgeIssue[];
+  onAddFormula?(prefill: FormulaLibraryPrefill): void;
+  onAddMnemonic?(prefill: string): void;
   onIssuesChange(issues: BldKnowledgeIssue[]): void;
 }): React.JSX.Element {
   const [manualType, setManualType] = useState<FormulaType>("edge");
@@ -125,12 +216,24 @@ export function BldKnowledgeFeedbackPanel({
           title="联想"
           cards={mnemonicCards}
           issues={issues}
+          hoverSettings={hoverSettings}
+          mnemonics={mnemonics}
+          knowledgeCards={knowledgeCards}
+          onAdd={onAddMnemonic
+            ? (card) => onAddMnemonic(card.itemKey)
+            : undefined}
           onChange={onIssuesChange}
         />
         <CardIssues
           title="公式"
           cards={formulaCards}
           issues={issues}
+          onAdd={onAddFormula
+            ? (card) => onAddFormula({
+                type: card.itemKey.startsWith("corner|") ? "corner" : "edge",
+                code: card.displayCode,
+              })
+            : undefined}
           onChange={onIssuesChange}
         />
       </div>

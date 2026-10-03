@@ -1,5 +1,6 @@
-import type { SolveRecord } from "../types/records";
+import type { SolveGroup, SolveRecord } from "../types/records";
 import type { SolveRepository } from "./SolveRepository";
+import { getSolveGroup } from "./solveResult";
 import {
   LOCAL_DATABASE_NAME,
   openLocalDatabase,
@@ -151,6 +152,61 @@ export class LocalSolveRepository implements SolveRepository {
     const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
     const completion = transactionComplete(transaction);
     transaction.objectStore(SOLVE_RECORD_STORE).delete(id);
+    await completion;
+  }
+
+  async replaceGroup(
+    group: SolveGroup,
+    records: readonly SolveRecord[],
+  ): Promise<void> {
+    const database = await this.openDatabase();
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
+    const completion = transactionComplete(transaction);
+    const store = transaction.objectStore(SOLVE_RECORD_STORE);
+    const existing = await requestResult(store.getAll()) as unknown[];
+    const outsideIds = new Set(
+      existing
+        .filter(
+          (value): value is SolveRecord =>
+            Boolean(value) &&
+            typeof value === "object" &&
+            typeof (value as Partial<SolveRecord>).id === "string" &&
+            getSolveGroup(value as SolveRecord) !== group,
+        )
+        .map((record) => record.id),
+    );
+    const collision = records.find((record) => outsideIds.has(record.id));
+    if (collision) {
+      transaction.abort();
+      await completion.catch(() => undefined);
+      throw new Error(`记录 ID 与其他组冲突：${collision.id}`);
+    }
+
+    for (const value of existing) {
+      if (
+        value &&
+        typeof value === "object" &&
+        typeof (value as Partial<SolveRecord>).id === "string" &&
+        getSolveGroup(value as SolveRecord) === group
+      ) {
+        store.delete((value as SolveRecord).id);
+      }
+    }
+    for (const record of records) {
+      store.put(structuredClone({ ...record, group }));
+    }
+    await completion;
+  }
+
+  async replaceAll(records: readonly SolveRecord[]): Promise<void> {
+    const database = await this.openDatabase();
+    const transaction = database.transaction(SOLVE_RECORD_STORE, "readwrite");
+    const completion = transactionComplete(transaction);
+    const store = transaction.objectStore(SOLVE_RECORD_STORE);
+    store.clear();
+    for (const record of records) {
+      store.put(structuredClone(record));
+    }
     await completion;
   }
 

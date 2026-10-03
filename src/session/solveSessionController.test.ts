@@ -155,6 +155,8 @@ describe("solveSessionController finish transition", () => {
     const firstRecommendation = {
       formulaEnabled: true,
       mnemonicEnabled: true,
+      formulaWeight: 50,
+      mnemonicWeight: 50,
       knowledgeCards: [],
       filledFormulaKeys: [],
       filledMnemonicCodes: [],
@@ -243,6 +245,8 @@ describe("solveSessionController finish transition", () => {
         initialBldRecommendation: {
           formulaEnabled: false,
           mnemonicEnabled: false,
+          formulaWeight: 50,
+          mnemonicWeight: 50,
           knowledgeCards: [],
           filledFormulaKeys: [],
           filledMnemonicCodes: [],
@@ -275,6 +279,7 @@ describe("solveSessionController finish transition", () => {
       {
         initialMethod: "bld",
         initialBldFilter: "corners-solved",
+        initialBldMnemonicPractice: { edges: ["G"], corners: ["A"] },
         initialBldCodeLengthLimit: 13,
         bldScrambleGenerator: { generate },
       },
@@ -283,8 +288,16 @@ describe("solveSessionController finish transition", () => {
     expect(generate).toHaveBeenCalledWith(
       "corners-solved",
       expect.any(Object),
-      { codeLengthLimit: 13, recommendation: null },
+      { codeLengthLimit: 13, recommendation: null, mnemonicPractice: { edges: ["G"], corners: ["A"] } },
     );
+
+    controller.reset();
+    expect(generate).toHaveBeenLastCalledWith("corners-solved", expect.any(Object),
+      expect.objectContaining({ mnemonicPractice: { edges: ["G"], corners: ["A"] } }));
+    controller.setBldMnemonicPractice(undefined);
+    controller.reset();
+    expect(generate).toHaveBeenLastCalledWith("corners-solved", expect.any(Object),
+      { codeLengthLimit: 13, recommendation: null });
 
     controller.destroy();
   });
@@ -351,6 +364,35 @@ describe("solveSessionController finish transition", () => {
       bldCodeLengthLimit: 13,
       scrambleLoadState: "error",
       errorMessage: "worker failed",
+    });
+    controller.destroy();
+  });
+
+  it("does not relax length or mnemonic constraints when specialty generation fails", async () => {
+    const tracker = await createCubeStateTracker();
+    const generate = vi.fn<BldScrambleGenerator["generate"]>()
+      .mockRejectedValue(new Error("incompatible filters"));
+    const onBldCodeLengthLimitReset = vi.fn();
+    const mnemonicPractice = { edges: ["G"], corners: ["A"] };
+    const controller = createSolveSessionController(
+      tracker, repository, { onRecordSaved() {}, onBldCodeLengthLimitReset },
+      { generate: async () => "R" },
+      {
+        initialMethod: "bld",
+        initialBldCodeLengthLimit: 1,
+        initialBldMnemonicPractice: mnemonicPractice,
+        bldScrambleGenerator: { generate },
+      },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(generate).toHaveBeenCalledOnce();
+    expect(onBldCodeLengthLimitReset).not.toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({
+      bldCodeLengthLimit: 1,
+      bldMnemonicPractice: mnemonicPractice,
+      scrambleLoadState: "error",
+      errorMessage: "incompatible filters",
     });
     controller.destroy();
   });
