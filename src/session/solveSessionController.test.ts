@@ -6,6 +6,7 @@ import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { DOUBLE_TURN_COMBINE_WINDOW_MS } from "../input/moveInputCombiner";
 import type { SolveRepository } from "../records/SolveRepository";
 import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
+import { isValidSolveRecord } from "../records/validateSolveRecord";
 import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
 import { calculateCorrection } from "../scramble/correctionCalculator";
 import {
@@ -680,6 +681,7 @@ describe("solveSessionController finish transition", () => {
       settledAt: 10,
       issues: [{ cardId: "mnemonic:RS", feedback: "hesitated" }],
     };
+    expect(isValidSolveRecord(record)).toBe(true);
     expect(record.solutionAlg).toBe(REPORTED_MISSING_CORNER_STEPS_SOLUTION);
     expect(record.bld.progress.units.every((unit) => unit.source === "player"))
       .toBe(true);
@@ -720,6 +722,7 @@ describe("solveSessionController finish transition", () => {
     expect(refreshedRecord.bld.knowledgeFeedback).toEqual(
       record.bld.knowledgeFeedback,
     );
+    expect(isValidSolveRecord(refreshedRecord)).toBe(true);
     expect(persistedRecord).toEqual(refreshedRecord);
 
     const html = renderToStaticMarkup(

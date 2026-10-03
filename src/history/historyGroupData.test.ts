@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SolveGroup, SolveMethod, SolveRecord } from "../types/records";
+import { DEFAULT_BLD_SETTINGS } from "../settings/appSettings";
+import { createCfopSteps } from "../cfop/createCfopSteps";
 import {
   createHistoryGroupData,
   formatAccumulatedTime,
@@ -49,6 +51,39 @@ function record(
 }
 
 describe("history group data", () => {
+  it("retains legacy optional fields and legal zero-move DNF boundaries", () => {
+    const cfop = record("dnf", 0, "2026-10-03T00:00:00Z", { outcome: "dnf" });
+    cfop.moves = [];
+    cfop.solutionAlg = "";
+    cfop.steps = createCfopSteps([], [], { durationMs: 0, pauses: [], outcome: "dnf" });
+    expect(parseHistoryGroupData(createHistoryGroupData(1, [cfop]), 2)[0].steps).toEqual(cfop.steps);
+    const bld = { ...cfop, id: "legacy-bld", method: "bld" as const, steps: [], bld: {
+      version: 3 as const, settings: structuredClone(DEFAULT_BLD_SETTINGS), scrambleFilter: "manual" as const,
+      progress: { version: 1 as const, units: [], trustedThroughMoveIndex: -1 },
+    } };
+    const { edgeFloatingPosition: _edge, cornerFloatingPosition: _corner, ...legacy } = bld.bld.settings;
+    const old = { ...bld, outcome: undefined, bld: { ...bld.bld, settings: { ...legacy, version: 2 as const },
+      knowledgeFeedback: { settledAt: 1, issues: [{ cardId: "formula:edge|UF|UR|UL", feedback: "forgotten" as const }] },
+    } };
+    expect(parseHistoryGroupData(createHistoryGroupData(1, [old]), 2)[0].bld?.settings.version).toBe(2);
+  });
+
+  it.each([
+    { progress: { version: 1 } },
+    { progress: { version: 1, units: [null], trustedThroughMoveIndex: -1 } },
+    { progress: { version: 1, units: [], trustedThroughMoveIndex: 2 } },
+    { settings: {} },
+    { trainingCards: [{}] },
+    { knowledgeFeedback: { settledAt: -1, issues: [] } },
+    { knowledgeFeedback: { settledAt: 1, issues: [{ cardId: "unknown", feedback: "forgotten" }] } },
+  ])("rejects invalid nested BLD data: %j", (patch) => {
+    const value = record("bld", 1000, "2026-10-03T00:00:00Z", { method: "bld" });
+    value.bld = { version: 3, settings: structuredClone(DEFAULT_BLD_SETTINGS), scrambleFilter: "manual",
+      progress: { version: 1, units: [], trustedThroughMoveIndex: -1 } };
+    const exported = createHistoryGroupData(1, [value]);
+    expect(() => parseHistoryGroupData({ ...exported, records: [{ ...value, bld: { ...value.bld, ...patch } }] }, 1))
+      .toThrow("无效记录");
+  });
   it("exports an AI-readable summary with lossless records", () => {
     const records = [
       record("five", 0, "2026-09-24T05:00:00.000Z", {
@@ -130,5 +165,22 @@ describe("history group data", () => {
         4,
       ),
     ).toThrow("重复 ID");
+  });
+
+  it.each([
+    { method: "bld", bld: { version: 3 } },
+    { durationMs: -1 },
+    { moves: [{ index: -1, move: "R'", tMs: 0 }] },
+    { moves: [{ index: 0.5, move: "R'", tMs: 0 }] },
+    { moves: [{ index: 0, move: "invalid", tMs: 0 }] },
+    { solutionAlg: "invalid" },
+    { input: {} },
+    { pauses: [{}] },
+    { steps: [{ id: "cross", label: "Cross", skipped: false }] },
+  ])("rejects a malformed record before importing the batch: %j", (patch) => {
+    const good = record("good", 1000, "2026-09-24T01:00:00.000Z");
+    const data = createHistoryGroupData(1, [good]);
+    const bad = { ...good, id: "bad", ...patch };
+    expect(() => parseHistoryGroupData({ ...data, records: [good, bad] }, 1)).toThrow("无效记录");
   });
 });

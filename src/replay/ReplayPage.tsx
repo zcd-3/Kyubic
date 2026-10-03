@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import type { SolveRecord } from "../types/records";
 import {
@@ -83,12 +83,20 @@ export function ReplayPage({
   const controllerRef = useRef<ReplayController | null>(null);
   const buildVersionRef = useRef(0);
   const copyFeedbackTimerRef = useRef<number | null>(null);
+  // Feedback writes deserialize arrays; use analysis content to retain playback.
+  const replayRevision = useMemo(() => JSON.stringify([
+    record.id, record.scramble, record.solutionAlg, record.moves, record.steps,
+    record.durationMs, record.bld?.settings.orientation,
+  ]), [record.id, record.scramble, record.solutionAlg, record.moves, record.steps,
+    record.durationMs, record.bld?.settings.orientation]);
 
   const handleAdapter = useCallback(
     (adapter: CubingPlayerAdapter) => {
       const buildVersion = ++buildVersionRef.current;
       controllerRef.current?.destroy();
       controllerRef.current = null;
+      setController(null);
+      setState(null);
       void createReplayController(adapter, record).then((nextController) => {
         if (buildVersion !== buildVersionRef.current) {
           nextController.destroy();
@@ -99,7 +107,7 @@ export function ReplayPage({
         setState(nextController.getState());
       });
     },
-    [record.id],
+    [replayRevision],
   );
 
   useEffect(() => {

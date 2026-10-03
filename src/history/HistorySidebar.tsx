@@ -30,6 +30,7 @@ export function HistorySidebar({
   onSummary,
   group,
   onGroupChange,
+  dialogsAvailable = status === "ready",
 }: {
   records: SolveRecord[];
   status: SessionStatus;
@@ -42,6 +43,7 @@ export function HistorySidebar({
   onSummary(): void;
   group: SolveGroup;
   onGroupChange(group: SolveGroup): void;
+  dialogsAvailable?: boolean;
 }): React.JSX.Element {
   const replayAvailable =
     status === "ready" || status === "correcting";
@@ -80,7 +82,7 @@ export function HistorySidebar({
           <button
             className="history-summary-button"
             type="button"
-            disabled={loading || busy}
+            disabled={loading || busy || !dialogsAvailable}
             onClick={onSummary}
           >
             汇总

@@ -116,24 +116,20 @@ export function createBldSolveRecord(
   };
 }
 
-export async function saveBldKnowledgeFeedback({
+export function createBldKnowledgeFeedback({
   record,
   currentCards,
   issues,
-  saveCards,
-  saveRecord,
   settledAt = Date.now(),
 }: {
   record: BldSolveRecord;
   currentCards: readonly BldKnowledgeCardV1[];
   issues: readonly BldKnowledgeIssue[];
-  saveCards(cards: readonly BldKnowledgeCardV1[]): Promise<void>;
-  saveRecord(record: BldSolveRecord): Promise<void>;
   settledAt?: number;
-}): Promise<{
+}): {
   cards: BldKnowledgeCardV1[];
   record: BldSolveRecord;
-}> {
+} {
   if (record.bld.knowledgeFeedback) {
     return { cards: [...currentCards], record };
   }
@@ -154,8 +150,6 @@ export async function saveBldKnowledgeFeedback({
       },
     },
   };
-  await saveCards(cards);
-  await saveRecord(updated);
   return { cards, record: updated };
 }
 

@@ -21,7 +21,7 @@ export class CubeSolverClient {
     if (this.worker) {
       return this.worker;
     }
-    this.worker = new Worker(
+    const worker = this.worker = new Worker(
       new URL("./cubeSolverWorker.ts", import.meta.url),
       { type: "module" },
     );
@@ -42,11 +42,12 @@ export class CubeSolverClient {
       },
     );
     this.worker.addEventListener("error", (event) => {
+      if (this.worker !== worker) return;
       const error = new Error(event.message || "最佳解分析 Worker 失败");
-      for (const pending of this.pending.values()) {
-        pending.reject(error);
-      }
-      this.pending.clear();
+      this.failWorker(error);
+    });
+    worker.addEventListener("messageerror", () => {
+      if (this.worker === worker) this.failWorker(new Error("最佳解分析 Worker 消息无效"));
     });
     return this.worker;
   }
@@ -83,14 +84,21 @@ export class CubeSolverClient {
         },
         reject,
       });
-      this.ensureWorker().postMessage(request);
+      try {
+        this.ensureWorker().postMessage(request);
+      } catch (error) {
+        this.failWorker(error instanceof Error ? error : new Error("最佳解分析 Worker 失败"));
+      }
     });
   }
 
   destroy(): void {
+    this.failWorker(new Error("最佳解分析已取消"));
+  }
+
+  private failWorker(error: Error): void {
     this.worker?.terminate();
     this.worker = null;
-    const error = new Error("最佳解分析已取消");
     for (const pending of this.pending.values()) {
       pending.reject(error);
     }

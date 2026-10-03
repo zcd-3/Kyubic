@@ -9,10 +9,12 @@ import {
   type BldKnowledgeCardV1,
 } from "../bld/bldMemory";
 import {
+  APP_SETTINGS_STORAGE_KEY,
   normalizeAppSettings,
   type AppSettingsV8,
 } from "../settings/appSettings";
 import {
+  SOLVE_PREFERENCE_STORAGE_KEY,
   normalizeSolvePreferences,
   type SolvePreferencesV3,
 } from "../solve/SolvePreferenceRepository";
@@ -50,9 +52,48 @@ export interface LocalDataBackupV2 {
 
 export type LocalDataBackup = LocalDataBackupV1 | LocalDataBackupV2;
 
+/** The IndexedDB callback must replace all requested stores in one transaction. */
+export async function restoreLocalDataBackup(
+  backup: LocalDataBackup,
+  replaceDatabase: () => Promise<void>,
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null = browserStorage(),
+): Promise<void> {
+  if (!storage) throw new Error("当前浏览器无法恢复设置");
+  const entries = [
+    [APP_SETTINGS_STORAGE_KEY, backup.data.settings],
+    [SOLVE_PREFERENCE_STORAGE_KEY, backup.data.solvePreferences],
+    [RECENT_BLD_CONTEXT_STORAGE_KEY, backup.data.recentBldTrainingCardIds],
+  ] as const;
+  const previous = entries.map(([key]) => storage.getItem(key));
+  let written = 0;
+  try {
+    for (const [key, value] of entries) {
+      storage.setItem(key, JSON.stringify(value));
+      written += 1;
+    }
+    await replaceDatabase();
+  } catch (error) {
+    const failures: unknown[] = [];
+    for (let index = written - 1; index >= 0; index -= 1) {
+      try {
+        const key = entries[index][0];
+        const value = previous[index];
+        if (value === null) storage.removeItem(key);
+        else storage.setItem(key, value);
+      } catch (rollbackError) {
+        failures.push(rollbackError);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError([error, ...failures], "导入失败，部分设置未能恢复；请保留备份并重试");
+    }
+    throw error;
+  }
+}
+
 type BackupStorage = Pick<Storage, "getItem" | "setItem">;
 
-function browserStorage(): BackupStorage | null {
+function browserStorage(): Storage | null {
   try {
     return globalThis.localStorage;
   } catch {

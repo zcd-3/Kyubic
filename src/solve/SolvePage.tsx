@@ -171,6 +171,7 @@ export function SolvePage({
           className="toolbar-button"
           type="button"
           onClick={() => onOpenFormulaLibrary?.()}
+          disabled={!canConfigure}
         >
           公式库
         </button>
@@ -178,6 +179,7 @@ export function SolvePage({
           className="toolbar-button"
           type="button"
           onClick={() => onOpenMnemonicLibrary?.()}
+          disabled={!canConfigure}
         >
           联想词库
         </button>
@@ -187,6 +189,7 @@ export function SolvePage({
           aria-label="浏览联想词库"
           title="浏览联想词库"
           onClick={() => onBrowseMnemonicLibrary?.()}
+          disabled={!canConfigure}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -201,7 +204,9 @@ export function SolvePage({
         <button
           className="toolbar-button"
           type="button"
+          disabled={!canConfigure}
           onClick={() => {
+            if (!canConfigureSession(controller.getState())) return;
             controller.setInputSuspended(true);
             setKnowledgeCardsOpen(true);
           }}
@@ -213,7 +218,9 @@ export function SolvePage({
           type="button"
           aria-label="打开设置"
           title="设置"
+          disabled={!canConfigure}
           onClick={() => {
+            if (!canConfigureSession(controller.getState())) return;
             controller.setInputSuspended(true);
             setManualDialogOpen(false);
             setSettingsDialogOpen(true);

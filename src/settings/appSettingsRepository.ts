@@ -11,10 +11,14 @@ export interface SettingsStorage {
   setItem(key: string, value: string): void;
 }
 
+function browserStorage(): SettingsStorage | null {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
 export class AppSettingsRepository {
   constructor(
     private readonly storage: SettingsStorage | null =
-      typeof localStorage === "undefined" ? null : localStorage,
+      browserStorage(),
   ) {}
 
   load(): AppSettingsV8 {

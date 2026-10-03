@@ -170,56 +170,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function isValidRecord(value: unknown): value is SolveRecord {
-  if (!isObject(value)) {
-    return false;
-  }
-  const input = value.input;
-  return (
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    ["cfop", "roux", "bld"].includes(String(value.method)) &&
-    (value.outcome === undefined ||
-      value.outcome === "completed" ||
-      value.outcome === "dnf") &&
-    typeof value.scramble === "string" &&
-    typeof value.solutionAlg === "string" &&
-    isFiniteNumber(value.inspectionMs) &&
-    isFiniteNumber(value.durationMs) &&
-    (value.resultTimeMs === undefined ||
-      isFiniteNumber(value.resultTimeMs)) &&
-    isObject(input) &&
-    Array.isArray(value.moves) &&
-    value.moves.every(
-      (move) =>
-        isObject(move) &&
-        typeof move.move === "string" &&
-        isFiniteNumber(move.index) &&
-        isFiniteNumber(move.tMs),
-    ) &&
-    Array.isArray(value.steps) &&
-    value.steps.every(
-      (step) =>
-        isObject(step) &&
-        typeof step.id === "string" &&
-        typeof step.label === "string" &&
-        isFiniteNumber(step.durationMs) &&
-        isFiniteNumber(step.inspectMs) &&
-        isFiniteNumber(step.executeMs) &&
-        typeof step.skipped === "boolean",
-    ) &&
-    Array.isArray(value.pauses) &&
-    Array.isArray(value.diagnostics) &&
-    value.diagnostics.every((item) => typeof item === "string") &&
-    typeof value.completedAt === "string" &&
-    !Number.isNaN(Date.parse(value.completedAt))
-  );
-}
-
 export function parseHistoryGroupData(
   value: unknown,
   targetGroup: SolveGroup,
@@ -234,7 +184,7 @@ export function parseHistoryGroupData(
   ) {
     throw new Error("不是受支持的 Kyubic 组别记录文件");
   }
-  if (!value.records.every(isValidRecord)) {
+  if (!value.records.every(isValidSolveRecord)) {
     throw new Error("记录文件包含无效记录");
   }
   const ids = new Set<string>();
@@ -249,3 +199,4 @@ export function parseHistoryGroupData(
     group: targetGroup,
   }));
 }
+import { isValidSolveRecord } from "../records/validateSolveRecord";

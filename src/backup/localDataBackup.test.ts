@@ -1,6 +1,8 @@
 import { IDBFactory } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BldLibraryRepository } from "../bld/BldLibraryRepository";
+import { LocalSolveRepository } from "../records/LocalSolveRepository";
+import { IDBObjectStore } from "fake-indexeddb";
 import type { FormulaEntryV1 } from "../bld/bldLibraryTypes";
 import type { BldKnowledgeCardV1 } from "../bld/bldMemory";
 import { DEFAULT_APP_SETTINGS } from "../settings/appSettings";
@@ -12,6 +14,7 @@ import {
   createLocalDataBackup,
   parseLocalDataBackup,
   RECENT_BLD_CONTEXT_STORAGE_KEY,
+  restoreLocalDataBackup,
 } from "./localDataBackup";
 
 class MemoryStorage {
@@ -24,6 +27,7 @@ class MemoryStorage {
   setItem(key: string, value: string): void {
     this.values.set(key, value);
   }
+  removeItem(key: string): void { this.values.delete(key); }
 }
 
 const formula: FormulaEntryV1 = {
@@ -99,6 +103,79 @@ function backup() {
 }
 
 describe("local data backup", () => {
+  it("restores exact raw settings and absent keys after a database failure", async () => {
+    const storage = new MemoryStorage();
+    storage.values.set("cube-pulse.settings.v8", "  original raw settings  ");
+    const before = new Map(storage.values);
+    await expect(restoreLocalDataBackup(backup(), async () => { throw new Error("database failed"); }, storage))
+      .rejects.toThrow("database failed");
+    expect(storage.values).toEqual(before);
+  });
+
+  it("continues restoring other keys when one rollback fails", async () => {
+    const storage = new MemoryStorage();
+    const remove = vi.spyOn(storage, "removeItem").mockImplementation((key) => {
+      if (key === RECENT_BLD_CONTEXT_STORAGE_KEY) throw new Error("denied");
+      storage.values.delete(key);
+    });
+    await expect(restoreLocalDataBackup(backup(), async () => { throw new Error("database failed"); }, storage))
+      .rejects.toThrow("部分设置未能恢复");
+    expect(remove).toHaveBeenCalledTimes(3);
+    expect(storage.values.has("cube-pulse.settings.v8")).toBe(false);
+    expect(storage.values.has("cube-pulse.solve-preferences.v3")).toBe(false);
+  });
+
+  it.each(["throw", "abort"])("aborts all four stores if history fails after library writes: %s", async (failure) => {
+    const factory = new IDBFactory();
+    const name = "atomic-full-backup";
+    const library = new BldLibraryRepository(factory, name);
+    const history = new LocalSolveRepository(factory, name);
+    await library.saveMnemonic({ version: 2, code: "AB", word: "原词" });
+    await history.save(record("original", 1));
+    const put = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
+      if (this.name === "solve-records" && failure === "throw") throw new Error("history write failed");
+      const request = put.apply(this, args);
+      if (this.name === "solve-records") request.addEventListener("success", () => this.transaction.abort());
+      return request;
+    });
+    const data = backup().data;
+    await expect(library.replaceBackupData(data.formulas, data.mnemonics, data.knowledgeCards, data.historyGroups.flatMap((group) => group.records)))
+      .rejects.toThrow(/history write failed|已中止/);
+    spy.mockRestore();
+    expect(await library.listFormulas()).toEqual([]);
+    expect(await library.listMnemonics()).toMatchObject([{ word: "原词" }]);
+    expect(await library.listKnowledgeCards()).toEqual([]);
+    expect(await history.list()).toMatchObject([{ id: "original" }]);
+  });
+
+  it.each([0, 1, 2])("does not change the database when settings write %i fails", async (failedIndex) => {
+    const storage = new MemoryStorage();
+    const keys = ["cube-pulse.settings.v8", "cube-pulse.solve-preferences.v3", RECENT_BLD_CONTEXT_STORAGE_KEY];
+    keys.forEach((key) => storage.values.set(key, "original"));
+    const before = new Map(storage.values);
+    vi.spyOn(storage, "setItem").mockImplementation((key, value) => {
+      if (key === keys[failedIndex]) throw new Error("quota");
+      storage.values.set(key, value);
+    });
+    const replace = vi.fn(async () => {});
+    await expect(restoreLocalDataBackup(backup(), replace, storage)).rejects.toThrow("quota");
+    expect(replace).not.toHaveBeenCalled();
+    expect(storage.values).toEqual(before);
+  });
+
+  it("replaces V2 history in the library transaction and preserves it for V1", async () => {
+    const factory = new IDBFactory();
+    const library = new BldLibraryRepository(factory, "restore-versions");
+    const history = new LocalSolveRepository(factory, "restore-versions");
+    await history.save(record("old", 1));
+    const data = backup().data;
+    await library.replaceBackupData(data.formulas, data.mnemonics, data.knowledgeCards);
+    expect(await history.list()).toMatchObject([{ id: "old" }]);
+    await library.replaceBackupData(data.formulas, data.mnemonics, data.knowledgeCards,
+      data.historyGroups.flatMap((group) => group.records));
+    expect(await history.list()).toMatchObject([{ id: "solve-3", group: 3 }]);
+  });
   it("round-trips the complete V2 backup with groups 1–5", () => {
     const value = backup();
     value.data.solvePreferences.bldAdaptiveFormulaWeight = 70;

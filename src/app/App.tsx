@@ -10,7 +10,6 @@ import {
 import { LocalSolveRepository } from "../records/LocalSolveRepository";
 import {
   reanalyzeAndSaveBldSolveRecord,
-  saveBldKnowledgeFeedback,
 } from "../records/createBldSolveRecord";
 import { ReplayPage } from "../replay/ReplayPage";
 import { BldScrambleClient } from "../bld/bldScrambleClient";
@@ -38,6 +37,7 @@ import {
   type SolveSessionController,
 } from "../session/solveSessionController";
 import { SolvePage } from "../solve/SolvePage";
+import { canConfigureSession } from "../session/SolveSession";
 import {
   FormulaLibraryDialog,
   type FormulaLibraryPrefill,
@@ -61,6 +61,7 @@ import {
   createLocalDataBackup,
   type LocalDataBackupV2,
   parseLocalDataBackup,
+  restoreLocalDataBackup,
 } from "../backup/localDataBackup";
 import { datedJsonFilename, downloadJson } from "../bld/bldLibraryJson";
 
@@ -88,7 +89,11 @@ function recentBldTrainingCardIds(
 }
 
 export function App(): React.JSX.Element {
-  globalThis.localStorage?.removeItem("kyubic.webdav.v1");
+  useEffect(() => {
+    try { globalThis.localStorage?.removeItem("kyubic.webdav.v1"); } catch {
+      // Legacy cleanup must not prevent startup when storage is denied.
+    }
+  }, []);
   const bldLibraryRepositoryRef = useRef<BldLibraryRepository | null>(null);
   if (!bldLibraryRepositoryRef.current) {
     bldLibraryRepositoryRef.current = new BldLibraryRepository();
@@ -162,13 +167,16 @@ export function App(): React.JSX.Element {
     promise: Promise<void>;
   } | null>(null);
   const closeReplayRef = useRef<() => void>(() => {});
-  const [pendingSave, setPendingSave] =
-    useState<SolveRecord | null>(null);
+  const [pendingSaves, setPendingSaves] = useState<SolveRecord[]>([]);
+  const unsavedRecordsRef = useRef(new Map<string, SolveRecord>());
+  const [retryingSaves, setRetryingSaves] = useState(false);
+  const retryingSavesRef = useRef(false);
   const [autoReplayPending, setAutoReplayPending] = useState(false);
   const [sessionStatus, setSessionStatus] =
     useState<SessionStatus>("ready");
   const [sessionMethod, setSessionMethod] =
     useState<SolveMethod>("cfop");
+  const [dialogsAvailable, setDialogsAvailable] = useState(false);
   const historyGroupRepositoryRef =
     useRef<HistoryGroupRepository | null>(null);
   if (!historyGroupRepositoryRef.current) {
@@ -308,6 +316,7 @@ export function App(): React.JSX.Element {
           {
             onRecordCreated(record) {
               if (active) {
+                unsavedRecordsRef.current.set(record.id, record);
                 setAutoReplayPending(true);
                 if (isBldSolveRecord(record)) {
                   setLatestFeedbackRecordId(record.id);
@@ -320,7 +329,8 @@ export function App(): React.JSX.Element {
                 return;
               }
               setAutoReplayPending(false);
-              setPendingSave(null);
+              unsavedRecordsRef.current.delete(record.id);
+              setPendingSaves((current) => current.filter((item) => item.id !== record.id));
               setHistoryError(null);
               setRecords((current) => mergeRecords(current, [record]));
               rememberBldRecord(record);
@@ -336,7 +346,7 @@ export function App(): React.JSX.Element {
                 return;
               }
               setAutoReplayPending(false);
-              setPendingSave(record);
+              setPendingSaves((current) => mergeRecords(current, [record]));
               setHistoryError(error.message);
             },
             onBldCodeLengthLimitReset() {
@@ -384,6 +394,7 @@ export function App(): React.JSX.Element {
           currentStatus = session.status;
           setSessionStatus(session.status);
           setSessionMethod(session.method);
+          setDialogsAvailable(canConfigureSession(session));
           if (session.status === "inspection") {
             closeReplayRef.current();
           }
@@ -409,20 +420,27 @@ export function App(): React.JSX.Element {
   }, []);
 
   const retryPendingSave = async (): Promise<void> => {
-    if (!pendingSave || !repositoryRef.current) {
+    if (pendingSaves.length === 0 || !repositoryRef.current || retryingSavesRef.current) {
       return;
     }
+    retryingSavesRef.current = true;
+    setRetryingSaves(true);
     setHistoryError(null);
     try {
-      await repositoryRef.current.save(pendingSave);
-      setRecords((current) => mergeRecords(current, [pendingSave]));
-      rememberBldRecord(pendingSave);
-      setSelectedRecord(pendingSave);
-      setPendingSave(null);
-    } catch (error) {
-      setHistoryError(
-        error instanceof Error ? error.message : "记录保存失败",
-      );
+      for (const record of pendingSaves) {
+        try {
+          await repositoryRef.current.save(record);
+          unsavedRecordsRef.current.delete(record.id);
+          setRecords((current) => mergeRecords(current, [record]));
+          rememberBldRecord(record);
+          setPendingSaves((current) => current.filter((item) => item.id !== record.id));
+        } catch (error) {
+          setHistoryError(error instanceof Error ? error.message : "记录保存失败");
+        }
+      }
+    } finally {
+      retryingSavesRef.current = false;
+      setRetryingSaves(false);
     }
   };
 
@@ -496,6 +514,10 @@ export function App(): React.JSX.Element {
     ) {
       return;
     }
+    if ([...unsavedRecordsRef.current.values()].some((record) => getSolveGroup(record) === historyGroup)) {
+      setHistoryError("请先保存本组待处理记录后再清空");
+      return;
+    }
     if (
       !window.confirm(
         `清空第 ${historyGroup} 组的全部历史记录？此操作无法撤销。`,
@@ -512,9 +534,6 @@ export function App(): React.JSX.Element {
         current.filter((record) => !clearedIds.has(record.id)),
       );
       setSelectedRecord((current) =>
-        current && clearedIds.has(current.id) ? null : current,
-      );
-      setPendingSave((current) =>
         current && clearedIds.has(current.id) ? null : current,
       );
       setAutoReplayPending(false);
@@ -539,6 +558,9 @@ export function App(): React.JSX.Element {
   ): Promise<number | null> => {
     if (!repositoryRef.current || historyBusy) {
       throw new Error("记录仓库尚未准备好");
+    }
+    if ([...unsavedRecordsRef.current.values()].some((record) => getSolveGroup(record) === historyGroup) || feedbackSaveRef.current || reanalyzingRecordId) {
+      throw new Error("请先保存待处理记录，并等待当前数据操作完成后再导入");
     }
     const parsedRecords = parseHistoryGroupData(value, historyGroup);
     if (
@@ -582,9 +604,6 @@ export function App(): React.JSX.Element {
       setSelectedRecord((current) =>
         current && getSolveGroup(current) === historyGroup ? null : current,
       );
-      setPendingSave((current) =>
-        current && getSolveGroup(current) === historyGroup ? null : current,
-      );
       setAutoReplayPending(false);
       return importedRecords.length;
     } catch (error) {
@@ -598,6 +617,7 @@ export function App(): React.JSX.Element {
   };
 
   const openHistorySummary = (): void => {
+    if (!controller || !canConfigureSession(controller.getState())) return;
     controller?.setInputSuspended(true);
     setHistorySummaryOpen(true);
   };
@@ -654,12 +674,13 @@ export function App(): React.JSX.Element {
 
   const buildLocalDataBackup = async (): Promise<LocalDataBackupV2> => {
     const repository = bldLibraryRepositoryRef.current!;
-    const [formulas, mnemonics, cards, allRecords] = await Promise.all([
+    const [formulas, mnemonics, cards, savedRecords] = await Promise.all([
       repository.listFormulas(),
       repository.listMnemonics(),
       repository.listKnowledgeCards(),
       repositoryRef.current!.list(),
     ]);
+    const allRecords = mergeRecords(savedRecords, [...unsavedRecordsRef.current.values()]);
     const context = recentContextRef.current ?? recentBldTrainingCardIds(
       allRecords,
     );
@@ -695,6 +716,9 @@ export function App(): React.JSX.Element {
   };
 
   const importLocalData = async (value: unknown): Promise<boolean> => {
+    if (!controller || !canConfigureSession(controller.getState()) || unsavedRecordsRef.current.size > 0 || feedbackSaveRef.current || historyBusy || reanalyzingRecordId || historyLoading) {
+      throw new Error("请先保存待处理记录，并等待当前数据操作完成后再导入");
+    }
     const backup = parseLocalDataBackup(value);
     const importedRecords = backup.version === 2
       ? backup.data.historyGroups.flatMap((group) => group.records)
@@ -707,45 +731,12 @@ export function App(): React.JSX.Element {
       return false;
     }
     const libraryRepository = bldLibraryRepositoryRef.current!;
-    const [previousFormulas, previousMnemonics, previousCards] =
-      await Promise.all([
-        libraryRepository.listFormulas(),
-        libraryRepository.listMnemonics(),
-        libraryRepository.listKnowledgeCards(),
-      ]);
-    const previousRecords = await repositoryRef.current!.list();
-    const previousContext = recentContextRef.current ??
-      recentBldTrainingCardIds(previousRecords);
-    try {
-      settingsRepositoryRef.current!.save(backup.data.settings);
-      solvePreferenceRepositoryRef.current!.saveStrict(
-        backup.data.solvePreferences,
-      );
-      recentContextRepositoryRef.current!.save(
-        backup.data.recentBldTrainingCardIds,
-      );
-      await libraryRepository.replaceBackupData(
+    await restoreLocalDataBackup(backup, () => libraryRepository.replaceBackupData(
         backup.data.formulas,
         backup.data.mnemonics,
         backup.data.knowledgeCards,
-      );
-      if (importedRecords) {
-        await repositoryRef.current!.replaceAll(importedRecords);
-      }
-    } catch (error) {
-      settingsRepositoryRef.current!.save(settings);
-      solvePreferenceRepositoryRef.current!.saveStrict(solvePreferences);
-      recentContextRepositoryRef.current!.save(previousContext);
-      await libraryRepository.replaceBackupData(
-        previousFormulas,
-        previousMnemonics,
-        previousCards,
-      );
-      if (importedRecords) {
-        await repositoryRef.current!.replaceAll(previousRecords);
-      }
-      throw error;
-    }
+        importedRecords ?? undefined,
+    ));
 
     setFormulaEntries(backup.data.formulas);
     setMnemonicEntries(backup.data.mnemonics);
@@ -755,7 +746,6 @@ export function App(): React.JSX.Element {
     storeRecentBldContext(backup.data.recentBldTrainingCardIds);
     if (importedRecords) {
       setRecords(mergeRecords([], importedRecords));
-      setPendingSave(null);
     }
     setSelectedRecord(null);
     setAutoReplayPending(false);
@@ -789,16 +779,19 @@ export function App(): React.JSX.Element {
   };
 
   const openFormulaLibrary = (prefill?: FormulaLibraryPrefill): void => {
+    if (!controller || !canConfigureSession(controller.getState())) return;
     controller?.setInputSuspended(true);
     setLibraryDialog({ kind: "formula", prefill });
   };
 
   const openMnemonicLibrary = (prefill?: string): void => {
+    if (!controller || !canConfigureSession(controller.getState())) return;
     controller?.setInputSuspended(true);
     setLibraryDialog({ kind: "mnemonic", prefill });
   };
 
   const browseMnemonicLibrary = (): void => {
+    if (!controller || !canConfigureSession(controller.getState())) return;
     controller?.setInputSuspended(true);
     setLibraryDialog({ kind: "mnemonic", initialView: "browse" });
   };
@@ -884,14 +877,7 @@ export function App(): React.JSX.Element {
       return feedbackSaveRef.current.promise;
     }
     const promise = (async () => {
-      const saved = await saveBldKnowledgeFeedback({
-        record,
-        currentCards: knowledgeCards,
-        issues: knowledgeIssues,
-        saveCards: (cards) =>
-          bldLibraryRepositoryRef.current!.saveKnowledgeCards(cards),
-        saveRecord: (updated) => repositoryRef.current!.save(updated),
-      });
+      const saved = await repositoryRef.current!.saveBldKnowledgeFeedback(record.id, knowledgeIssues);
       setKnowledgeCards(saved.cards);
       setRecords((current) => mergeRecords(current, [saved.record]));
       setSelectedRecord((current) =>
@@ -956,6 +942,7 @@ export function App(): React.JSX.Element {
         status={sessionStatus}
         loading={historyLoading}
         busy={historyBusy}
+        dialogsAvailable={dialogsAvailable}
         error={historyError}
         onReplay={(record) => {
           setLatestFeedbackRecordId(null);
@@ -1054,12 +1041,15 @@ export function App(): React.JSX.Element {
             onKnowledgeIssuesChange={setKnowledgeIssues}
           />
         ) : null}
-        {pendingSave ? (
+        {pendingSaves.length > 0 ? (
           <div className="save-error-bar" role="alert">
-            <span>记录保存失败</span>
-            <button type="button" onClick={() => void retryPendingSave()}>
+            <span>{pendingSaves.length} 条记录保存失败</span>
+            <button type="button" disabled={retryingSaves} onClick={() => void retryPendingSave()}>
               重试
             </button>
+            <button type="button" onClick={() => void exportLocalData().catch((error: unknown) =>
+              setHistoryError(error instanceof Error ? error.message : "导出失败"),
+            )}>导出含未保存记录的备份</button>
           </div>
         ) : null}
         {libraryDialog?.kind === "formula" ? (
@@ -1090,7 +1080,7 @@ export function App(): React.JSX.Element {
       <PwaStatus
         canUpdate={
           sessionStatus === "ready" &&
-          !pendingSave &&
+          unsavedRecordsRef.current.size === 0 &&
           !autoReplayPending &&
           libraryDialog === null
         }

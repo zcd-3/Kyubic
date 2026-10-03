@@ -50,6 +50,7 @@ export function canReplaceScramble(session: SolveSession): boolean {
   return (
     session.status === "ready" &&
     session.scrambleIndex === 0 &&
+    session.pendingScrambleMove === null &&
     session.deviationMoves.length === 0
   );
 }

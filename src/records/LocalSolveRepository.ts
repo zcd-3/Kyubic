@@ -1,4 +1,6 @@
-import type { SolveGroup, SolveRecord } from "../types/records";
+import { isBldSolveRecord, type SolveGroup, type SolveRecord } from "../types/records";
+import { createBldKnowledgeFeedback } from "./createBldSolveRecord";
+import { normalizeBldKnowledgeCard, type BldKnowledgeCardV1, type BldKnowledgeIssue } from "../bld/bldMemory";
 import type { SolveRepository } from "./SolveRepository";
 import { getSolveGroup } from "./solveResult";
 import {
@@ -6,6 +8,7 @@ import {
   openLocalDatabase,
   requestResult,
   SOLVE_RECORD_STORE,
+  BLD_KNOWLEDGE_CARD_STORE,
   transactionComplete,
 } from "../storage/localDatabase";
 
@@ -128,6 +131,34 @@ export class LocalSolveRepository implements SolveRepository {
       transaction.objectStore(SOLVE_RECORD_STORE).get(id),
     );
     return normalizeRecord(result);
+  }
+
+  async saveBldKnowledgeFeedback(id: string, issues: readonly BldKnowledgeIssue[], settledAt = Date.now()) {
+    const database = await this.openDatabase();
+    const transaction = database.transaction([SOLVE_RECORD_STORE, BLD_KNOWLEDGE_CARD_STORE], "readwrite");
+    const completion = transactionComplete(transaction);
+    try {
+      const recordStore = transaction.objectStore(SOLVE_RECORD_STORE);
+      const cardStore = transaction.objectStore(BLD_KNOWLEDGE_CARD_STORE);
+      const [rawRecord, rawCards] = await Promise.all([
+        requestResult(recordStore.get(id)), requestResult(cardStore.getAll()),
+      ]);
+      const record = normalizeRecord(rawRecord);
+      if (!record || !isBldSolveRecord(record)) throw new Error("找不到待结算的盲拧记录");
+      const currentCards = rawCards.map(normalizeBldKnowledgeCard)
+        .filter((card): card is BldKnowledgeCardV1 => card !== null);
+      const saved = createBldKnowledgeFeedback({ record, currentCards, issues, settledAt });
+      if (!record.bld.knowledgeFeedback) {
+        for (const card of saved.cards) cardStore.put(structuredClone(card), card.id);
+        recordStore.put(structuredClone(saved.record));
+      }
+      await completion;
+      return saved;
+    } catch (error) {
+      try { transaction.abort(); } catch { /* Already aborted or completed. */ }
+      await completion.catch(() => undefined);
+      throw error;
+    }
   }
 
   async list(): Promise<SolveRecord[]> {

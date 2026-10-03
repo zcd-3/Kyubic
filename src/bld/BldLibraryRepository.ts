@@ -2,6 +2,7 @@ import {
   BLD_FORMULA_STORE,
   BLD_KNOWLEDGE_CARD_STORE,
   BLD_MNEMONIC_STORE,
+  SOLVE_RECORD_STORE,
   LOCAL_DATABASE_NAME,
   openLocalDatabase,
   requestResult,
@@ -19,6 +20,8 @@ import {
   type BldKnowledgeCardV1,
 } from "./bldMemory";
 import { formulaTextToCommutator } from "./bldAlgorithmNotation";
+import type { SolveRecord } from "../types/records";
+import { isValidSolveRecord } from "../records/validateSolveRecord";
 
 export class BldLibraryRepository {
   private databasePromise: Promise<IDBDatabase> | null = null;
@@ -118,6 +121,7 @@ export class BldLibraryRepository {
     formulas: readonly FormulaEntryV1[],
     mnemonics: readonly MnemonicEntryV2[],
     cards: readonly BldKnowledgeCardV1[],
+    records?: readonly SolveRecord[],
   ): Promise<void> {
     const normalizedFormulas = formulas.map(normalizeFormulaEntry);
     const normalizedMnemonics = mnemonics.map(normalizeMnemonicEntry);
@@ -132,6 +136,9 @@ export class BldLibraryRepository {
     const preparedFormulas = normalizedFormulas as FormulaEntryV1[];
     const preparedMnemonics = normalizedMnemonics as MnemonicEntryV2[];
     const preparedCards = normalizedCards as BldKnowledgeCardV1[];
+    if (records && (!records.every(isValidSolveRecord) || new Set(records.map((record) => record.id)).size !== records.length)) {
+      throw new Error("备份中的历史记录无效");
+    }
     if (
       new Set(preparedFormulas.map(formulaKey)).size !== preparedFormulas.length ||
       new Set(preparedMnemonics.map((entry) => entry.code)).size !==
@@ -143,24 +150,36 @@ export class BldLibraryRepository {
 
     const database = await this.openDatabase();
     const transaction = database.transaction(
-      [BLD_FORMULA_STORE, BLD_MNEMONIC_STORE, BLD_KNOWLEDGE_CARD_STORE],
+      [BLD_FORMULA_STORE, BLD_MNEMONIC_STORE, BLD_KNOWLEDGE_CARD_STORE,
+        ...(records ? [SOLVE_RECORD_STORE] : [])],
       "readwrite",
     );
     const completion = transactionComplete(transaction);
     const formulaStore = transaction.objectStore(BLD_FORMULA_STORE);
     const mnemonicStore = transaction.objectStore(BLD_MNEMONIC_STORE);
     const cardStore = transaction.objectStore(BLD_KNOWLEDGE_CARD_STORE);
-    formulaStore.clear();
-    mnemonicStore.clear();
-    cardStore.clear();
-    for (const entry of preparedFormulas) {
-      formulaStore.put(structuredClone(entry), formulaKey(entry));
-    }
-    for (const entry of preparedMnemonics) {
-      mnemonicStore.put(structuredClone(entry), entry.code);
-    }
-    for (const card of preparedCards) {
-      cardStore.put(structuredClone(card), card.id);
+    try {
+      formulaStore.clear();
+      mnemonicStore.clear();
+      cardStore.clear();
+      for (const entry of preparedFormulas) {
+        formulaStore.put(structuredClone(entry), formulaKey(entry));
+      }
+      for (const entry of preparedMnemonics) {
+        mnemonicStore.put(structuredClone(entry), entry.code);
+      }
+      for (const card of preparedCards) {
+        cardStore.put(structuredClone(card), card.id);
+      }
+      if (records) {
+        const recordStore = transaction.objectStore(SOLVE_RECORD_STORE);
+        recordStore.clear();
+        for (const record of records) recordStore.put(structuredClone(record));
+      }
+    } catch (error) {
+      transaction.abort();
+      await completion.catch(() => undefined);
+      throw error;
     }
     await completion;
   }

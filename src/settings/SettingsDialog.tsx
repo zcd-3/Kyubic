@@ -157,7 +157,7 @@ export function SettingsDialog({
       aria-labelledby="settings-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!letterDialogOpen) {
+        if (!letterDialogOpen && !saving && !transferring) {
           onCancel();
         }
       }}
@@ -165,7 +165,7 @@ export function SettingsDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!changed) {
+          if (saving || transferring || !changed) {
             return;
           }
           if (floatingPositionError) {
@@ -218,6 +218,7 @@ export function SettingsDialog({
             className="dialog-close"
             aria-label="关闭设置"
             onClick={onCancel}
+            disabled={saving || transferring}
           >
             ×
           </button>
@@ -243,7 +244,7 @@ export function SettingsDialog({
           <div className="settings-data-actions">
             <button
               type="button"
-              disabled={transferring || !onExportLocalData}
+              disabled={saving || transferring || !onExportLocalData}
               onClick={() => {
                 setTransferring(true);
                 setValidationMessage(null);
@@ -258,7 +259,7 @@ export function SettingsDialog({
             </button>
             <button
               type="button"
-              disabled={transferring || !onImportLocalData}
+              disabled={saving || transferring || !onImportLocalData}
               onClick={() => importInputRef.current?.click()}
             >
               导入备份

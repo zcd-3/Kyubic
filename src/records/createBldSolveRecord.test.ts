@@ -5,8 +5,12 @@ import type { BldProgressAnalysisResult } from "../bld/bldProgressTypes";
 import { isBldSolveRecord } from "../types/records";
 import {
   createBldSolveRecord,
-  saveBldKnowledgeFeedback,
+  createBldKnowledgeFeedback,
 } from "./createBldSolveRecord";
+import { LocalSolveRepository } from "./LocalSolveRepository";
+import { BldLibraryRepository } from "../bld/BldLibraryRepository";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { vi } from "vitest";
 
 describe("createBldSolveRecord", () => {
   it("uses the CFOP table timing fields with Inspect as step pause time", async () => {
@@ -172,29 +176,10 @@ describe("createBldSolveRecord", () => {
     if (!isBldSolveRecord(record)) {
       throw new Error("expected BLD record");
     }
-    let cardWrites = 0;
-    let recordWrites = 0;
-    const saveCards = async () => {
-      cardWrites += 1;
-    };
-    await expect(saveBldKnowledgeFeedback({
+    const saved = createBldKnowledgeFeedback({
       record,
       currentCards: [],
       issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
-      saveCards,
-      saveRecord: async () => {
-        throw new Error("save failed");
-      },
-      settledAt: 50,
-    })).rejects.toThrow("save failed");
-    const saved = await saveBldKnowledgeFeedback({
-      record,
-      currentCards: [],
-      issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
-      saveCards,
-      saveRecord: async () => {
-        recordWrites += 1;
-      },
       settledAt: 50,
     });
     expect(saved.cards[0]).toMatchObject({
@@ -207,18 +192,32 @@ describe("createBldSolveRecord", () => {
       settledAt: 50,
       issues: [{ cardId: "mnemonic:VH", feedback: "hesitated" }],
     });
-    await saveBldKnowledgeFeedback({
+    expect(createBldKnowledgeFeedback({
       record: saved.record,
       currentCards: saved.cards,
       issues: [],
-      saveCards: async () => {
-        cardWrites += 1;
-      },
-      saveRecord: async () => {
-        recordWrites += 1;
-      },
+    })).toEqual(saved);
+
+    const factory = new IDBFactory();
+    const repository = new LocalSolveRepository(factory, "atomic-feedback");
+    const library = new BldLibraryRepository(factory, "atomic-feedback");
+    await repository.save(record);
+    const put = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
+      if (this.name === "solve-records") throw new Error("save failed");
+      return put.apply(this, args);
     });
-    expect(cardWrites).toBe(2);
-    expect(recordWrites).toBe(1);
+    await expect(repository.saveBldKnowledgeFeedback(record.id, [], 50)).rejects.toThrow("save failed");
+    spy.mockRestore();
+    expect(await library.listKnowledgeCards()).toEqual([]);
+    expect((await repository.getById(record.id))?.bld?.knowledgeFeedback).toBeUndefined();
+    const otherWindow = new LocalSolveRepository(factory, "atomic-feedback");
+    const [first, second] = await Promise.all([
+      repository.saveBldKnowledgeFeedback(record.id, [{ cardId: "mnemonic:VH", feedback: "hesitated" }], 50),
+      otherWindow.saveBldKnowledgeFeedback(record.id, [], 100),
+    ]);
+    expect(second.record).toEqual(first.record);
+    expect(second.cards).toEqual(expect.arrayContaining(first.cards));
+    expect((await library.listKnowledgeCards()).every((card) => card.exposureCount === 1)).toBe(true);
   });
 });

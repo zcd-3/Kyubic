@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { App } from "../app/App";
+vi.mock("../PwaStatus", () => ({ PwaStatus: () => null }));
 import {
   APP_SETTINGS_STORAGE_KEY,
   DEFAULT_APP_SETTINGS,
@@ -28,6 +32,22 @@ class MemoryStorage implements SettingsStorage {
 }
 
 describe("app settings", () => {
+  it("starts with defaults when the localStorage getter throws", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() { throw new DOMException("denied", "SecurityError"); },
+    });
+    try {
+      const repository = new AppSettingsRepository();
+      expect(repository.load()).toEqual(DEFAULT_APP_SETTINGS);
+      expect(() => repository.save(DEFAULT_APP_SETTINGS)).toThrow("无法保存设置");
+      expect(() => renderToStaticMarkup(createElement(App))).not.toThrow();
+    } finally {
+      if (original) Object.defineProperty(globalThis, "localStorage", original);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
   it("defaults to both CFOP colors with Manual hidden", () => {
     const loaded = new AppSettingsRepository(new MemoryStorage()).load();
 
