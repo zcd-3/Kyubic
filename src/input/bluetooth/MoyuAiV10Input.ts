@@ -241,7 +241,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
         connectionState: "synchronizing",
         error: null,
       });
-      const statusPromise = this.waitForSolvedStatus();
+      const statusPromise = this.waitForInitialStatus();
       void statusPromise.catch(() => undefined);
       await this.writeRequest(0xa1);
       await this.writeRequest(0xa3);
@@ -338,7 +338,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     this.clock.reset();
   }
 
-  private waitForSolvedStatus(): Promise<void> {
+  private waitForInitialStatus(): Promise<void> {
     if (this.initialStatusVerified) {
       return Promise.resolve();
     }
@@ -418,9 +418,6 @@ export class MoyuAiV10Input implements MoveInputAdapter {
       return;
     }
     if (packet.type === "status") {
-      if (!packet.solved) {
-        throw new Error("连接前请先将实体魔方复原");
-      }
       this.lastCounter = packet.counter;
       this.initialStatusVerified = true;
       this.update({});

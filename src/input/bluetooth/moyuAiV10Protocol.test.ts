@@ -13,6 +13,7 @@ import {
 } from "./moyuAiV10Identity";
 import {
   createSafeRequest,
+  MOYU_NOTIFY_CHARACTERISTIC,
   MoyuAiV10Cipher,
   parseMoyuPacket,
 } from "./moyuAiV10Protocol";
@@ -168,6 +169,80 @@ describe("Moyu WeiLong V10 AI protocol", () => {
       "A1B2C3D4615D",
     );
     expect(input.getSnapshot().connectionState).toBe("awaiting-mac");
+  });
+
+  it("connects an unsolved cube and continues receiving moves after Reset", async () => {
+    const mac = "AABBCCDD615D";
+    const cipher = new MoyuAiV10Cipher(mac);
+    const status = new Uint8Array(20);
+    status[0] = 0xa3;
+    status[19] = 42;
+    Array.from({ length: 48 }, (_, index) => (Math.floor(index / 8) + 1) % 6)
+      .forEach((facelet, index) => writeBits(status, 8 + index * 3, 3, facelet));
+    expect(parseMoyuPacket(status)).toMatchObject({ solved: false });
+
+    const notify = Object.assign(new EventTarget(), {
+      value: new DataView(cipher.encrypt(status).buffer),
+      startNotifications: vi.fn().mockResolvedValue(undefined),
+    });
+    const write = {
+      properties: { writeWithoutResponse: true },
+      writeValueWithoutResponse: vi.fn(async (request: ArrayBuffer) => {
+        if (cipher.decrypt(new Uint8Array(request))[0] === 0xa3) {
+          notify.dispatchEvent(new Event("characteristicvaluechanged"));
+        }
+      }),
+    };
+    const service = {
+      getCharacteristic: vi.fn(async (uuid: string) =>
+        uuid === MOYU_NOTIFY_CHARACTERISTIC ? notify : write),
+    };
+    const gatt = {
+      connected: true,
+      connect: vi.fn().mockResolvedValue({
+        getPrimaryService: vi.fn().mockResolvedValue(service),
+      }),
+      disconnect: vi.fn(),
+    };
+    vi.stubGlobal("navigator", {
+      bluetooth: {
+        requestDevice: vi.fn().mockResolvedValue({
+          id: "device-1",
+          name: "WCU_MY32_615D",
+          gatt,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }),
+      },
+    });
+
+    const input = new MoyuAiV10Input();
+    await input.requestDevice();
+    await expect(input.connect(mac, false)).resolves.toBeUndefined();
+    expect(input.getSnapshot()).toMatchObject({
+      connectionState: "connected",
+      error: null,
+    });
+    notify.dispatchEvent(new Event("characteristicvaluechanged"));
+    expect(input.getSnapshot().connectionState).toBe("connected");
+    expect(gatt.disconnect).not.toHaveBeenCalled();
+
+    input.start();
+    const onMove = vi.fn();
+    input.subscribe(onMove);
+    input.resetSessionTiming();
+    const move = new Uint8Array(20);
+    move[0] = 0xa5;
+    move[11] = 43;
+    writeBits(move, 96, 5, 10);
+    notify.value = new DataView(cipher.encrypt(move).buffer);
+    notify.dispatchEvent(new Event("characteristicvaluechanged"));
+    expect(onMove).toHaveBeenCalledWith(expect.objectContaining({
+      move: "R",
+      source: "bluetooth",
+      sequence: 1,
+    }));
+    input.disconnect();
   });
 
   it("round-trips encrypted packets and limits requests to read-only opcodes", () => {
