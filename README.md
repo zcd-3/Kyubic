@@ -52,6 +52,9 @@ npm run build
 npm test
 ```
 
+上传 GitHub 并部署到 Cloudflare Pages 的步骤见
+[`docs/github-cloudflare-pages.md`](docs/github-cloudflare-pages.md)。
+
 ## 开发记录与发布
 
 项目当前处于快速开发阶段。日常开发历史以 Git commit 为准，提交说明应包含功能主题；
