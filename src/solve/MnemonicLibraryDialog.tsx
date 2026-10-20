@@ -4,6 +4,7 @@ import {
   normalizeInitialPronunciation,
   normalizeMnemonicCode,
   normalizeMnemonicEntry,
+  type InitialPronunciation,
   type MnemonicEntryV2,
   type MnemonicExportV2,
   type MnemonicTone,
@@ -36,6 +37,19 @@ function draftsFromEntries(
     pinyin: entry.initialPronunciation?.pinyin ?? "",
     tone: entry.initialPronunciation?.tone ?? "",
   }]));
+}
+
+export function countMnemonicUpdates(
+  previous: Readonly<Record<string, MnemonicDraft>>,
+  next: Readonly<Record<string, MnemonicDraft>>,
+): number {
+  return [...new Set([
+    ...Object.keys(previous),
+    ...Object.keys(next),
+  ])].filter((cellCode) =>
+    JSON.stringify(previous[cellCode] ?? null) !==
+    JSON.stringify(next[cellCode] ?? null)
+  ).length;
 }
 
 export function MnemonicLibraryDialog({
@@ -89,16 +103,32 @@ export function MnemonicLibraryDialog({
     ? "没有找到该 code 的联想词"
     : null;
   const browseDirty = useMemo(
-    () => [...new Set([
-      ...Object.keys(browseDraft),
-      ...Object.keys(browseSnapshot),
-    ])].some(
-      (cellCode) =>
-        JSON.stringify(browseDraft[cellCode] ?? null) !==
-        JSON.stringify(browseSnapshot[cellCode] ?? null),
-    ),
+    () => countMnemonicUpdates(browseSnapshot, browseDraft) > 0,
     [browseDraft, browseSnapshot],
   );
+  const duplicatePronunciations = useMemo(() => {
+    const groups = new Map<string, {
+      pronunciation: InitialPronunciation;
+      codes: string[];
+    }>();
+    for (const [cellCode, draft] of Object.entries(browseDraft)) {
+      const pronunciation = normalizeInitialPronunciation(draft);
+      if (!pronunciation) continue;
+      const key = `${pronunciation.pinyin}|${pronunciation.tone}`;
+      const group = groups.get(key);
+      if (group) {
+        group.codes.push(cellCode);
+      } else {
+        groups.set(key, { pronunciation, codes: [cellCode] });
+      }
+    }
+    return [...groups.values()]
+      .filter((group) => group.codes.length > 1)
+      .sort((left, right) =>
+        left.pronunciation.pinyin.localeCompare(right.pronunciation.pinyin) ||
+        left.pronunciation.tone - right.pronunciation.tone
+      );
+  }, [browseDraft]);
   const browseLetters = useMemo(
     () => getBldLibraryLetters("edge", settings),
     [settings],
@@ -203,9 +233,10 @@ export function MnemonicLibraryDialog({
       ).sort((left, right) => left.code.localeCompare(right.code));
       const saved = await onReplace(replacements);
       const drafts = draftsFromEntries(saved);
+      const updatedCount = countMnemonicUpdates(browseSnapshot, drafts);
       setBrowseDraft(drafts);
       setBrowseSnapshot(drafts);
-      setMessage(`已保存 ${saved.length} 条联想词`);
+      window.alert(`已更新 ${updatedCount} 项内容`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "无法保存联想词库");
     } finally {
@@ -419,6 +450,26 @@ export function MnemonicLibraryDialog({
                 );
               }}
             />
+            <section
+              className="mnemonic-pronunciation-duplicates"
+              aria-label="首字读音重复反馈"
+              aria-live="polite"
+            >
+              <h5>首字读音重复反馈</h5>
+              {duplicatePronunciations.length ? (
+                <ul>
+                  {duplicatePronunciations.map(({ pronunciation, codes }) => (
+                    <li key={`${pronunciation.pinyin}|${pronunciation.tone}`}>
+                      <strong>
+                        {formatPinyin(pronunciation.pinyin, pronunciation.tone)}
+                        （{pronunciation.tone}声）
+                      </strong>
+                      ：{[...codes].sort().join("、")}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>暂无拼音和声调均相同的重复格子</p>}
+            </section>
           </section>
         </section>
       ) : (

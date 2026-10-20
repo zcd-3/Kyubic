@@ -42,12 +42,14 @@ export function BldMnemonicPracticeDialog({
           <h2 id="bld-mnemonic-practice-title">联想词专项练习</h2>
           <button type="button" className="dialog-close" aria-label="关闭专项练习设置" onClick={onCancel}>×</button>
         </header>
-        <label className="settings-toggle">
+        <label className="settings-toggle analysis-key-pieces-toggle">
           <input
             type="checkbox"
+            role="switch"
             checked={enabled}
             onChange={(event) => setEnabled(event.currentTarget.checked)}
           />
+          <span className="analysis-switch-track" aria-hidden="true" />
           <span>启用编码头筛选</span>
         </label>
         <p>开启后，棱、角分别筛选每组二字母推荐 code 的首字母，并按当前长度构造等长 code。第二个字母和单字母尾码不限。</p>

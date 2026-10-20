@@ -261,9 +261,6 @@ export function FormulaLibraryDialog({
   const [algorithm, setAlgorithm] = useState("");
   const [commutator, setCommutator] = useState("");
   const [editingKey, setEditingKey] = useState<string | undefined>();
-  const [queryType, setQueryType] = useState<FormulaType>(
-    prefill?.type ?? "edge",
-  );
   const [queryCode, setQueryCode] = useState(prefill?.code ?? "");
   const [message, setMessage] = useState<string | null>(loadError ?? null);
   const [busy, setBusy] = useState(false);
@@ -301,31 +298,39 @@ export function FormulaLibraryDialog({
     [browseCodes, coveredCodes],
   );
 
-  const { result, queryMessage } = useMemo(() => {
+  const { results, queryMessage } = useMemo(() => {
     if (!queryCode.trim()) {
-      return { result: null, queryMessage: null };
+      return { results: [], queryMessage: null };
     }
-    try {
-      const hardCode = codeToHardCode(queryType, queryCode, settings);
-      const key = formulaKey({
-        type: queryType,
-        buffer: queryType === "edge"
-          ? settings.edgeBuffer
-          : settings.cornerBuffer,
-        hardCode,
-      });
-      const found = entryByKey.get(key) ?? null;
-      return {
-        result: found,
-        queryMessage: found ? null : "没有找到该编码的公式",
-      };
-    } catch (error) {
-      return {
-        result: null,
-        queryMessage: error instanceof Error ? error.message : "查询失败",
-      };
+    const results: FormulaEntryV1[] = [];
+    let validCode = false;
+    let queryError: string | null = null;
+    for (const queryType of ["edge", "corner"] as const) {
+      try {
+        const hardCode = codeToHardCode(queryType, queryCode, settings);
+        validCode = true;
+        const key = formulaKey({
+          type: queryType,
+          buffer: queryType === "edge"
+            ? settings.edgeBuffer
+            : settings.cornerBuffer,
+          hardCode,
+        });
+        const found = entryByKey.get(key);
+        if (found) {
+          results.push(found);
+        }
+      } catch (error) {
+        queryError = error instanceof Error ? error.message : "查询失败";
+      }
     }
-  }, [entryByKey, queryCode, queryType, settings]);
+    return {
+      results,
+      queryMessage: results.length > 0
+        ? null
+        : validCode ? "没有找到该编码的公式" : queryError,
+    };
+  }, [entryByKey, queryCode, settings]);
 
   const resetForm = (): void => {
     setType(prefill?.type ?? "edge");
@@ -566,15 +571,11 @@ export function FormulaLibraryDialog({
         <section className="library-query">
           <h3>查询公式</h3>
           <div className="library-query-row">
-            <select value={queryType} aria-label="查询类型" onChange={(event) => setQueryType(event.currentTarget.value as FormulaType)}>
-              <option value="edge">棱</option>
-              <option value="corner">角</option>
-            </select>
             <input value={queryCode} aria-label="查询编码" maxLength={4} spellCheck={false} onChange={(event) => setQueryCode(event.currentTarget.value.toUpperCase())} />
           </div>
           {queryMessage ? <p className="dialog-error" role="status">{queryMessage}</p> : null}
-          {result ? (
-            <article className="library-result">
+          {results.map((result) => (
+            <article className="library-result" key={formulaKey(result)}>
               <strong>{result.type === "edge" ? "棱" : "角"}{formulaDisplayCode(result, settings)}</strong>
               <dl>
                 <div><dt>公式</dt><dd>{result.algorithm}</dd></div>
@@ -594,7 +595,7 @@ export function FormulaLibraryDialog({
                 编辑
               </button>
             </article>
-          ) : null}
+          ))}
         </section>
       </div>
       )}

@@ -13,11 +13,14 @@ import {
   LibraryBrowseTable,
   LibraryCompletionProgress,
 } from "./LibraryBrowseTable";
-import { MnemonicLibraryDialog } from "./MnemonicLibraryDialog";
+import {
+  countMnemonicUpdates,
+  MnemonicLibraryDialog,
+} from "./MnemonicLibraryDialog";
 import { BldMnemonicPracticeDialog } from "./BldMnemonicPracticeDialog";
 
 describe("BLD library dialogs", () => {
-  it("exposes an explicit mnemonic-head practice switch", () => {
+  it("exposes a mnemonic-head practice switch", () => {
     const disabled = renderToStaticMarkup(
       <BldMnemonicPracticeDialog
         settings={DEFAULT_BLD_SETTINGS}
@@ -34,9 +37,11 @@ describe("BLD library dialogs", () => {
       />,
     );
 
+    expect(disabled).toContain('type="checkbox" role="switch"');
+    expect(disabled).not.toContain('role="switch" checked=""');
+    expect(enabled).toContain('type="checkbox" role="switch" checked=""');
+    expect(disabled).toContain('class="analysis-switch-track" aria-hidden="true"');
     expect(disabled).toContain("启用编码头筛选");
-    expect(disabled).not.toContain('type="checkbox" checked=""');
-    expect(enabled).toContain('type="checkbox" checked=""');
     expect(enabled).toContain("按当前长度构造等长 code");
   });
 
@@ -157,7 +162,43 @@ describe("BLD library dialogs", () => {
     expect(html).toContain('<option value="corner" selected="">角</option>');
     expect(html).toContain('value="AB"');
     expect(html).toContain("TEST FORMULA");
+    expect(html).not.toContain('aria-label="查询类型"');
+    expect(html).not.toContain("编码无法按当前字母表还原为目标位置");
     expect(html).not.toContain(">查询</button>");
+  });
+
+  it.each([
+    { code: "CD", types: ["edge", "corner"] as const },
+    { code: "GK", types: ["edge"] as const },
+  ])("queries both formula types for $code regardless of the prefilled type", ({ code, types }) => {
+    const html = renderToStaticMarkup(
+      <FormulaLibraryDialog
+        entries={types.map((type) => ({
+          version: 1,
+          type,
+          buffer: type === "edge"
+            ? DEFAULT_BLD_SETTINGS.edgeBuffer
+            : DEFAULT_BLD_SETTINGS.cornerBuffer,
+          hardCode: codeToHardCode(type, code, DEFAULT_BLD_SETTINGS),
+          algorithm: `${type} FORMULA`,
+          commutator: "[R, U]",
+        }))}
+        settings={DEFAULT_BLD_SETTINGS}
+        prefill={{ type: "corner", code }}
+        onSave={vi.fn()}
+        onImport={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    for (const type of types) {
+      expect(html).toContain(`${type === "edge" ? "棱" : "角"}${code}`);
+      expect(html).toContain(`${type} FORMULA`);
+    }
+    expect(html.match(/class="library-result"/g)).toHaveLength(types.length);
+    expect(html).not.toContain('aria-label="查询类型"');
+    expect(html).not.toContain('class="dialog-error"');
+    expect(html).toContain('<option value="corner" selected="">角</option>');
   });
 
   it("parses Excel and Markdown formula rows", () => {
@@ -225,5 +266,59 @@ describe("BLD library dialogs", () => {
     expect(html).toContain("联想词一览");
     expect(html).toContain(">返回</button>");
     expect(html).not.toContain(">浏览</button>");
+    expect(html).toContain("暂无拼音和声调均相同的重复格子");
+  });
+
+  it("counts changed codes once, including additions and deletions", () => {
+    const previous = {
+      CD: { word: "测试", pinyin: "ce", tone: 4 as const },
+      EF: { word: "不变", pinyin: "bu", tone: 4 as const },
+      GH: { word: "删除", pinyin: "shan", tone: 1 as const },
+    };
+    const next = {
+      CD: { word: "词语", pinyin: "ci", tone: 2 as const },
+      EF: previous.EF,
+      JK: { word: "新增", pinyin: "xin", tone: 1 as const },
+    };
+
+    expect(countMnemonicUpdates(previous, next)).toBe(3);
+    expect(countMnemonicUpdates(next, next)).toBe(0);
+    expect(countMnemonicUpdates(previous, { ...previous, CD: next.CD })).toBe(1);
+  });
+
+  it("lists every duplicate pronunciation below the table, matching both pinyin and tone", () => {
+    const html = renderToStaticMarkup(
+      <MnemonicLibraryDialog
+        entries={[
+          { version: 2, code: "CD", word: "测试", initialPronunciation: { pinyin: "ce", tone: 4 } },
+          { version: 2, code: "EF", word: "侧面", initialPronunciation: { pinyin: " CE ", tone: 4 } },
+          { version: 2, code: "GH", word: "策划", initialPronunciation: { pinyin: "ce", tone: 4 } },
+          { version: 2, code: "JK", word: "层次", initialPronunciation: { pinyin: "ce", tone: 2 } },
+          { version: 2, code: "LM", word: "词语", initialPronunciation: { pinyin: "ci", tone: 4 } },
+          { version: 2, code: "NP", word: "传统" },
+          { version: 2, code: "QR", word: "旧词" },
+          { version: 2, code: "ST", word: "词汇", initialPronunciation: { pinyin: "ci", tone: 4 } },
+          { version: 2, code: "ZZ", word: "测试库外编码", initialPronunciation: { pinyin: "ce", tone: 4 } },
+        ]}
+        settings={DEFAULT_BLD_SETTINGS}
+        initialView="browse"
+        onSave={vi.fn()}
+        onImport={vi.fn()}
+        onReplace={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const feedback = html.slice(html.indexOf('aria-label="首字读音重复反馈"'));
+
+    expect(feedback).toContain("cè（4声）");
+    expect(feedback).toContain("CD、EF、GH、ZZ");
+    expect(feedback).toContain("cì（4声）");
+    expect(feedback).toContain("LM、ST");
+    expect(feedback).not.toContain("JK");
+    expect(feedback).not.toContain("NP");
+    expect(feedback).not.toContain("QR");
+    expect(html.indexOf('aria-label="首字读音重复反馈"')).toBeGreaterThan(
+      html.indexOf('aria-label="首字读音"'),
+    );
   });
 });

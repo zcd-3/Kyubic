@@ -1245,6 +1245,11 @@ select:disabled {
   letter-spacing: 0.04em;
 }
 
+.bld-feedback-mnemonic-word {
+  overflow-wrap: anywhere;
+  font-size: calc(0.66rem + 2px);
+}
+
 .bld-feedback-panel .bld-feedback-add {
   min-height: 24px;
   padding: 2px 6px;
@@ -1430,6 +1435,7 @@ select:disabled {
   position: relative;
   width: 34px;
   height: 18px;
+  flex-shrink: 0;
   border: 1px solid var(--absolute-border);
   border-radius: 999px;
   background: var(--absolute-hover);
@@ -1890,6 +1896,20 @@ select:disabled {
   accent-color: var(--absolute-accent);
 }
 
+.settings-dialog .analysis-key-pieces-toggle {
+  justify-self: start;
+  color: var(--absolute-fg);
+}
+
+.settings-dialog .settings-toggle-row {
+  justify-self: stretch;
+  justify-content: space-between;
+}
+
+.settings-toggle-row .analysis-switch-track {
+  order: 1;
+}
+
 .settings-data-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1909,7 +1929,7 @@ select:disabled {
   padding-block: 4px;
 }
 
-.settings-bld-hover {
+.settings-bld .settings-bld-hover {
   display: grid;
   padding: 10px;
   border: 1px solid var(--absolute-border);
@@ -1931,9 +1951,11 @@ select:disabled {
 }
 
 .settings-bld-hover-children {
-  display: flex;
-  padding-left: 24px;
-  gap: 14px;
+  display: grid;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--absolute-border);
+  gap: 8px;
 }
 
 .library-dialog {
@@ -1944,6 +1966,10 @@ select:disabled {
   border-radius: 8px;
   background: var(--absolute-bg);
   color: var(--absolute-fg);
+}
+
+.formula-library-dialog {
+  min-height: min(640px, calc(100vh - 40px));
 }
 
 .library-dialog::backdrop {
@@ -2458,6 +2484,26 @@ select:disabled {
 .mnemonic-pronunciation-preview {
   color: var(--absolute-muted);
   text-align: right;
+}
+
+.mnemonic-pronunciation-duplicates {
+  width: min(640px, calc(100vw - 88px));
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.mnemonic-pronunciation-duplicates h5 {
+  margin: 4px 0 8px;
+  font-size: inherit;
+}
+
+.mnemonic-pronunciation-duplicates ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.mnemonic-pronunciation-duplicates li + li {
+  margin-top: 6px;
 }
 
 .bld-code-token {

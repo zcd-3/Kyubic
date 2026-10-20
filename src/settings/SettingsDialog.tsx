@@ -226,14 +226,16 @@ export function SettingsDialog({
 
         <section>
           <h3>显示</h3>
-          <label className="settings-toggle">
+          <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
             <input
               type="checkbox"
+              role="switch"
               checked={manualScrambleButton}
               onChange={(event) =>
                 setManualScrambleButton(event.currentTarget.checked)
               }
             />
+            <span className="analysis-switch-track" aria-hidden="true" />
             <span>显示 Manual 打乱按钮</span>
           </label>
         </section>
@@ -480,9 +482,10 @@ export function SettingsDialog({
             </fieldset>
             <fieldset className="settings-bld-hover">
               <legend>悬停显示</legend>
-              <label>
+              <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={bldCodeHover.mnemonicEnabled}
                   onChange={(event) =>
                     setHoverOption(
@@ -490,11 +493,13 @@ export function SettingsDialog({
                       event.currentTarget.checked,
                     )}
                 />
+                <span className="analysis-switch-track" aria-hidden="true" />
                 <span>联想词悬停显示</span>
               </label>
-              <label>
+              <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={bldCodeHover.formulaEnabled}
                   onChange={(event) =>
                     setHoverOption(
@@ -502,24 +507,14 @@ export function SettingsDialog({
                       event.currentTarget.checked,
                     )}
                 />
+                <span className="analysis-switch-track" aria-hidden="true" />
                 <span>公式悬停显示</span>
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={bldCodeHover.showFamiliarity}
-                  onChange={(event) =>
-                    setHoverOption(
-                      "showFamiliarity",
-                      event.currentTarget.checked,
-                    )}
-                />
-                <span>显示熟悉度</span>
-              </label>
               <div className="settings-bld-hover-children">
-                <label>
+                <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     disabled={!bldCodeHover.formulaEnabled}
                     checked={bldCodeHover.showAlgorithm}
                     onChange={(event) =>
@@ -528,11 +523,13 @@ export function SettingsDialog({
                         event.currentTarget.checked,
                       )}
                   />
+                  <span className="analysis-switch-track" aria-hidden="true" />
                   <span>显示公式</span>
                 </label>
-                <label>
+                <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
                   <input
                     type="checkbox"
+                    role="switch"
                     disabled={!bldCodeHover.formulaEnabled}
                     checked={bldCodeHover.showCommutator}
                     onChange={(event) =>
@@ -541,9 +538,24 @@ export function SettingsDialog({
                         event.currentTarget.checked,
                       )}
                   />
+                  <span className="analysis-switch-track" aria-hidden="true" />
                   <span>显示交换子</span>
                 </label>
               </div>
+              <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={bldCodeHover.showFamiliarity}
+                  onChange={(event) =>
+                    setHoverOption(
+                      "showFamiliarity",
+                      event.currentTarget.checked,
+                    )}
+                />
+                <span className="analysis-switch-track" aria-hidden="true" />
+                <span>显示熟悉度</span>
+              </label>
             </fieldset>
           </div>
           {floatingPositionError ? (

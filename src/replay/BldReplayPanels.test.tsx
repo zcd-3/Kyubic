@@ -6,6 +6,7 @@ import {
 } from "../settings/appSettings";
 import type { BldSolveRecord } from "../types/records";
 import { BldReplayCode } from "./BldReplayCode";
+import { BldKnowledgeFeedbackPanel } from "./BldKnowledgeFeedbackPanel";
 import { ReplayPage } from "./ReplayPage";
 import { ReplayStepList } from "./ReplayStepList";
 import { ReplayTimeline } from "./ReplayTimeline";
@@ -211,7 +212,7 @@ describe("BLD replay panels", () => {
     expect(historyHtml).not.toContain('aria-label="本局反馈"');
   });
 
-  it("shows mnemonic material when hovering its feedback code", () => {
+  it("shows mnemonic words directly after feedback codes without a tooltip", () => {
     const record = bldRecord();
     record.bld.trainingCards![0] = {
       id: "mnemonic:AB",
@@ -220,23 +221,20 @@ describe("BLD replay panels", () => {
       displayCode: "AB",
       hasMaterial: true,
     };
-    const settings = structuredClone(DEFAULT_APP_SETTINGS);
-    settings.display.bldCodeHover.mnemonicEnabled = true;
     const html = renderToStaticMarkup(
-      <ReplayPage
+      <BldKnowledgeFeedbackPanel
         record={record}
-        settings={settings}
-        onClose={() => {}}
-        showKnowledgeFeedback
+        formulas={[]}
         mnemonics={[{ version: 2, code: "AB", word: "苹果" }]}
-        knowledgeIssues={[]}
-        onKnowledgeIssuesChange={() => {}}
+        issues={[]}
+        onIssuesChange={() => {}}
       />,
     );
 
-    expect(html).toContain('class="bld-code-token has-tooltip"');
-    expect(html).toContain('role="tooltip"');
-    expect(html).toContain("联想词：苹果");
+    expect(html).toContain('<strong>AB</strong><span class="bld-feedback-mnemonic-word">苹果</span>');
+    expect(html).not.toContain('role="tooltip"');
+    expect(html).not.toContain("has-tooltip");
+    expect(html).toContain('aria-label="AB 评分"');
   });
 
   it("opens completed feedback immediately without an extra click", () => {

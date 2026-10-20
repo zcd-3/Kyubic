@@ -272,8 +272,6 @@ export function ReplayPage({
                       record={record}
                       formulas={formulas}
                       mnemonics={mnemonics}
-                      knowledgeCards={knowledgeCards}
-                      hoverSettings={settings.display.bldCodeHover}
                       issues={knowledgeIssues}
                       onAddFormula={onOpenFormulaLibrary}
                       onAddMnemonic={onOpenMnemonicLibrary}
