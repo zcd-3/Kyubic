@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { KeyboardMoveInput } from "../input/keyboardMoveInput";
 import {
@@ -92,11 +92,36 @@ export function SolvePage({
   onOpenMnemonicLibrary?(prefill?: string): void;
   onBrowseMnemonicLibrary?(): void;
 }): React.JSX.Element {
+  const headerRef = useRef<HTMLElement>(null);
+  const scrambleStripRef = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [mnemonicPracticeOpen, setMnemonicPracticeOpen] = useState(false);
   const [knowledgeCardsOpen, setKnowledgeCardsOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    const strip = replayOpen ? scrambleStripRef.current : null;
+    const shell = header?.closest<HTMLElement>(".main-shell");
+    if (!header || !shell) return;
+
+    const updateHeight = () => {
+      shell.style.setProperty("--header-height", `${header.offsetHeight}px`);
+      if (strip) {
+        shell.style.setProperty("--scramble-strip-height", `${strip.offsetHeight}px`);
+      }
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(header);
+    if (strip) observer.observe(strip);
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty("--header-height");
+      shell.style.removeProperty("--scramble-strip-height");
+    };
+  }, [replayOpen, suppressScramble]);
 
   useEffect(() => controller.subscribe(setSession), [controller]);
 
@@ -137,7 +162,7 @@ export function SolvePage({
 
   return (
     <main className="solve-page">
-      <header className="app-header">
+      <header ref={headerRef} className="app-header">
         <MethodSelect
           method={session.method}
           onChange={(method) => {
@@ -156,100 +181,103 @@ export function SolvePage({
         {session.inputMode === "bluetooth" ? (
           <BluetoothConnectionPanel controller={controller} />
         ) : null}
-        {settings.display.manualScrambleButton ? (
+        <div className="app-header-actions">
+          {settings.display.manualScrambleButton ? (
+            <button
+              className="toolbar-button"
+              type="button"
+              disabled={!canReplace}
+              onClick={() => setManualDialogOpen(true)}
+            >
+              Manual 打乱
+            </button>
+          ) : null}
+          <ResetButton onReset={() => controller.reset()} />
           <button
             className="toolbar-button"
             type="button"
-            disabled={!canReplace}
-            onClick={() => setManualDialogOpen(true)}
+            onClick={() => onOpenFormulaLibrary?.()}
+            disabled={!canConfigure}
           >
-            Manual 打乱
+            公式库
           </button>
-        ) : null}
-        <ResetButton onReset={() => controller.reset()} />
-        <button
-          className="toolbar-button"
-          type="button"
-          onClick={() => onOpenFormulaLibrary?.()}
-          disabled={!canConfigure}
-        >
-          公式库
-        </button>
-        <button
-          className="toolbar-button"
-          type="button"
-          onClick={() => onOpenMnemonicLibrary?.()}
-          disabled={!canConfigure}
-        >
-          联想词库
-        </button>
-        <button
-          className="toolbar-button mnemonic-browse-button"
-          type="button"
-          aria-label="浏览联想词库"
-          title="浏览联想词库"
-          onClick={() => onBrowseMnemonicLibrary?.()}
-          disabled={!canConfigure}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14M15 5v14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-        <button
-          className="toolbar-button"
-          type="button"
-          disabled={!canConfigure}
-          onClick={() => {
-            if (!canConfigureSession(controller.getState())) return;
-            controller.setInputSuspended(true);
-            setKnowledgeCardsOpen(true);
-          }}
-        >
-          记忆状态
-        </button>
-        <button
-          className="toolbar-button settings-button"
-          type="button"
-          aria-label="打开设置"
-          title="设置"
-          disabled={!canConfigure}
-          onClick={() => {
-            if (!canConfigureSession(controller.getState())) return;
-            controller.setInputSuspended(true);
-            setManualDialogOpen(false);
-            setSettingsDialogOpen(true);
-          }}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M9.6 2.5h4.8l.6 2.3c.5.2 1 .5 1.5.9l2.3-.7 2.4 4.1-1.7 1.7v1.8l1.7 1.7-2.4 4.1-2.3-.7c-.5.4-1 .7-1.5.9l-.6 2.3H9.6L9 18.6c-.5-.2-1-.5-1.5-.9l-2.3.7-2.4-4.1 1.7-1.7v-1.8L2.8 9.1 5.2 5l2.3.7c.5-.4 1-.7 1.5-.9l.6-2.3Z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-            <circle
-              cx="12"
-              cy="11.7"
-              r="3"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            />
-          </svg>
-          <span>设置</span>
-        </button>
+          <button
+            className="toolbar-button"
+            type="button"
+            onClick={() => onOpenMnemonicLibrary?.()}
+            disabled={!canConfigure}
+          >
+            联想词库
+          </button>
+          <button
+            className="toolbar-button mnemonic-browse-button"
+            type="button"
+            aria-label="浏览联想词库"
+            title="浏览联想词库"
+            onClick={() => onBrowseMnemonicLibrary?.()}
+            disabled={!canConfigure}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14M15 5v14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            className="toolbar-button"
+            type="button"
+            disabled={!canConfigure}
+            onClick={() => {
+              if (!canConfigureSession(controller.getState())) return;
+              controller.setInputSuspended(true);
+              setKnowledgeCardsOpen(true);
+            }}
+          >
+            记忆状态
+          </button>
+          <button
+            className="toolbar-button settings-button"
+            type="button"
+            aria-label="打开设置"
+            title="设置"
+            disabled={!canConfigure}
+            onClick={() => {
+              if (!canConfigureSession(controller.getState())) return;
+              controller.setInputSuspended(true);
+              setManualDialogOpen(false);
+              setSettingsDialogOpen(true);
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M9.6 2.5h4.8l.6 2.3c.5.2 1 .5 1.5.9l2.3-.7 2.4 4.1-1.7 1.7v1.8l1.7 1.7-2.4 4.1-2.3-.7c-.5.4-1 .7-1.5.9l-.6 2.3H9.6L9 18.6c-.5-.2-1-.5-1.5-.9l-2.3.7-2.4-4.1 1.7-1.7v-1.8L2.8 9.1 5.2 5l2.3.7c.5-.4 1-.7 1.5-.9l.6-2.3Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              <circle
+                cx="12"
+                cy="11.7"
+                r="3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+            </svg>
+            <span>设置</span>
+          </button>
+        </div>
       </header>
 
       <section className="solve-workspace">
         {suppressScramble ? null : (
           <div
+            ref={scrambleStripRef}
             className={[
               replayOpen ? "next-scramble-strip" : "scramble-slot",
               session.method === "bld" ? "is-bld-generator" : "",
