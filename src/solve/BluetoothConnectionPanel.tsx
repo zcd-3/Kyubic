@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { LiveCubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import {
   MoyuAiV10Input,
   type MoyuInputSnapshot,
@@ -26,8 +27,12 @@ const LABELS: Partial<Record<MoyuInputSnapshot["connectionState"], string>> = {
 
 export function BluetoothConnectionPanel({
   controller,
+  cubeViewerRef,
+  gyroFollowEnabled,
 }: {
   controller: SolveSessionController;
+  cubeViewerRef: RefObject<LiveCubingPlayerAdapter | null>;
+  gyroFollowEnabled: boolean;
 }): React.JSX.Element {
   const inputRef = useRef<MoyuAiV10Input | null>(null);
   if (!inputRef.current) {
@@ -43,6 +48,10 @@ export function BluetoothConnectionPanel({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [macDialogRequested, setMacDialogRequested] = useState(false);
   const [macDialogInitialValue, setMacDialogInitialValue] = useState("");
+  const [orientationMode, setOrientationMode] = useState<
+    "idle" | "aligning" | "following"
+  >("idle");
+  const [orientationError, setOrientationError] = useState<string | null>(null);
   const wasConnected = useRef(false);
   const previousSessionStatus = useRef(controller.getState().status);
 
@@ -54,6 +63,11 @@ export function BluetoothConnectionPanel({
     const unsubscribeState = input.subscribeState((next) => {
       setSnapshot(next);
       controller.setBluetoothConnection(next.connectionState, next.device);
+      if (wasConnected.current && next.connectionState !== "connected") {
+        cubeViewerRef.current?.clearOrientationCalibration();
+        setOrientationMode("idle");
+        setOrientationError(null);
+      }
       if (
         wasConnected.current &&
         ["disconnected", "error"].includes(next.connectionState) &&
@@ -82,10 +96,44 @@ export function BluetoothConnectionPanel({
       unsubscribeMove();
       unsubscribeState();
       unsubscribeSession();
+      cubeViewerRef.current?.clearOrientationCalibration();
       input.stop();
       input.disconnect();
     };
-  }, [controller, input]);
+  }, [controller, cubeViewerRef, input]);
+
+  useEffect(() => {
+    if (gyroFollowEnabled) {
+      return input.subscribeOrientation((orientation) =>
+        cubeViewerRef.current?.updateOrientation(orientation),
+      );
+    }
+    cubeViewerRef.current?.clearOrientationCalibration();
+    setOrientationMode("idle");
+    setOrientationError(null);
+  }, [cubeViewerRef, gyroFollowEnabled, input]);
+
+  const calibrateOrientation = (): void => {
+    if (orientationMode !== "aligning") {
+      cubeViewerRef.current?.clearOrientationCalibration();
+      setOrientationMode("aligning");
+      return;
+    }
+
+    const orientation = input.getLatestOrientation();
+    if (!orientation) {
+      setOrientationError(
+        "尚未收到陀螺仪数据。轻转整颗魔方后重试，并确认陀螺仪已启用。",
+      );
+      return;
+    }
+    if (!cubeViewerRef.current?.calibrateOrientation(orientation)) {
+      setOrientationError("3D 魔方暂时无法校准，请稍后重试。");
+      return;
+    }
+    setOrientationError(null);
+    setOrientationMode("following");
+  };
 
   const createDevice = async (): Promise<void> => {
     const enteredName = window.prompt("设备名称");
@@ -158,6 +206,7 @@ export function BluetoothConnectionPanel({
     "connecting",
     "synchronizing",
   ].includes(snapshot.connectionState);
+  const isConnected = snapshot.connectionState === "connected";
   const showDialog = [
     "awaiting-mac",
     "connecting",
@@ -172,7 +221,7 @@ export function BluetoothConnectionPanel({
         <select
           aria-label="蓝牙设备"
           value={selectedMac}
-          disabled={isBusy || snapshot.connectionState === "connected"}
+          disabled={isBusy || isConnected}
           onChange={(event) =>
             setSelectedMac(
               saveSelectedMoyuDeviceMac(event.currentTarget.value),
@@ -189,21 +238,22 @@ export function BluetoothConnectionPanel({
       </label>
       <button
         type="button"
-        disabled={isBusy || snapshot.connectionState === "connected"}
+        disabled={isBusy || isConnected}
         onClick={() => void createDevice()}
       >
         新建设备
       </button>
-      <div className="bluetooth-status">
+      <div className="bluetooth-status" role="status">
         <span className={`connection-dot is-${snapshot.connectionState}`} />
         <small>
           {LABELS[snapshot.connectionState]}
           {snapshot.device?.batteryLevel !== undefined
             ? ` · ${snapshot.device.batteryLevel}%`
             : ""}
+          {gyroFollowEnabled && orientationMode === "following" ? " · 朝向跟随中" : ""}
         </small>
       </div>
-      {snapshot.connectionState === "connected" ? (
+      {isConnected ? (
         <button type="button" onClick={() => input.disconnect()}>
           断开
         </button>
@@ -219,6 +269,37 @@ export function BluetoothConnectionPanel({
         >
           连接
         </button>
+      )}
+      {isConnected && gyroFollowEnabled && (
+        <>
+          <button
+            type="button"
+            onClick={calibrateOrientation}
+            aria-describedby={
+              orientationMode === "aligning" ? "bluetooth-orientation-guide" : undefined
+            }
+          >
+            {orientationMode === "aligning"
+              ? "确认校准"
+              : orientationMode === "following" ? "重新校准" : "校准朝向"}
+          </button>
+          {orientationMode === "aligning" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrientationMode("idle");
+                  setOrientationError(null);
+                }}
+              >
+                取消校准
+              </button>
+              <small id="bluetooth-orientation-guide" role="status">
+                {orientationError ?? "将实物的中心色朝向与屏幕对齐，保持不动后确认校准。"}
+              </small>
+            </>
+          )}
+        </>
       )}
       {(snapshot.error || (!showDialog && dialogError)) ? (
         <p>{snapshot.error ?? dialogError}</p>

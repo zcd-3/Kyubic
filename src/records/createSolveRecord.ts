@@ -1,11 +1,21 @@
 import { createCfopSteps } from "../cfop/createCfopSteps";
 import type { CfopAnalysisResult } from "../cfop/cfopTypes";
+import {
+  ROUX_STEP_LABELS,
+  ROUX_STEP_ORDER,
+  type RouxAnalysisResult,
+} from "../roux/rouxTypes";
 import type {
   CfopCrossColor,
   SolveOutcome,
   SolveRecord,
+  SolveStep,
 } from "../types/records";
 import type { SolveSession } from "../types/session";
+import {
+  createMilestoneSteps,
+  type SolveStepTimingInput,
+} from "./createMilestoneSteps";
 import { analyzeSolveTiming } from "./timingAnalysis";
 
 export function createSolveRecord(
@@ -16,20 +26,55 @@ export function createSolveRecord(
     analysis.color,
   ],
 ): SolveRecord {
+  const record = createTimedSolveRecord(session, outcome, (timing) =>
+    createCfopSteps(session.solveMoves, analysis.milestones, timing),
+  );
+  return {
+    ...record,
+    detectedCfopCrossColor: analysis.color,
+    cfopCandidateCrossColors: [...candidateCrossColors],
+    cfopFrameId: analysis.frame.id,
+    diagnostics: [
+      ...analysis.diagnostics,
+      ...(outcome === "completed" && analysis.milestones.length < 7
+        ? ["cfop-milestones-recovered-at-finish"]
+        : []),
+      ...record.diagnostics,
+    ],
+  };
+}
+
+export function createRouxSolveRecord(
+  session: SolveSession,
+  analysis: RouxAnalysisResult,
+  outcome: SolveOutcome,
+): SolveRecord {
+  const record = createTimedSolveRecord(session, outcome, (timing) =>
+    createMilestoneSteps(
+      session.solveMoves,
+      analysis.milestones,
+      timing,
+      ROUX_STEP_ORDER,
+      ROUX_STEP_LABELS,
+    ),
+  );
+  if (analysis.colors) {
+    record.rouxColors = analysis.colors;
+  }
+  return record;
+}
+
+function createTimedSolveRecord(
+  session: SolveSession,
+  outcome: SolveOutcome,
+  createSteps: (timing: SolveStepTimingInput) => SolveStep[],
+): SolveRecord {
   const durationMs =
     outcome === "dnf"
       ? session.durationMs
       : (session.solveMoves.at(-1)?.tMs ?? session.durationMs);
   const timing = analyzeSolveTiming(session.solveMoves);
-  const steps = createCfopSteps(
-    session.solveMoves,
-    analysis.milestones,
-    {
-      durationMs,
-      pauses: timing.pauses,
-      outcome,
-    },
-  );
+  const steps = createSteps({ durationMs, pauses: timing.pauses, outcome });
   const totalInspectMs = steps.reduce(
     (total, step) => total + step.inspectMs,
     0,
@@ -76,17 +121,7 @@ export function createSolveRecord(
     pauses: timing.pauses,
     moves: session.solveMoves.map((move) => ({ ...move })),
     steps,
-    detectedCfopCrossColor: analysis.color,
-    cfopCandidateCrossColors: [...candidateCrossColors],
-    cfopFrameId: analysis.frame.id,
-    diagnostics: [
-      ...analysis.diagnostics,
-      ...(outcome === "completed" &&
-      analysis.milestones.length < 7
-        ? ["cfop-milestones-recovered-at-finish"]
-        : []),
-      ...session.inputDiagnostics,
-    ],
+    diagnostics: [...session.inputDiagnostics],
     completedAt: new Date().toISOString(),
   };
 }

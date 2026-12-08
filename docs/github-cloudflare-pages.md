@@ -18,7 +18,7 @@
 | 本地目录 | `D:\Kyubic` |
 | Git 分支 | `main` |
 | Git 远程仓库 | 尚未配置 |
-| 工作区 | 已完成本地提交整理；后续修改仍需先提交再上传 |
+| 工作区 | 有尚未提交的功能改动，上传前需要选择并提交 |
 | 构建脚本 | `npm run build`，执行 TypeScript 检查和 Vite 构建 |
 | 构建输出 | `dist` |
 | 本地验证环境 | Node.js `24.12.0`、npm `11.6.2` |
@@ -80,10 +80,9 @@ npm.cmd run preview
 打开终端显示的地址，通常是 `http://localhost:4173`。检查页面和主要功能，结束后按
 `Ctrl+C` 停止预览。后续正式使用以线上 HTTPS 地址为准。
 
-本次本地准备已通过 49 个测试文件、390 项测试，以及 `npm.cmd run build`，生成了
-`dist/index.html`、PWA manifest 和 `dist/sw.js`。设置开关联动与联想词重复读音、保存反馈
-已在 Edge 的隔离测试端口核对。Vite 提示部分 JS 分块超过 500 kB，属于体积提醒。
-线上部署和真实蓝牙设备仍需在部署后验证。
+撰写本指引时，已在上述 Node.js 环境执行 `npm.cmd run build` 并通过，生成了
+`dist/index.html`、PWA manifest 和 `dist/sw.js`。Vite 提示部分 JS 分块超过 500 kB，
+属于体积提醒。本次文档工作未重跑测试，也尚未验证线上部署和真实蓝牙设备。
 
 ## 3. 创建 GitHub 仓库并上传
 
@@ -106,9 +105,6 @@ npm.cmd run preview
 参见 [GitHub 官方上传指引](https://docs.github.com/en/migrations/importing-source-code/using-the-command-line-to-import-source-code/adding-locally-hosted-code-to-github)。
 
 ### 3.2 提交准备发布的改动
-
-本次本地准备已经完成提交。若 `git status --short` 没有输出，说明工作区干净，
-可以跳过本节，直接执行 3.3。以后新增或修改内容时，再按本节提交。
 
 先检查当前改动：
 

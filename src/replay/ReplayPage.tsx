@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
+import { CUBE_COLOR_LABELS } from "../orientation/fixedOrientation";
 import type { SolveRecord } from "../types/records";
 import {
   isBldSolveRecord,
@@ -191,6 +192,17 @@ export function ReplayPage({
             <dt>模式</dt>
             <dd>{record.method.toUpperCase()}</dd>
           </div>
+          {record.rouxColors ? (
+            <div>
+              <dt>{record.rouxColors.firstBlockSide ? "桥底 / 首桥侧色" : "桥底色"}</dt>
+              <dd>
+                {CUBE_COLOR_LABELS[record.rouxColors.bottom]}
+                {record.rouxColors.firstBlockSide
+                  ? ` / ${CUBE_COLOR_LABELS[record.rouxColors.firstBlockSide]}`
+                  : ""}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>输入</dt>
             <dd>
@@ -298,7 +310,8 @@ export function ReplayPage({
               />
               <ReplayControls state={state} controller={controller} />
             </div>
-            {isCfopSolveRecord(record) || isBldSolveRecord(record) ? (
+            {isCfopSolveRecord(record) || isBldSolveRecord(record) ||
+            record.method === "roux" ? (
               <ReplayStepList
                 record={record}
                 state={state}

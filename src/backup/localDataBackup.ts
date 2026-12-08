@@ -259,7 +259,12 @@ export function parseLocalDataBackup(value: unknown): LocalDataBackup {
     throw new Error("备份中的应用设置无效");
   }
   const settings = normalizeAppSettings(data.settings);
-  if (!isJsonEqual(data.settings, settings)) {
+  // Earlier V8 backups did not include the gyro preference.
+  const { gyroFollowEnabled: _gyroFollowEnabled, ...legacyDisplay } = settings.display;
+  const expectedSettings = Object.hasOwn(data.settings.display ?? {}, "gyroFollowEnabled")
+    ? settings
+    : { ...settings, display: legacyDisplay };
+  if (!isJsonEqual(data.settings, expectedSettings)) {
     throw new Error("备份中的应用设置无效");
   }
   if (data.solvePreferences?.version !== 3) {
@@ -297,7 +302,10 @@ export function parseLocalDataBackup(value: unknown): LocalDataBackup {
       exportedAt: candidate.exportedAt,
       data: commonData,
     });
-  if (!isJsonEqual(value, backup)) {
+  if (!isJsonEqual(value, {
+    ...backup,
+    data: { ...backup.data, settings: expectedSettings },
+  })) {
     throw new Error("备份结构包含缺失或未知字段");
   }
   return backup;

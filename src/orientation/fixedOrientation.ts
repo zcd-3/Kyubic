@@ -24,6 +24,15 @@ const CENTER_COLORS: readonly CubeColor[] = [
   "yellow",
 ];
 
+export const CUBE_COLOR_LABELS: Record<CubeColor, string> = {
+  white: "白色",
+  yellow: "黄色",
+  green: "绿色",
+  blue: "蓝色",
+  red: "红色",
+  orange: "橙色",
+};
+
 const ROTATION_PERMUTATIONS: Record<"x" | "y" | "z", readonly number[]> = {
   x: [2, 1, 5, 3, 0, 4],
   y: [0, 2, 3, 4, 1, 5],

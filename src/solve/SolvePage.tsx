@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
+import type { LiveCubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { KeyboardMoveInput } from "../input/keyboardMoveInput";
 import {
   canConfigureSession,
@@ -94,6 +94,7 @@ export function SolvePage({
 }): React.JSX.Element {
   const headerRef = useRef<HTMLElement>(null);
   const scrambleStripRef = useRef<HTMLDivElement>(null);
+  const cubeViewerRef = useRef<LiveCubingPlayerAdapter | null>(null);
   const [session, setSession] = useState(controller.getState());
   const [manualDialogOpen, setManualDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
@@ -146,7 +147,8 @@ export function SolvePage({
   }, [controller, session.inputMode]);
 
   const handleAdapter = useCallback(
-    (adapter: CubingPlayerAdapter | null) => {
+    (adapter: LiveCubingPlayerAdapter | null) => {
+      cubeViewerRef.current = adapter;
       controller.setPlayerAdapter(adapter);
     },
     [controller],
@@ -179,7 +181,11 @@ export function SolvePage({
           }}
         />
         {session.inputMode === "bluetooth" ? (
-          <BluetoothConnectionPanel controller={controller} />
+          <BluetoothConnectionPanel
+            controller={controller}
+            cubeViewerRef={cubeViewerRef}
+            gyroFollowEnabled={settings.display.gyroFollowEnabled}
+          />
         ) : null}
         <div className="app-header-actions">
           {settings.display.manualScrambleButton ? (

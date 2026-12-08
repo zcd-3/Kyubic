@@ -7,8 +7,8 @@
 
 ## 1. 产品与运行时概览
 
-Kyubic 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用。当前支持 CFOP 和 BLD，
-Roux 仍为禁用占位。键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙魔方最终都会产生统一的
+Kyubic 是一个完全运行在浏览器中的 3×3 魔方计时与复盘应用，支持 CFOP、Roux 与 BLD。
+键盘、调试按钮和 Moyu WeiLong V10 AI 蓝牙魔方最终都会产生统一的
 动作事件，由 `SolveSessionController` 驱动逻辑魔方、会话状态和记录生成；
 `CubingPlayerAdapter` 只负责 3D 动画。
 
@@ -20,6 +20,7 @@ flowchart LR
     STATE["CubeStateTracker / 逻辑状态"]
     PLAYER["CubingPlayerAdapter / 动画"]
     CFOP["CFOP Analyzer"]
+    ROUX["Roux Progress Analyzer"]
     BLD["BLD Progress Analyzer"]
     RECORD["LocalSolveRepository / IndexedDB"]
     REPLAY["ReplayController / 真实时间回放"]
@@ -28,8 +29,10 @@ flowchart LR
     CTRL --> STATE
     CTRL --> PLAYER
     STATE --> CFOP
+    CTRL --> ROUX
     CTRL --> BLD
     CFOP --> RECORD
+    ROUX --> RECORD
     BLD --> RECORD
     RECORD --> REPLAY --> PLAYER
 ```
@@ -69,18 +72,17 @@ stateDiagram-v2
 可输入或失败由独立的 `scrambleLoadState` 表示，完成后也没有常驻的 `finished` 状态。记录会
 交给 App 打开复盘，controller 同时回到 `ready` 准备下一局。
 
-`Reset`、切换方法和保存了实际变更的设置都会重建运行时状态。切换 CFOP/BLD 时会清空
-`cfopInitialState`、`bldInitialState`、分析器、计时器和未完成的边界，防止上一局或上一种
-方法的阶段进度泄漏到下一局。
+`Reset`、切换方法和保存了实际变更的设置都会重建运行时状态。切换方法时会清空
+`solveInitialState`、分析器、计时器和未完成的边界，防止阶段进度沿用到下一局。
 
 ### 2.3 持久化边界
 
 | 数据 | 所有者 | 存储 |
 |---|---|---|
-| CFOP/BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
+| CFOP、Roux、BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
 | BLD 公式、交换子、联想词与 Knowledge Card 熟悉度 | `BldLibraryRepository` | IndexedDB |
 | CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、悬停与推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
-| 当前 CFOP/BLD 方法、键盘/蓝牙输入、棱角筛选、code 长度上限、专项练习与推荐模式 | `SolvePreferenceRepository` | `localStorage` |
+| 当前复原方法、键盘/蓝牙输入、棱角筛选、code 长度上限、专项练习与推荐模式 | `SolvePreferenceRepository` | `localStorage` |
 | 最近 5 局 BLD 训练卡 ID 上下文 | `BldRecentTrainingContextRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
 | Moyu 命名设备档案与已验证 MAC | 蓝牙 identity 模块 | `localStorage` |
@@ -132,7 +134,7 @@ localStorage 按 origin 管理，不会复制进 Cache Storage，也不会跨域
 等待当前 token；达到“已完成前缀 + 当前 token”时直接完成该 token 并推进；两者都未命中时
 才继续更新红色抵消序列。
 
-这个初始状态随后分别成为 CFOP 里程碑重放或 BLD 实际阶段判定的起点。
+这个初始状态是局后重放和阶段判定的起点。
 
 ### 3.3 观察、复原与结束
 
@@ -140,12 +142,14 @@ localStorage 按 origin 管理，不会复制进 Cache Storage，也不会跨域
 切到 `solving`。逻辑状态 solved 后，controller 会等待双转合并窗口或立即结束；用户也可
 在观察或复原期间点击 DNF。
 
-`finishSolve()` 是两种方法的共同汇合点：冻结最终动作列表和时长，运行对应分析器，构造
+`finishSolve()` 冻结最终动作列表和时长，运行对应分析器，构造
 记录，通知 UI，重置下一局，再异步写入 IndexedDB。保存失败时保留记录并提供重试。
 
-## 4. CFOP 流程
+## 4. CFOP 与 Roux 流程
 
-CFOP 只为设置中选中的白底和/或黄底创建 tracker。打乱完成时保存 `cfopInitialState` 和
+### 4.1 CFOP
+
+CFOP 只为设置中选中的白底和/或黄底创建 tracker。打乱完成时保存 `solveInitialState` 和
 本局底色快照；结束时使用最终规范化动作列表重新播放一次，避免实时分析结果与双转合并后
 的动作索引不一致。
 
@@ -158,7 +162,18 @@ tracker 按依赖顺序检测 Cross、F2L1–F2L4、OLL 和 PLL/solved，并选�
 - 仅以 `record.scramble` 与候选底色为输入的 Cross/XCross 求解；
 - 独立的候选公式 3D 演示器。
 
-Cross/XCross 不读取玩家动作、阶段或成绩；BLD 不进入这条 CFOP 分析链。
+Cross/XCross 仅使用 CFOP 打乱和候选底色。
+
+### 4.2 Roux
+
+完赛或 DNF 后，[Roux 分析器](../src/roux/analyzeRouxProgress.ts) 逐步重放最终记录的动作，
+检查六种底色与四种相邻首桥侧色的所有组合。First Block 要求一个完整的 1×2×3 桥。
+Second Block 要求同底色的对侧桥与首桥同时完整。CMLL 要求两桥完整且顶层四角的朝向和排列
+正确，允许顶层整体相差一次 U 层调整。LSE 在整颗魔方复原时完成。M 层中心移动和整颗魔方
+转体可以发生在双桥完整期间。[Roux 步骤参考](https://www.speedsolving.com/wiki/index.php?title=Roux_method)
+
+配色按 CMLL、双桥、首桥的动作边界依次比较，优先采用最早达到各阶段的候选。多种配色得到
+相同边界时，复盘只显示能确定的颜色。阶段记录区分起始已完成、同一步完成和 DNF 未到达。
 
 ## 5. BLD 开局流程
 
@@ -213,16 +228,16 @@ Worker 返回的不是单独字符串，而是同一份
 
 ### 5.3 打乱完成后的快照
 
-当 token 与最终打乱状态都通过校验时，BLD 分支保存：
+当 token 与最终打乱状态都通过校验时，会话保存打乱快照。BLD 还带有开局时选中的训练卡。
 
 ```text
-bldInitialState = tracker.cloneState()
+solveInitialState = tracker.cloneState()
 trainingCards = selectedScramble.trainingCards
 ```
 
 session 中的 `trainingCards` 只描述 Adaptive 选中的推荐 code，并保留本局采用时的资料
 完整度快照；它不直接成为复盘反馈资料。阶段判定发生在本局结束时，由
-`finishSolve()` 把 `bldInitialState`、solved 状态、最终 `solveMoves`、时长、结果和本局
+`finishSolve()` 把 `solveInitialState`、solved 状态、最终 `solveMoves`、时长、结果和本局
 设置交给 `analyzeBldProgress()`。
 
 ### 5.4 本局反馈与下一把
@@ -271,7 +286,7 @@ target 作为连续缓冲交换抵消，所以 `FG + GQ` 约简为 `FQ`；没有
 
 ```mermaid
 flowchart TD
-    A["打乱完成时的 bldInitialState"]
+    A["打乱完成时的 solveInitialState"]
     B["逐个重放最终 canonical solveMoves"]
     C["归一化当前整体朝向"]
     D["计算上个可信边界至当前动作的净变化"]
@@ -306,7 +321,7 @@ flowchart TD
 
 ### 7.2 同时维护实际状态、分段净变化和可信状态
 
-分析器从 `bldInitialState` 开始维护三组关键信息：
+分析器从打乱后的初始状态开始维护三组关键信息：
 
 | 状态 | 含义 |
 |---|---|
@@ -483,11 +498,11 @@ BLD 复盘额外显示：
 
 ## 10. Reset、设置事务与故障边界
 
-- Reset 清除当前计时器、打乱进度、CFOP/BLD 初始状态、阶段分析状态和待结束标记，但保留
+- Reset 清除当前计时器、打乱进度、复原初始状态、阶段分析状态和待结束标记，但保留
   当前方法、输入模式、蓝牙连接与所选历史组。
 - 打开设置只暂停输入并编辑草稿；未修改时 Save 禁用，Cancel 不重置当前打乱。
 - 只有“设置确实改变且保存成功”才持久化设置、关闭复盘并 Reset。
-- 切换 CFOP/BLD 会自动 Reset，确保 BLD 的 `lastTrustedState` 不跨方法复用。
+- 切换复原方法时自动 Reset。
 - 蓝牙丢包超过可恢复窗口会使输入流失效，避免用不完整动作序列生成可信阶段。
 - IndexedDB 保存失败不会假装成功；App 保留待保存记录并提供重试。
 - 设置页可导出 `kyubic.local-data` V2 统一备份。导入先校验完整文件，再替换公式、联想词、
@@ -495,8 +510,7 @@ BLD 复盘额外显示：
   备份仍可导入且不会覆盖历史，蓝牙设备档案不在备份中。
 ## 11. 当前能力边界
 
-- CFOP 与 BLD 已接线；Roux 仍不可用。
-- BLD 阶段只在结束时分析，不提供复原过程中的实时阶段提示。
+- Roux 与 BLD 在完赛或 DNF 后计算阶段。
 - 不使用大模型；Cross/XCross 只服务 CFOP。
 - 固定朝向支持所有合法“朝上 + 相邻朝前”组合；统一备份支持本地 JSON 手动设备切换，
   但不提供官方账号、云同步或跨 origin 自动迁移。
@@ -508,7 +522,7 @@ BLD 复盘额外显示：
 
 1. [`src/app/App.tsx`](../src/app/App.tsx)：依赖如何装配、历史和复盘如何进入 React 状态。
 2. [`src/session/solveSessionController.ts`](../src/session/solveSessionController.ts)：打乱、观察、
-   计时、结束以及 CFOP/BLD 分流。
+   计时、结束以及三种复原方法的分流。
 3. [`src/cube/cubeStateTracker.ts`](../src/cube/cubeStateTracker.ts)：逻辑状态为何独立于动画。
 4. [`src/input/moveInputCombiner.ts`](../src/input/moveInputCombiner.ts) 与
    [`src/input/bluetoothFaceMapper.ts`](../src/input/bluetoothFaceMapper.ts)：最终逻辑动作从哪里来。

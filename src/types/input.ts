@@ -1,5 +1,7 @@
 export type InputMode = "keyboard" | "bluetooth";
 
+export type CubeQuaternion = readonly [x: number, y: number, z: number, w: number];
+
 export type BluetoothConnectionState =
   | "unsupported"
   | "idle"

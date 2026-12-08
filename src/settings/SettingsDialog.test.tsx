@@ -23,6 +23,7 @@ describe("SettingsDialog", () => {
       html.indexOf("联想词 50%"),
     );
     expect(html).not.toContain('dir="rtl"');
+    expect(html).toContain("陀螺仪跟随");
     expect(html).toContain("本地数据");
     expect(html).toContain("导出备份");
     expect(html).toContain("导入备份");

@@ -1,4 +1,4 @@
-import type { CfopCrossColor, CfopStepId } from "../types/records";
+import type { CfopCrossColor, CfopStepId, SolveMilestone } from "../types/records";
 
 export type F2LSlotId =
   | "front-right"
@@ -35,12 +35,8 @@ export interface CfopStateSnapshot {
   solved: boolean;
 }
 
-export interface CfopMilestone {
-  stepId: CfopStepId;
-  completedAtMoveIndex: number;
-  completedAtMs: number;
+export interface CfopMilestone extends SolveMilestone<CfopStepId> {
   solvedSlotIds: readonly F2LSlotId[];
-  completionSource: "initial-state" | "move";
   newSlotId?: F2LSlotId;
 }
 

@@ -53,6 +53,7 @@ describe("app settings", () => {
 
     expect(loaded).toEqual(DEFAULT_APP_SETTINGS);
     expect(loaded.display.manualScrambleButton).toBe(false);
+    expect(loaded.display.gyroFollowEnabled).toBe(true);
     expect(loaded.methods.bld).toMatchObject({
       version: 3,
       edgeFloatingPosition: "UB",
@@ -81,6 +82,7 @@ describe("app settings", () => {
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
+        gyroFollowEnabled: true,
         bldCodeHover: {
           mnemonicEnabled: false,
           formulaEnabled: false,
@@ -109,6 +111,7 @@ describe("app settings", () => {
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: true,
+        gyroFollowEnabled: false,
         bldCodeHover: {
           mnemonicEnabled: true,
           formulaEnabled: true,
@@ -122,6 +125,7 @@ describe("app settings", () => {
     expect(repository.load().display).toEqual({
       bldRecommendedCodeCloseTime: "never",
       manualScrambleButton: true,
+      gyroFollowEnabled: false,
       bldCodeHover: {
         mnemonicEnabled: true,
         formulaEnabled: true,

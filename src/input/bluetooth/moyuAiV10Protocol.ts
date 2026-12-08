@@ -1,4 +1,5 @@
 import aesjs from "aes-js";
+import type { CubeQuaternion } from "../../types/input";
 import { macToReversedSalt } from "./moyuAiV10Identity";
 
 export const MOYU_MAIN_SERVICE =
@@ -66,7 +67,7 @@ export type MoyuPacket =
   | MoyuBatteryPacket
   | {
       type: "gyro";
-      quaternion: readonly [number, number, number, number];
+      quaternion: CubeQuaternion;
     }
   | { type: "ignored"; opcode: number };
 

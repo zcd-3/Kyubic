@@ -2,6 +2,7 @@ import type { MoveInputEvent } from "../../types/moves";
 import type {
   BluetoothConnectionState,
   ConnectedInputDevice,
+  CubeQuaternion,
 } from "../../types/input";
 import type { MoveInputAdapter } from "../MoveInputAdapter";
 import {
@@ -39,6 +40,10 @@ export class MoyuAiV10Input implements MoveInputAdapter {
   private readonly stateListeners = new Set<
     (snapshot: MoyuInputSnapshot) => void
   >();
+  private readonly orientationListeners = new Set<
+    (orientation: CubeQuaternion) => void
+  >();
+  private latestOrientation: CubeQuaternion | null = null;
   private device: BluetoothDevice | null = null;
   private notifyCharacteristic: BluetoothRemoteGATTCharacteristic | null =
     null;
@@ -90,6 +95,9 @@ export class MoyuAiV10Input implements MoveInputAdapter {
       const decrypted = this.cipher.decrypt(encrypted);
       const packet = parseMoyuPacket(decrypted);
       if (!this.isPlausiblePacket(packet)) {
+        if (packet.type === "gyro") {
+          return;
+        }
         throw new Error("MAC 校验失败：无法解码魔方数据");
       }
 
@@ -128,6 +136,17 @@ export class MoyuAiV10Input implements MoveInputAdapter {
   subscribe(listener: (event: MoveInputEvent) => void): () => void {
     this.moveListeners.add(listener);
     return () => this.moveListeners.delete(listener);
+  }
+
+  subscribeOrientation(
+    listener: (orientation: CubeQuaternion) => void,
+  ): () => void {
+    this.orientationListeners.add(listener);
+    return () => this.orientationListeners.delete(listener);
+  }
+
+  getLatestOrientation(): CubeQuaternion | null {
+    return this.latestOrientation;
   }
 
   subscribeState(
@@ -210,6 +229,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     );
     this.cipher = new MoyuAiV10Cipher(normalizedMac);
     this.initialStatusVerified = false;
+    this.latestOrientation = null;
     this.clock.reset();
     this.sequence = 0;
     this.update({ connectionState: "connecting", error: null });
@@ -321,6 +341,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     );
     this.notifyCharacteristic = null;
     this.writeCharacteristic = null;
+    this.latestOrientation = null;
   }
 
   private cleanupFailedConnection(): void {
@@ -413,6 +434,13 @@ export class MoyuAiV10Input implements MoveInputAdapter {
   }
 
   private processPacket(packet: MoyuPacket, receivedAt: number): void {
+    if (packet.type === "gyro") {
+      this.latestOrientation = packet.quaternion;
+      if (this.started && this.snapshot.connectionState === "connected") {
+        this.orientationListeners.forEach((listener) => listener(packet.quaternion));
+      }
+      return;
+    }
     if (packet.type === "info") {
       this.lastCounter = packet.counter;
       return;

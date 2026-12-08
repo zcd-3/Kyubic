@@ -34,9 +34,15 @@ describe("solve preference persistence", () => {
     expect(repository.load()).toEqual(DEFAULT_SOLVE_PREFERENCES);
     storage.values.set(
       SOLVE_PREFERENCE_STORAGE_KEY,
-      JSON.stringify({ method: "roux", inputMode: "touch" }),
+      JSON.stringify({ method: "unsupported", inputMode: "touch" }),
     );
     expect(repository.load()).toEqual(DEFAULT_SOLVE_PREFERENCES);
+  });
+
+  it("persists Roux as the selected method", () => {
+    const repository = new SolvePreferenceRepository(new MemoryStorage());
+    repository.save({ ...DEFAULT_SOLVE_PREFERENCES, method: "roux" });
+    expect(repository.load().method).toBe("roux");
   });
 
   it("restores the solve controls, including the BLD code length", () => {

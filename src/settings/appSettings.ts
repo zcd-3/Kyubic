@@ -48,6 +48,7 @@ export interface AppSettingsV8 {
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
     manualScrambleButton: boolean;
+    gyroFollowEnabled: boolean;
     bldCodeHover: BldCodeHoverSettings;
   };
   methods: {
@@ -79,6 +80,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsV8 = {
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
     manualScrambleButton: false,
+    gyroFollowEnabled: true,
     bldCodeHover: {
       mnemonicEnabled: false,
       formulaEnabled: false,
@@ -288,6 +290,7 @@ export function normalizeAppSettings(value: unknown): AppSettingsV8 {
     display?: {
       bldRecommendedCodeCloseTime?: unknown;
       manualScrambleButton?: unknown;
+      gyroFollowEnabled?: unknown;
       bldCodeHover?: {
         mnemonicEnabled?: unknown;
         formulaEnabled?: unknown;
@@ -320,6 +323,10 @@ export function normalizeAppSettings(value: unknown): AppSettingsV8 {
           candidate.version === 7 ||
           candidate.version === 8) &&
         candidate.display?.manualScrambleButton === true,
+      gyroFollowEnabled:
+        typeof candidate.display?.gyroFollowEnabled === "boolean"
+        ? candidate.display.gyroFollowEnabled
+        : DEFAULT_APP_SETTINGS.display.gyroFollowEnabled,
       bldCodeHover:
         candidate.version === 4 ||
         candidate.version === 5 ||

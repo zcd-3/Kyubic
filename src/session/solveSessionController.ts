@@ -13,9 +13,13 @@ import {
   SLICE_MOVE_COMBINE_WINDOW_MS,
 } from "../input/moveInputCombiner";
 import { BluetoothFaceMapper } from "../input/bluetoothFaceMapper";
-import { createSolveRecord } from "../records/createSolveRecord";
+import {
+  createRouxSolveRecord,
+  createSolveRecord,
+} from "../records/createSolveRecord";
 import { createBldSolveRecord } from "../records/createBldSolveRecord";
 import type { SolveRepository } from "../records/SolveRepository";
+import { analyzeRouxProgress } from "../roux/analyzeRouxProgress";
 import { encodeBldScramble } from "../bld/bldEncoder";
 import { analyzeBldProgress } from "../bld/bldProgressAnalyzer";
 import type {
@@ -156,8 +160,7 @@ export function createSolveSessionController(
   let destroyed = false;
   let scrambleRequestId = 0;
   let cfopAnalyzer: CfopAnalyzer | null = null;
-  let cfopInitialState: CubeState | null = null;
-  let bldInitialState: CubeState | null = null;
+  let solveInitialState: CubeState | null = null;
   let pendingCfopCrossColors: CfopCrossColor[] = [
     ...(options.cfopCrossColors ?? ["white", "yellow"]),
   ];
@@ -248,7 +251,7 @@ export function createSolveSessionController(
     playerAdapter?.setPuzzleOrientation?.(
       bldOrientation?.rotationAlg ?? "",
     );
-    if (state.method === "cfop") {
+    if (state.method !== "bld") {
       playerAdapter?.resetView?.();
     }
   }
@@ -271,8 +274,7 @@ export function createSolveSessionController(
       connectedDevice: state.connectedDevice,
     };
     cfopAnalyzer = null;
-    cfopInitialState = null;
-    bldInitialState = null;
+    solveInitialState = null;
     activeCfopCrossColors = null;
     finishOutcome = null;
   }
@@ -615,13 +617,11 @@ export function createSolveSessionController(
           emit();
           return;
         }
+        solveInitialState = tracker.cloneState();
         if (state.method === "cfop") {
           activeCfopCrossColors = [...pendingCfopCrossColors];
           cfopAnalyzer = createCfopAnalyzer(activeCfopCrossColors);
-          cfopInitialState = tracker.cloneState();
-          cfopAnalyzer.initialize(cfopInitialState);
-        } else if (state.method === "bld") {
-          bldInitialState = tracker.cloneState();
+          cfopAnalyzer.initialize(solveInitialState);
         }
         emit();
         scheduleInspectionStart();
@@ -759,57 +759,52 @@ export function createSolveSessionController(
       durationMs,
       solveMoves,
     };
-    let analysis: ReturnType<CfopAnalyzer["finish"]> | undefined;
-    if (state.method === "cfop" && cfopInitialState) {
-      const rebuiltAnalyzer = createCfopAnalyzer(
-        activeCfopCrossColors ?? pendingCfopCrossColors,
-      );
-      let rebuiltState = cfopInitialState;
-      rebuiltAnalyzer.initialize(rebuiltState);
-      for (const move of solveMoves) {
-        rebuiltState = rebuiltState.applyMove(move.move);
-        rebuiltAnalyzer.update(rebuiltState, move);
+    let record: SolveRecord;
+    if (state.method === "cfop") {
+      const colors = activeCfopCrossColors ?? pendingCfopCrossColors;
+      let analysis: ReturnType<CfopAnalyzer["finish"]> | undefined;
+      if (solveInitialState) {
+        const rebuiltAnalyzer = createCfopAnalyzer(colors);
+        let rebuiltState = solveInitialState;
+        rebuiltAnalyzer.initialize(rebuiltState);
+        for (const move of solveMoves) {
+          rebuiltState = rebuiltState.applyMove(move.move);
+          rebuiltAnalyzer.update(rebuiltState, move);
+        }
+        analysis = rebuiltAnalyzer.finish();
+      } else {
+        analysis = cfopAnalyzer?.finish();
       }
-      analysis = rebuiltAnalyzer.finish();
-    } else if (state.method === "cfop") {
-      analysis = cfopAnalyzer?.finish();
-    }
-    if (state.method === "cfop" && !analysis) {
+      if (!analysis) {
+        state = { ...state, errorMessage: "CFOP 分析器未初始化" };
+        emit();
+        return;
+      }
+      record = createSolveRecord(state, analysis, outcome, colors);
+    } else if (!solveInitialState) {
       state = {
         ...state,
-        errorMessage: "CFOP 分析器未初始化",
+        errorMessage: state.method === "roux" ? "Roux 分析器未初始化" : "BLD 分析器未初始化",
       };
       emit();
       return;
+    } else if (state.method === "roux") {
+      record = createRouxSolveRecord(
+        state,
+        analyzeRouxProgress(solveInitialState, solveMoves),
+        outcome,
+      );
+    } else {
+      const analysis = analyzeBldProgress({
+        initialState: solveInitialState,
+        solvedState: tracker.cloneSolvedState(),
+        moves: solveMoves,
+        durationMs,
+        outcome,
+        settings: state.bld?.settings ?? pendingBldSettings,
+      });
+      record = createBldSolveRecord(state, analysis, outcome);
     }
-    const bldAnalysis =
-      state.method === "bld" && bldInitialState
-        ? analyzeBldProgress({
-            initialState: bldInitialState,
-            solvedState: tracker.cloneSolvedState(),
-            moves: solveMoves,
-            durationMs,
-            outcome,
-            settings: state.bld?.settings ?? pendingBldSettings,
-          })
-        : undefined;
-    if (state.method === "bld" && !bldAnalysis) {
-      state = {
-        ...state,
-        errorMessage: "BLD 分析器未初始化",
-      };
-      emit();
-      return;
-    }
-    const record =
-      state.method === "bld"
-        ? createBldSolveRecord(state, bldAnalysis!, outcome)
-        : createSolveRecord(
-            state,
-            analysis!,
-            outcome,
-            activeCfopCrossColors ?? pendingCfopCrossColors,
-          );
     record.group = recordGroup;
     notifyRecordCreated(record);
     reset();

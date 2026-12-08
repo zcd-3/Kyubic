@@ -10,7 +10,7 @@ import {
   type CubeColor,
   type EdgeBufferSticker,
 } from "../bld/bldTypes";
-import { validFrontColors } from "../orientation/fixedOrientation";
+import { CUBE_COLOR_LABELS, validFrontColors } from "../orientation/fixedOrientation";
 import type { CfopCrossColor } from "../types/records";
 import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
 import { DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT } from "../bld/bldRecommendation";
@@ -24,15 +24,6 @@ import {
 const COLOR_LABELS: Record<CfopCrossColor, string> = {
   white: "白色",
   yellow: "黄色",
-};
-
-const CUBE_COLOR_LABELS: Record<CubeColor, string> = {
-  white: "白色",
-  yellow: "黄色",
-  green: "绿色",
-  blue: "蓝色",
-  red: "红色",
-  orange: "橙色",
 };
 
 export function SettingsDialog({
@@ -88,6 +79,9 @@ export function SettingsDialog({
   const [manualScrambleButton, setManualScrambleButton] = useState(
     settings.display.manualScrambleButton,
   );
+  const [gyroFollowEnabled, setGyroFollowEnabled] = useState(
+    settings.display.gyroFollowEnabled,
+  );
   const [bldCodeHover, setBldCodeHover] = useState(() => ({
     ...settings.display.bldCodeHover,
   }));
@@ -118,6 +112,7 @@ export function SettingsDialog({
     recommendedCodeCloseTime !==
       settings.display.bldRecommendedCodeCloseTime ||
     manualScrambleButton !== settings.display.manualScrambleButton ||
+    gyroFollowEnabled !== settings.display.gyroFollowEnabled ||
     adaptiveFormulaWeight !== bldAdaptiveFormulaWeight ||
     JSON.stringify(bldCodeHover) !==
       JSON.stringify(settings.display.bldCodeHover);
@@ -187,6 +182,7 @@ export function SettingsDialog({
               display: {
                 bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
                 manualScrambleButton,
+                gyroFollowEnabled,
                 bldCodeHover: { ...bldCodeHover },
               },
               methods: {
@@ -237,6 +233,18 @@ export function SettingsDialog({
             />
             <span className="analysis-switch-track" aria-hidden="true" />
             <span>显示 Manual 打乱按钮</span>
+          </label>
+          <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={gyroFollowEnabled}
+              onChange={(event) =>
+                setGyroFollowEnabled(event.currentTarget.checked)
+              }
+            />
+            <span className="analysis-switch-track" aria-hidden="true" />
+            <span>陀螺仪跟随</span>
           </label>
         </section>
 
@@ -320,9 +328,10 @@ export function SettingsDialog({
               ))}
             </fieldset>
           </div>
-          <button type="button" className="settings-disabled-row" disabled>
-            Roux（暂未支持）
-          </button>
+          <div className="settings-method">
+            <strong>Roux（桥式）</strong>
+            <span>自动识别全部桥色</span>
+          </div>
           <div className="settings-method settings-bld">
             <strong>盲拧</strong>
             <div className="settings-bld-code-row">

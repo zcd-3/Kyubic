@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
 import { DOUBLE_TURN_COMBINE_WINDOW_MS } from "../input/moveInputCombiner";
+import { createHistoryGroupData, parseHistoryGroupData } from "../history/historyGroupData";
 import type { SolveRepository } from "../records/SolveRepository";
 import { reanalyzeAndSaveBldSolveRecord } from "../records/createBldSolveRecord";
 import { isValidSolveRecord } from "../records/validateSolveRecord";
@@ -45,6 +46,9 @@ const REPORTED_MISSING_CORNER_STEPS_SOLUTION =
 function algMoves(alg: string): string[] {
   return alg.split(/\s+/).filter(Boolean);
 }
+
+const ROUX_SCRAMBLE = "L' R B R' L R U2 R' U' R U' R U L2 U";
+const ROUX_SOLUTION = "U' L2 U' R2 R U R' U R U2 R' M U' M'";
 
 function createRecordingPlayer(
   animatedMoves: string[],
@@ -854,6 +858,75 @@ describe("solveSessionController finish transition", () => {
     expect(
       createdRecords[0].diagnostics,
     ).not.toContain("cfop-milestones-recovered-at-finish");
+
+    controller.destroy();
+  });
+
+  it.each([
+    { outcome: "completed", inputMode: "keyboard" },
+    { outcome: "completed", inputMode: "bluetooth" },
+    { outcome: "dnf", inputMode: "keyboard" },
+  ] as const)("saves and exports a $outcome Roux replay through $inputMode", async ({
+    outcome,
+    inputMode,
+  }) => {
+    const tracker = await createCubeStateTracker();
+    const save = vi.fn(repository.save);
+    const controller = createSolveSessionController(tracker, { ...repository, save }, () => {});
+    controller.setMethod("roux");
+    controller.setInputMode(inputMode);
+    controller.beginScramble(ROUX_SCRAMBLE);
+    const source = inputMode === "bluetooth" ? "bluetooth-simulator" : "keyboard";
+    const input = (move: string) => {
+      controller.handleInput({ move, receivedAt: performance.now(), source });
+    };
+
+    algMoves(ROUX_SCRAMBLE).forEach(input);
+    await vi.advanceTimersByTimeAsync(SCRAMBLE_SETTLE_DELAY_MS);
+    const solution = algMoves(ROUX_SOLUTION);
+    const recordedMoves = outcome === "completed" ? solution : solution.slice(0, 11);
+    // The physical B center moves to logical U after M.
+    const inputs = inputMode === "bluetooth"
+      ? [...recordedMoves.slice(0, -3).map((move) => [move]), ["R", "L'"], ["B'"], ["R'", "L"]]
+      : recordedMoves.map((move) => [move]);
+    for (const [index, moves] of inputs.entries()) {
+      moves.forEach(input);
+      const beforeCombinedTurn = outcome === "dnf" && index === inputs.length - 1;
+      await vi.advanceTimersByTimeAsync(beforeCombinedTurn ? 50 : 300);
+    }
+    if (outcome === "dnf") {
+      // The first R' finishes CMLL, but the second rolls it into one R2.
+      input("R'");
+      controller.markDnf();
+    }
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const record = save.mock.calls[0][0];
+    expect(record).toMatchObject({
+      method: "roux",
+      outcome,
+      rouxColors: { bottom: "yellow", firstBlockSide: "orange" },
+    });
+    expect(record.steps.map((step) => step.label)).toEqual([
+      "First Block", "Second Block", "CMLL", "LSE",
+    ]);
+    expect(record.steps.map((step) => step.endMoveIndex)).toEqual(
+      outcome === "completed" ? [0, 3, 10, 13] : [0, 3, 10, 10],
+    );
+    expect(record.steps.map((step) => step.completion)).toEqual(
+      outcome === "completed"
+        ? ["completed", "completed", "completed", "completed"]
+        : ["completed", "completed", "incomplete", "not-reached"],
+    );
+    if (outcome === "dnf") {
+      expect(record.moves.at(-1)?.move).toBe("R2");
+    } else {
+      expect(record.solutionAlg).toBe(ROUX_SOLUTION);
+    }
+    expect(record.steps.reduce((sum, step) => sum + step.moveCount, 0)).toBe(record.moves.length);
+    expect(record.totalSessionMs).toBe(record.durationMs);
+    expect(parseHistoryGroupData(createHistoryGroupData(1, [record]), 1)).toEqual([record]);
+    expect(controller.getState()).toMatchObject({ method: "roux", status: "ready" });
 
     controller.destroy();
   });

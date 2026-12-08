@@ -2647,12 +2647,6 @@ select:disabled {
   margin: 0 auto;
 }
 
-.settings-disabled-row {
-  justify-self: start;
-  border: 0 !important;
-  padding-left: 0 !important;
-}
-
 .dialog-error {
   color: var(--danger) !important;
 }

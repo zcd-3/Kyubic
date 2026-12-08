@@ -215,6 +215,18 @@ describe("local data backup", () => {
     expect(() => parseLocalDataBackup(value)).toThrow(/求解偏好无效/);
   });
 
+  it("preserves the gyro preference and fills only an omitted value in older backups", () => {
+    const value = backup();
+    value.data.settings.display.gyroFollowEnabled = false;
+    expect(parseLocalDataBackup(value).data.settings.display.gyroFollowEnabled).toBe(false);
+
+    Reflect.deleteProperty(value.data.settings.display, "gyroFollowEnabled");
+    expect(parseLocalDataBackup(value).data.settings.display.gyroFollowEnabled).toBe(true);
+
+    Object.assign(value.data.settings.display, { gyroFollowEnabled: "false" });
+    expect(() => parseLocalDataBackup(value)).toThrow(/应用设置无效/);
+  });
+
   it("rejects the whole backup when any nested value is invalid", () => {
     const value = backup() as unknown as {
       data: { settings: { display: { manualScrambleButton: unknown } } };

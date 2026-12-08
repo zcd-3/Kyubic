@@ -1,4 +1,5 @@
 import { TwistyPlayer } from "cubing/twisty";
+import { createCubeOrientationView } from "./cubeOrientationView";
 import {
   cubingDurationForMove,
   expandMoveForAnimation,
@@ -14,6 +15,7 @@ import {
   SCRAMBLE_ANIMATION_MAX_BACKLOG_MS,
   TURN_ANIMATION_DURATION_MS,
 } from "../timing/animationTiming";
+import type { CubeQuaternion } from "../types/input";
 
 export interface CubingMoveIndexer {
   indexToMoveStartTimestamp(index: number): number;
@@ -35,7 +37,13 @@ export interface CubingPlayerAdapter {
   destroy(): void;
 }
 
-export function createCubingPlayerAdapter(): CubingPlayerAdapter {
+export interface LiveCubingPlayerAdapter extends CubingPlayerAdapter {
+  calibrateOrientation(orientation: CubeQuaternion): boolean;
+  updateOrientation(orientation: CubeQuaternion): void;
+  clearOrientationCalibration(): void;
+}
+
+export function createCubingPlayerAdapter(): LiveCubingPlayerAdapter {
   const player = new TwistyPlayer({
     puzzle: "3x3x3",
     background: "none",
@@ -53,6 +61,8 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
   let liveAlgUpdateFrameId: number | null = null;
   let removeCameraControls: (() => void) | null = null;
   let resetCameraView: (() => void) | null = null;
+  let orientationView: ReturnType<typeof createCubeOrientationView> = null;
+  let watchingPuzzleRenders = false;
   let destroyed = false;
   let orientationAlg = "";
   const liveTimeline = new LiveMoveTimeline();
@@ -62,7 +72,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
   }
 
   async function attachCameraControls(): Promise<void> {
-    await player.experimentalCurrentThreeJSPuzzleObject();
+    const puzzle = await player.experimentalCurrentThreeJSPuzzleObject();
     if (destroyed) {
       return;
     }
@@ -73,6 +83,9 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       if (destroyed) {
         return;
       }
+      orientationView = createCubeOrientationView(puzzle, () =>
+        vantage.scheduleRender(),
+      );
       resetCameraView = captureCameraViewReset(
         camera as unknown as UnboundedCamera,
         () => vantage.scheduleRender(),
@@ -146,7 +159,28 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
       void attachCameraControls();
     },
     resetView() {
-      resetCameraView?.();
+      if (!orientationView?.calibrated) {
+        resetCameraView?.();
+      }
+    },
+    calibrateOrientation(orientation) {
+      if (!orientationView) {
+        return false;
+      }
+      orientationView.calibrate(orientation);
+      if (!watchingPuzzleRenders) {
+        watchingPuzzleRenders = true;
+        void player.experimentalCurrentThreeJSPuzzleObject(() =>
+          orientationView?.refresh(),
+        );
+      }
+      return true;
+    },
+    updateOrientation(orientation) {
+      orientationView?.update(orientation);
+    },
+    clearOrientationCalibration() {
+      orientationView?.clear();
     },
     setPuzzleOrientation(alg) {
       orientationAlg = alg.trim();
@@ -259,6 +293,7 @@ export function createCubingPlayerAdapter(): CubingPlayerAdapter {
     },
     destroy() {
       destroyed = true;
+      orientationView = null;
       removeCameraControls?.();
       removeCameraControls = null;
       resetCameraView = null;

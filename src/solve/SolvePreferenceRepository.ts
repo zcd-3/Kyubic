@@ -20,7 +20,7 @@ const LEGACY_SOLVE_PREFERENCE_STORAGE_KEY =
 
 export interface SolvePreferencesV3 {
   version: 3;
-  method: Exclude<SolveMethod, "roux">;
+  method: SolveMethod;
   inputMode: InputMode;
   bldFilter: BldScrambleFilter;
   bldCodeLengthLimit: BldCodeLengthLimit;
@@ -86,7 +86,9 @@ export function normalizeSolvePreferences(
       ? { bldAdaptiveFormulaWeight }
       : {}),
     method:
-      candidate.method === "bld" || candidate.method === "cfop"
+      candidate.method === "bld" ||
+        candidate.method === "cfop" ||
+        candidate.method === "roux"
         ? candidate.method
         : DEFAULT_SOLVE_PREFERENCES.method,
     inputMode:

@@ -9,6 +9,7 @@ import type {
   BldStepId,
 } from "../bld/bldProgressTypes";
 import type { BldKnowledgeIssue } from "../bld/bldMemory";
+import type { RouxColors, RouxStepId } from "../roux/rouxTypes";
 
 export type SolveMethod = "cfop" | "roux" | "bld";
 export type SolveGroup = 1 | 2 | 3 | 4 | 5;
@@ -26,13 +27,21 @@ export type CfopStepId =
   | "f2l-4"
   | "oll"
   | "pll";
-export type SolveStepId = CfopStepId | BldStepId | "full-solve";
+export type SolveStepId = CfopStepId | RouxStepId | BldStepId | "full-solve";
 export type SolveStepKind =
   | "cfop"
   | "bld-edge-cycle"
   | "bld-corner-cycle"
   | "bld-parity"
   | "bld-error";
+
+export interface SolveMilestone<StepId extends SolveStepId> {
+  stepId: StepId;
+  completedAtMoveIndex: number;
+  completedAtMs: number;
+  completionSource: "initial-state" | "move";
+  newSlotId?: string;
+}
 
 export interface SolveStep {
   id: SolveStepId;
@@ -94,7 +103,7 @@ export interface SolveRecord {
   solutionAlg: string;
   /** Time from completing the scramble to the first solving turn. */
   inspectionMs: number;
-  /** Displayed result. BLD includes inspection; CFOP equals durationMs. */
+  /** Displayed result. BLD includes inspection. CFOP and Roux use durationMs. */
   resultTimeMs?: number;
   durationMs: number;
   pauseDurationMs: number;
@@ -111,6 +120,7 @@ export interface SolveRecord {
   detectedCfopCrossColor?: CfopCrossColor;
   cfopCandidateCrossColors?: CfopCrossColor[];
   cfopFrameId?: string;
+  rouxColors?: RouxColors;
   bld?: BldRecordSnapshot;
   diagnostics: string[];
   completedAt: string;

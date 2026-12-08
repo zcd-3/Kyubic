@@ -229,8 +229,28 @@ describe("Moyu WeiLong V10 AI protocol", () => {
 
     input.start();
     const onMove = vi.fn();
+    const onOrientation = vi.fn();
     input.subscribe(onMove);
+    input.subscribeOrientation(onOrientation);
     input.resetSessionTiming();
+
+    const gyro = new Uint8Array(20);
+    gyro[0] = 0xab;
+    notify.value = new DataView(cipher.encrypt(gyro).buffer);
+    notify.dispatchEvent(new Event("characteristicvaluechanged"));
+    expect(input.getLatestOrientation()).toBeNull();
+    expect(input.getSnapshot().connectionState).toBe("connected");
+
+    const gyroData = new DataView(gyro.buffer);
+    [0.5, -0.5, -0.5, 0.5].forEach((value, index) =>
+      gyroData.setInt32(1 + index * 4, value * 2 ** 30, true),
+    );
+    notify.value = new DataView(cipher.encrypt(gyro).buffer);
+    notify.dispatchEvent(new Event("characteristicvaluechanged"));
+    expect(input.getLatestOrientation()).toEqual([-0.5, 0.5, 0.5, 0.5]);
+    expect(onOrientation).toHaveBeenCalledExactlyOnceWith([-0.5, 0.5, 0.5, 0.5]);
+    expect(onMove).not.toHaveBeenCalled();
+
     const move = new Uint8Array(20);
     move[0] = 0xa5;
     move[11] = 43;
@@ -243,6 +263,7 @@ describe("Moyu WeiLong V10 AI protocol", () => {
       sequence: 1,
     }));
     input.disconnect();
+    expect(input.getLatestOrientation()).toBeNull();
   });
 
   it("round-trips encrypted packets and limits requests to read-only opcodes", () => {

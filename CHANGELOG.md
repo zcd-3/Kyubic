@@ -5,6 +5,11 @@
 
 ## 开发中
 
+### Roux（桥式）
+
+- 启用 Roux 计时、DNF 和复盘。根据实际动作识别 24 种首桥配色，记录 First Block、
+  Second Block、CMLL 和 LSE 四个阶段。
+
 ### 本地数据备份
 
 - 设置页新增统一的版本化 JSON 备份与恢复，覆盖公式、联想词、Knowledge Card 熟悉度、

@@ -635,6 +635,22 @@ export function App(): React.JSX.Element {
     if (!saved) {
       throw new Error("无法保存设置");
     }
+    const onlyGyroChanged =
+      saved.display.gyroFollowEnabled !== settings.display.gyroFollowEnabled &&
+      bldAdaptiveFormulaWeight ===
+        (solvePreferences.bldAdaptiveFormulaWeight ??
+          DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT) &&
+      JSON.stringify(saved) === JSON.stringify({
+        ...settings,
+        display: {
+          ...settings.display,
+          gyroFollowEnabled: saved.display.gyroFollowEnabled,
+        },
+      });
+    if (onlyGyroChanged) {
+      setSettings(saved);
+      return;
+    }
     const savedPreferences = solvePreferenceRepositoryRef.current!.save({
       ...solvePreferences,
       bldAdaptiveFormulaWeight,
@@ -982,11 +998,7 @@ export function App(): React.JSX.Element {
           onSaveSettings={saveSettings}
           onExportLocalData={exportLocalData}
           onImportLocalData={importLocalData}
-          onMethodChange={(method) =>
-            saveSolvePreferences({
-              method: method === "bld" ? "bld" : "cfop",
-            })
-          }
+          onMethodChange={(method) => saveSolvePreferences({ method })}
           onInputModeChange={(inputMode) =>
             saveSolvePreferences({ inputMode })
           }

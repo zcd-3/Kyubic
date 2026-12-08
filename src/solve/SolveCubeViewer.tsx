@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
 import {
   createCubingPlayerAdapter,
-  type CubingPlayerAdapter,
+  type LiveCubingPlayerAdapter,
 } from "../cube/cubingPlayerAdapter";
 
 interface SolveCubeViewerProps {
-  onAdapter(adapter: CubingPlayerAdapter | null): void;
+  onAdapter(adapter: LiveCubingPlayerAdapter | null): void;
 }
 
 export function SolveCubeViewer({

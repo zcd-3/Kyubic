@@ -1,5 +1,12 @@
 import { normalizeMove } from "../cube/moveNormalizer";
-import { CORNER_BUFFER_STICKERS, EDGE_BUFFER_STICKERS } from "../bld/bldTypes";
+import {
+  CORNER_BUFFER_STICKERS,
+  CUBE_COLORS,
+  EDGE_BUFFER_STICKERS,
+  type CubeColor,
+} from "../bld/bldTypes";
+import { oppositeColor } from "../orientation/fixedOrientation";
+import { ROUX_STEP_ORDER } from "../roux/rouxTypes";
 import { normalizeBldSettings } from "../settings/appSettings";
 import type { SolveRecord } from "../types/records";
 
@@ -17,6 +24,15 @@ const array = (value: unknown, test: (value: unknown) => boolean): value is unkn
   Array.isArray(value) && value.every(test);
 const bldStepId = (value: unknown) => text(value) && /^(bld-[1-9]\d*|bld-error)$/.test(value);
 const color = (value: unknown) => member(value, ["white", "yellow"]);
+const cubeColor = (value: unknown): value is CubeColor => member(value, CUBE_COLORS);
+
+function rouxColors(value: unknown): boolean {
+  if (!object(value)) return false;
+  const { bottom, firstBlockSide } = value;
+  return cubeColor(bottom) && optional(firstBlockSide, (side) =>
+    cubeColor(side) && side !== bottom && side !== oppositeColor(bottom),
+  );
+}
 
 function algorithm(value: unknown): value is string {
   if (!text(value)) return false;
@@ -133,10 +149,15 @@ export function isValidSolveRecord(value: unknown): value is SolveRecord {
     (index as number) >= (start ? 0 : -1) && (index as number) <= (start ? moveCount : moveCount - 1);
   const interval = (item: ObjectValue) => number(item.startMs) && number(item.endMs) &&
     item.startMs <= item.endMs && item.endMs <= (value.durationMs as number) && number(item.durationMs);
+  const stepIds = value.method === "roux"
+    ? [...ROUX_STEP_ORDER, "full-solve"]
+    : ["cross", "f2l-1", "f2l-2", "f2l-3", "f2l-4", "oll", "pll", "full-solve"];
+  const stepKinds = value.method === "bld"
+    ? ["bld-edge-cycle", "bld-corner-cycle", "bld-parity", "bld-error"]
+    : value.method === "cfop" ? ["cfop"] : [];
   if (!array(value.steps, (step) => object(step) && text(step.label) &&
-    (value.method === "bld" ? bldStepId(step.id) : member(step.id, ["cross", "f2l-1", "f2l-2", "f2l-3", "f2l-4", "oll", "pll", "full-solve"])) &&
-    optional(step.kind, (kind) => member(kind, value.method === "bld"
-      ? ["bld-edge-cycle", "bld-corner-cycle", "bld-parity", "bld-error"] : ["cfop"])) &&
+    (value.method === "bld" ? bldStepId(step.id) : member(step.id, stepIds)) &&
+    optional(step.kind, (kind) => member(kind, stepKinds)) &&
     boundary(step.startMoveIndex, true) && boundary(step.endMoveIndex) &&
     (step.endMoveIndex as number) >= (step.startMoveIndex as number) - 1 && interval(step) &&
     number(step.inspectMs) && number(step.executeMs) && integer(step.moveCount) &&
@@ -151,6 +172,7 @@ export function isValidSolveRecord(value: unknown): value is SolveRecord {
   if (!optional(value.detectedCfopCrossColor, color) ||
     !optional(value.cfopCandidateCrossColors, (colors) => array(colors, color) && colors.length > 0) ||
     !optional(value.cfopFrameId, nonempty)) return false;
+  if (value.rouxColors !== undefined && (value.method !== "roux" || !rouxColors(value.rouxColors))) return false;
   return value.method === "bld"
     ? bld(value.bld, moveCount, new Set(value.steps.map((step) => (step as ObjectValue).id)))
     : value.bld === undefined;
