@@ -16,6 +16,8 @@ import { BldLetterSchemeDialog } from "./BldLetterSchemeDialog";
 import { DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT } from "../bld/bldRecommendation";
 import {
   DEFAULT_BLD_SETTINGS,
+  MANUAL_TIMER_KEYS,
+  formatManualTimerKey,
   type AppSettingsV8,
   type BldCodeHoverSettings,
   type BldRecommendedCodeCloseTime,
@@ -82,6 +84,7 @@ export function SettingsDialog({
   const [gyroFollowEnabled, setGyroFollowEnabled] = useState(
     settings.display.gyroFollowEnabled,
   );
+  const [manualTimer, setManualTimer] = useState(settings.manualTimer);
   const [bldCodeHover, setBldCodeHover] = useState(() => ({
     ...settings.display.bldCodeHover,
   }));
@@ -113,6 +116,8 @@ export function SettingsDialog({
       settings.display.bldRecommendedCodeCloseTime ||
     manualScrambleButton !== settings.display.manualScrambleButton ||
     gyroFollowEnabled !== settings.display.gyroFollowEnabled ||
+    manualTimer.enabled !== settings.manualTimer.enabled ||
+    manualTimer.key !== settings.manualTimer.key ||
     adaptiveFormulaWeight !== bldAdaptiveFormulaWeight ||
     JSON.stringify(bldCodeHover) !==
       JSON.stringify(settings.display.bldCodeHover);
@@ -179,6 +184,7 @@ export function SettingsDialog({
           void onSave(
             {
               version: 8,
+              manualTimer,
               display: {
                 bldRecommendedCodeCloseTime: recommendedCodeCloseTime,
                 manualScrambleButton,
@@ -246,6 +252,37 @@ export function SettingsDialog({
             <span className="analysis-switch-track" aria-hidden="true" />
             <span>陀螺仪跟随</span>
           </label>
+        </section>
+
+        <section>
+          <h3>计时</h3>
+          <label className="settings-toggle settings-toggle-row analysis-key-pieces-toggle">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={manualTimer.enabled}
+              onChange={(event) =>
+                setManualTimer({ ...manualTimer, enabled: event.currentTarget.checked })
+              }
+            />
+            <span className="analysis-switch-track" aria-hidden="true" />
+            <span>拍表计时</span>
+          </label>
+          <label className="settings-timer-key">
+            <span>拍表按键</span>
+            <select
+              value={manualTimer.key}
+              disabled={!manualTimer.enabled}
+              onChange={(event) =>
+                setManualTimer({ ...manualTimer, key: event.currentTarget.value })
+              }
+            >
+              {MANUAL_TIMER_KEYS.map((key) => (
+                <option key={key} value={key}>{formatManualTimerKey(key)}</option>
+              ))}
+            </select>
+          </label>
+          {manualTimer.enabled ? <p>长按到数字变绿后松开，再按同一个键停表。</p> : null}
         </section>
 
         <section>

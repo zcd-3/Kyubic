@@ -259,11 +259,14 @@ export function parseLocalDataBackup(value: unknown): LocalDataBackup {
     throw new Error("备份中的应用设置无效");
   }
   const settings = normalizeAppSettings(data.settings);
-  // Earlier V8 backups did not include the gyro preference.
-  const { gyroFollowEnabled: _gyroFollowEnabled, ...legacyDisplay } = settings.display;
-  const expectedSettings = Object.hasOwn(data.settings.display ?? {}, "gyroFollowEnabled")
-    ? settings
-    : { ...settings, display: legacyDisplay };
+  // Earlier V8 backups can omit preferences added since the version was introduced.
+  const expectedSettings = { ...settings, display: { ...settings.display } };
+  if (!Object.hasOwn(data.settings, "manualTimer")) {
+    Reflect.deleteProperty(expectedSettings, "manualTimer");
+  }
+  if (!Object.hasOwn(data.settings.display ?? {}, "gyroFollowEnabled")) {
+    Reflect.deleteProperty(expectedSettings.display, "gyroFollowEnabled");
+  }
   if (!isJsonEqual(data.settings, expectedSettings)) {
     throw new Error("备份中的应用设置无效");
   }

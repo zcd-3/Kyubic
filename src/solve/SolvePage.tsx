@@ -6,7 +6,7 @@ import {
   canReplaceScramble,
 } from "../session/SolveSession";
 import type { SolveSessionController } from "../session/solveSessionController";
-import type { AppSettingsV8 } from "../settings/appSettings";
+import { formatManualTimerKey, type AppSettingsV8 } from "../settings/appSettings";
 import type { InputMode } from "../types/input";
 import type { SolveMethod } from "../types/records";
 import type {
@@ -43,6 +43,7 @@ import { ScrambleDisplay } from "./ScrambleDisplay";
 import { SolveCubeViewer } from "./SolveCubeViewer";
 import { StatusMessage } from "./StatusMessage";
 import { TimerDisplay } from "./TimerDisplay";
+import { useManualTimerKey } from "./useManualTimerKey";
 
 export function SolvePage({
   controller,
@@ -100,6 +101,8 @@ export function SolvePage({
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [mnemonicPracticeOpen, setMnemonicPracticeOpen] = useState(false);
   const [knowledgeCardsOpen, setKnowledgeCardsOpen] = useState(false);
+  const manualTimerKey = settings.manualTimer.enabled ? settings.manualTimer.key : null;
+  const timerKeyState = useManualTimerKey(controller, manualTimerKey, session);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -413,12 +416,16 @@ export function SolvePage({
             onAddMnemonic={onOpenMnemonicLibrary}
           />
         ) : null}
-        <TimerDisplay session={session} />
+        <TimerDisplay session={session} keyState={timerKeyState} />
         {session.status === "inspection" ||
         session.status === "solving" ? (
           <DnfButton onDnf={() => controller.markDnf()} />
         ) : null}
-        <StatusMessage status={session.status} />
+        <StatusMessage
+          status={session.status}
+          manualKeyLabel={manualTimerKey && formatManualTimerKey(manualTimerKey)}
+          timerArmed={timerKeyState === "armed"}
+        />
         {session.errorMessage && session.status !== "correcting" ? (
           <div className="session-error" role="alert">
             <span>{session.errorMessage}</span>

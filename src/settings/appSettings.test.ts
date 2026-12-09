@@ -54,6 +54,7 @@ describe("app settings", () => {
     expect(loaded).toEqual(DEFAULT_APP_SETTINGS);
     expect(loaded.display.manualScrambleButton).toBe(false);
     expect(loaded.display.gyroFollowEnabled).toBe(true);
+    expect(loaded.manualTimer).toEqual({ enabled: false, key: "Space" });
     expect(loaded.methods.bld).toMatchObject({
       version: 3,
       edgeFloatingPosition: "UB",
@@ -79,6 +80,7 @@ describe("app settings", () => {
       }),
     ).toEqual({
       version: 8,
+      manualTimer: { enabled: false, key: "Space" },
       display: {
         bldRecommendedCodeCloseTime: "never",
         manualScrambleButton: false,
@@ -101,6 +103,19 @@ describe("app settings", () => {
         },
       },
     });
+  });
+
+  it("persists a custom timer key and falls back when it conflicts with cube turns", () => {
+    const repository = new AppSettingsRepository(new MemoryStorage());
+    repository.save({
+      ...DEFAULT_APP_SETTINGS,
+      manualTimer: { enabled: true, key: "X" },
+    });
+    expect(repository.load().manualTimer).toEqual({ enabled: true, key: "X" });
+    expect(normalizeAppSettings({
+      ...DEFAULT_APP_SETTINGS,
+      manualTimer: { enabled: true, key: "R" },
+    }).manualTimer).toEqual({ enabled: true, key: "Space" });
   });
 
   it("persists V8 display settings without legacy recommendation switches", () => {

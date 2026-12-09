@@ -1,7 +1,7 @@
 import type { Face, MoveInputEvent } from "../types/moves";
 import type { MoveInputAdapter } from "./MoveInputAdapter";
 
-const FACE_KEYS = new Set([
+export const KEYBOARD_MOVE_KEYS: ReadonlySet<string> = new Set([
   "U",
   "D",
   "L",
@@ -27,7 +27,7 @@ export class KeyboardMoveInput implements MoveInputAdapter {
     }
 
     const face = event.key.toUpperCase();
-    if (!FACE_KEYS.has(face) || event.repeat) {
+    if (!KEYBOARD_MOVE_KEYS.has(face) || event.repeat) {
       return;
     }
 

@@ -721,6 +721,14 @@ select:disabled {
   letter-spacing: -0.04em;
 }
 
+.timer-display[data-key-state="holding"] strong {
+  color: var(--danger);
+}
+
+.timer-display[data-key-state="armed"] strong {
+  color: var(--success);
+}
+
 .dnf-button {
   min-width: 68px;
   min-height: 30px;
@@ -1929,6 +1937,14 @@ select:disabled {
 
 .settings-toggle-row .analysis-switch-track {
   order: 1;
+}
+
+.settings-timer-key {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
 }
 
 .settings-data-actions {

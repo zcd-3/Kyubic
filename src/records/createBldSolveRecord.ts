@@ -36,10 +36,7 @@ export function createBldSolveRecord(
   if (!session.bld) {
     throw new Error("盲拧记录缺少设置快照");
   }
-  const durationMs =
-    outcome === "dnf"
-      ? session.durationMs
-      : (session.solveMoves.at(-1)?.tMs ?? session.durationMs);
+  const { durationMs } = session;
   const timing = analyzeSolveTiming(session.solveMoves);
   const progress = createPersistedProgress(
     analysis.progress,

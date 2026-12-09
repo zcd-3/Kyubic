@@ -90,6 +90,7 @@ export interface SolveSessionController {
   setBldMnemonicPractice(filter: BldMnemonicPracticeFilter | undefined): void;
   setRecordGroup(group: SolveGroup): void;
   setInputSuspended(suspended: boolean): void;
+  setManualTimerEnabled(enabled: boolean): void;
   setInputMode(mode: InputMode): void;
   setBluetoothConnection(
     connectionState: BluetoothConnectionState,
@@ -102,6 +103,8 @@ export interface SolveSessionController {
   ): void;
   generateRandomScramble(): void;
   handleInput(event: MoveInputEvent): void;
+  startManualTimer(at?: number): void;
+  stopManualTimer(at?: number): void;
   markDnf(): void;
   reset(): void;
   destroy(): void;
@@ -123,6 +126,7 @@ export interface SolveSessionControllerOptions {
   bldSettings?: BldSettingsV3;
   bldScrambleGenerator?: BldScrambleGenerator;
   recordGroup?: SolveGroup;
+  manualTimerEnabled?: boolean;
   initialMethod?: SolveMethod;
   initialInputMode?: InputMode;
   initialBldFilter?: BldScrambleFilter;
@@ -172,6 +176,7 @@ export function createSolveSessionController(
     options.initialBldRecommendation ?? null,
   );
   let recordGroup: SolveGroup = options.recordGroup ?? 1;
+  let manualTimerEnabled = options.manualTimerEnabled ?? false;
   let inputSuspended = false;
   let finishOutcome: SolveOutcome | null = null;
   const bluetoothFaceMapper = new BluetoothFaceMapper();
@@ -354,6 +359,12 @@ export function createSolveSessionController(
 
   function setInputSuspended(suspended: boolean): void {
     inputSuspended = suspended;
+  }
+
+  function setManualTimerEnabled(enabled: boolean): void {
+    if (!destroyed && canReplaceScramble(state)) {
+      manualTimerEnabled = enabled;
+    }
   }
 
   function setInputMode(mode: InputMode): void {
@@ -573,17 +584,14 @@ export function createSolveSessionController(
       });
   }
 
-  function scheduleInspectionStart(): void {
-    transitionTimer = globalThis.setTimeout(() => {
-      transitionTimer = null;
-      state = {
-        ...state,
-        status: "inspection",
-        pendingScrambleMove: null,
-        inspectionStartedAt: performance.now(),
-      };
-      emit();
-    }, SCRAMBLE_SETTLE_DELAY_MS);
+  function startInspection(): void {
+    transitionTimer = null;
+    state = {
+      ...state,
+      status: "inspection",
+      inspectionStartedAt: performance.now(),
+    };
+    emit();
   }
 
   function completeScrambleToken(): void {
@@ -623,8 +631,12 @@ export function createSolveSessionController(
           cfopAnalyzer = createCfopAnalyzer(activeCfopCrossColors);
           cfopAnalyzer.initialize(solveInitialState);
         }
-        emit();
-        scheduleInspectionStart();
+        if (manualTimerEnabled) {
+          startInspection();
+        } else {
+          emit();
+          transitionTimer = globalThis.setTimeout(startInspection, SCRAMBLE_SETTLE_DELAY_MS);
+        }
         return;
       }
 
@@ -709,14 +721,19 @@ export function createSolveSessionController(
       .map((token) => token.notation)
       .join(" ");
     if (tracker.matchesAlg(expectedCurrentAlg)) {
+      const resumeInspection = state.inspectionStartedAt !== null;
       state = {
         ...state,
-        status: "ready",
+        status: resumeInspection ? "inspection" : "ready",
         deviationMoves: [],
         correctionMoves: [],
         errorMessage: null,
       };
-      completeScrambleToken();
+      if (resumeInspection) {
+        emit();
+      } else {
+        completeScrambleToken();
+      }
       return;
     }
 
@@ -827,39 +844,35 @@ export function createSolveSessionController(
       });
   }
 
-  function handleTimedSolveInput(event: MoveInputEvent): void {
-    const effectiveAt = event.effectiveAt ?? event.receivedAt;
-    if (state.status === "inspection") {
-      const inspectionStartedAt =
-        state.inspectionStartedAt ?? effectiveAt;
-      const firstMove = {
-        index: 0,
-        move: event.move,
-        tMs: 0,
-        hostReceivedAtMs: event.receivedAt,
-        source: event.source,
-        sourceTimestampMs: event.sourceTimestampMs,
-        sequence: event.sequence,
-      };
-      state = {
-        ...state,
-        status: "solving",
-        inspectionMs: Math.max(
-          effectiveAt - inspectionStartedAt,
-          0,
-        ),
-        solveStartedAt: effectiveAt,
-        solveMoves: [firstMove],
-      };
-      if (state.method === "cfop") {
-        cfopAnalyzer?.update(tracker.cloneState(), firstMove);
-      }
+  function startSolve(at: number): void {
+    state = {
+      ...state,
+      status: "solving",
+      inspectionMs: Math.max(at - (state.inspectionStartedAt ?? at), 0),
+      solveStartedAt: at,
+    };
+  }
 
-      emit();
-      finishOrWaitForDoubleTurn(firstMove);
+  function startManualTimer(at = performance.now()): void {
+    if (
+      !manualTimerEnabled || destroyed || inputSuspended ||
+      !state.inputStreamValid || state.status !== "inspection"
+    ) {
       return;
     }
+    startSolve(at);
+    emit();
+  }
 
+  function handleTimedSolveInput(event: MoveInputEvent): void {
+    const fittedAt = event.effectiveAt ?? event.receivedAt;
+    // The fitted Bluetooth clock can lead the host clock used by the timer.
+    const effectiveAt = manualTimerEnabled
+      ? Math.min(fittedAt, event.receivedAt)
+      : fittedAt;
+    if (state.status === "inspection") {
+      startSolve(effectiveAt);
+    }
     const solveStartedAt = state.solveStartedAt ?? effectiveAt;
     const previousTime = state.solveMoves.at(-1)?.tMs ?? 0;
     const tMs = Math.max(
@@ -896,6 +909,7 @@ export function createSolveSessionController(
     lastMove: SolveSession["solveMoves"][number],
   ): void {
     if (
+      manualTimerEnabled ||
       finishOutcome !== null ||
       !tracker.isSolved() ||
       state.status !== "solving"
@@ -1008,7 +1022,8 @@ export function createSolveSessionController(
       const statusAtInput = state.status;
       const isScramblePhase =
         statusAtInput === "ready" ||
-        statusAtInput === "correcting";
+        statusAtInput === "correcting" ||
+        (manualTimerEnabled && statusAtInput === "inspection");
       const move = normalizeMove(event.move);
       if (isScramblePhase && "MSE".includes(move.family)) {
         throw new Error(`打乱阶段不支持中层转动：${event.move}`);
@@ -1018,6 +1033,8 @@ export function createSolveSessionController(
       if (isScramblePhase) {
         if (statusAtInput === "ready") {
           handleScrambleInput(event);
+        } else if (statusAtInput === "inspection") {
+          enterCorrection([event.move]);
         } else {
           handleCorrectionInput(event);
         }
@@ -1066,6 +1083,7 @@ export function createSolveSessionController(
 
     if (
       !["inspection", "solving"].includes(state.status) ||
+      (manualTimerEnabled && state.status === "inspection") ||
       !isBluetoothSliceCandidate(mappedEvent)
     ) {
       flushPendingSliceEvent();
@@ -1120,6 +1138,26 @@ export function createSolveSessionController(
     }, SLICE_MOVE_COMBINE_WINDOW_MS);
   }
 
+  function finishAt(outcome: SolveOutcome, at: number): void {
+    const elapsedMs = Math.max(
+      at - (state.solveStartedAt ?? at),
+      state.solveMoves.at(-1)?.tMs ?? 0,
+    );
+    finishSolve(outcome, state.solveMoves, elapsedMs);
+  }
+
+  function stopManualTimer(at = performance.now()): void {
+    if (
+      !manualTimerEnabled || destroyed || inputSuspended ||
+      state.status !== "solving" || finishOutcome !== null
+    ) {
+      return;
+    }
+    flushPendingSliceEvent();
+    const outcome = state.inputStreamValid && tracker.isSolved() ? "completed" : "dnf";
+    finishAt(outcome, at);
+  }
+
   function markDnf(): void {
     if (
       destroyed ||
@@ -1150,7 +1188,7 @@ export function createSolveSessionController(
     if (state.status !== "solving") {
       return;
     }
-    if (tracker.isSolved()) {
+    if (!manualTimerEnabled && tracker.isSolved()) {
       finishOutcome = null;
       finishSolve(
         "completed",
@@ -1159,11 +1197,7 @@ export function createSolveSessionController(
       );
       return;
     }
-    const elapsedMs = Math.max(
-      performance.now() - (state.solveStartedAt ?? performance.now()),
-      state.solveMoves.at(-1)?.tMs ?? 0,
-    );
-    finishSolve("dnf", state.solveMoves, elapsedMs);
+    finishAt("dnf", performance.now());
   }
 
   const controller: SolveSessionController = {
@@ -1190,12 +1224,15 @@ export function createSolveSessionController(
     setBldMnemonicPractice,
     setRecordGroup,
     setInputSuspended,
+    setManualTimerEnabled,
     setInputMode,
     setBluetoothConnection,
     invalidateInputStream,
     beginScramble,
     generateRandomScramble,
     handleInput,
+    startManualTimer,
+    stopManualTimer,
     markDnf,
     reset,
     destroy() {

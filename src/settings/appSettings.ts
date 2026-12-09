@@ -17,6 +17,7 @@ import {
   isValidFixedOrientation,
   validFrontColors,
 } from "../orientation/fixedOrientation";
+import { KEYBOARD_MOVE_KEYS } from "../input/keyboardMoveInput";
 import type { CfopCrossColor } from "../types/records";
 
 export const APP_SETTINGS_STORAGE_KEY = "cube-pulse.settings.v8";
@@ -45,6 +46,10 @@ export interface BldCodeHoverSettings {
 
 export interface AppSettingsV8 {
   version: 8;
+  manualTimer: {
+    enabled: boolean;
+    key: string;
+  };
   display: {
     bldRecommendedCodeCloseTime: BldRecommendedCodeCloseTime;
     manualScrambleButton: boolean;
@@ -77,6 +82,7 @@ export const DEFAULT_BLD_SETTINGS: BldSettingsV3 = {
 
 export const DEFAULT_APP_SETTINGS: AppSettingsV8 = {
   version: 8,
+  manualTimer: { enabled: false, key: "Space" },
   display: {
     bldRecommendedCodeCloseTime: "scramble-complete",
     manualScrambleButton: false,
@@ -96,6 +102,18 @@ export const DEFAULT_APP_SETTINGS: AppSettingsV8 = {
     bld: structuredClone(DEFAULT_BLD_SETTINGS),
   },
 };
+
+export const MANUAL_TIMER_KEYS = [
+  "Space",
+  "Enter",
+  ...Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").filter(
+    (key) => !KEYBOARD_MOVE_KEYS.has(key),
+  ),
+];
+
+export function formatManualTimerKey(key: string): string {
+  return key === "Space" ? "空格键" : key;
+}
 
 const COLOR_ORDER: readonly CfopCrossColor[] = ["white", "yellow"];
 
@@ -287,6 +305,7 @@ export function normalizeAppSettings(value: unknown): AppSettingsV8 {
   }
   const candidate = value as {
     version?: unknown;
+    manualTimer?: { enabled?: unknown; key?: unknown };
     display?: {
       bldRecommendedCodeCloseTime?: unknown;
       manualScrambleButton?: unknown;
@@ -307,8 +326,15 @@ export function normalizeAppSettings(value: unknown): AppSettingsV8 {
   if (![1, 2, 3, 4, 5, 6, 7, 8].includes(candidate.version as number)) {
     return structuredClone(DEFAULT_APP_SETTINGS);
   }
+  const timerKey = candidate.manualTimer?.key;
   return {
     version: 8,
+    manualTimer: {
+      enabled: candidate.manualTimer?.enabled === true,
+      key: typeof timerKey === "string" && MANUAL_TIMER_KEYS.includes(timerKey)
+        ? timerKey
+        : DEFAULT_APP_SETTINGS.manualTimer.key,
+    },
     display: {
       bldRecommendedCodeCloseTime: isBldRecommendedCodeCloseTime(
         candidate.display?.bldRecommendedCodeCloseTime,

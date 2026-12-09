@@ -544,6 +544,117 @@ describe("solveSessionController finish transition", () => {
     controller.destroy();
   });
 
+  it.each(["cfop", "roux", "bld"] as const)(
+    "records the key-to-key duration and move timestamps independently for %s",
+    async (method) => {
+      const tracker = await createCubeStateTracker();
+      const onRecordCreated = vi.fn<(record: SolveRecord) => void>();
+      const controller = createSolveSessionController(
+        tracker,
+        repository,
+        { onRecordCreated, onRecordSaved() {} },
+        undefined,
+        { initialMethod: method, manualTimerEnabled: true },
+      );
+      controller.beginScramble("R");
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const scrambleCompletedAt = performance.now();
+      controller.handleInput({ move: "R", receivedAt: scrambleCompletedAt, source: "keyboard" });
+      expect(controller.getState()).toMatchObject({
+        status: "inspection",
+        inspectionStartedAt: scrambleCompletedAt,
+      });
+
+      await vi.advanceTimersByTimeAsync(900);
+      controller.startManualTimer();
+      expect(controller.getState()).toMatchObject({
+        status: "solving",
+        inspectionMs: 900,
+        solveMoves: [],
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      controller.handleInput({ move: "R'", receivedAt: performance.now(), source: "keyboard" });
+      await vi.advanceTimersByTimeAsync(DOUBLE_TURN_COMBINE_WINDOW_MS + 20);
+      expect(tracker.isSolved()).toBe(true);
+      expect(controller.getState().status).toBe("solving");
+      expect(onRecordCreated).not.toHaveBeenCalled();
+
+      controller.stopManualTimer();
+      controller.stopManualTimer();
+      expect(onRecordCreated).toHaveBeenCalledTimes(1);
+      const record = onRecordCreated.mock.calls[0][0];
+      expect(record).toMatchObject({
+        method,
+        outcome: "completed",
+        inspectionMs: 900,
+        durationMs: 500,
+        resultTimeMs: method === "bld" ? 1400 : 500,
+        moves: [{ move: "R'", tMs: 300 }],
+      });
+      expect(isValidSolveRecord(record)).toBe(true);
+      controller.destroy();
+    },
+  );
+
+  it("corrects an early turn without restarting observation and records an unsolved stop as DNF", async () => {
+    const tracker = await createCubeStateTracker();
+    const onRecordCreated = vi.fn<(record: SolveRecord) => void>();
+    const controller = createSolveSessionController(
+      tracker, repository, { onRecordCreated, onRecordSaved() {} },
+    );
+    controller.setManualTimerEnabled(true);
+    controller.beginScramble("R");
+    const turn = (move: string) => controller.handleInput({
+      move, receivedAt: performance.now(), source: "keyboard",
+    });
+    turn("R");
+    const { inspectionStartedAt } = controller.getState();
+    await vi.advanceTimersByTimeAsync(250);
+    turn("R'");
+    controller.startManualTimer();
+    expect(controller.getState()).toMatchObject({
+      status: "correcting",
+      correctionMoves: ["R"],
+      solveMoves: [],
+    });
+    turn("R");
+    expect(controller.getState()).toMatchObject({
+      status: "inspection", inspectionStartedAt, scrambleIndex: 1,
+    });
+    controller.startManualTimer();
+    await vi.advanceTimersByTimeAsync(1000);
+    controller.stopManualTimer();
+    expect(onRecordCreated).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: "dnf", inspectionMs: 250, durationMs: 1000, moves: [],
+    }));
+    controller.destroy();
+  });
+
+  it("includes a buffered Bluetooth turn when the manual timer is stopped", async () => {
+    const tracker = await createCubeStateTracker();
+    const onRecordCreated = vi.fn<(record: SolveRecord) => void>();
+    const controller = createSolveSessionController(
+      tracker, repository, { onRecordCreated, onRecordSaved() {} }, undefined,
+      { initialInputMode: "bluetooth", manualTimerEnabled: true },
+    );
+    controller.beginScramble("R");
+    controller.handleInput({ move: "R", receivedAt: performance.now(), source: "bluetooth" });
+    controller.startManualTimer();
+    await vi.advanceTimersByTimeAsync(250);
+    const receivedAt = performance.now();
+    controller.handleInput({
+      move: "R'", receivedAt, effectiveAt: receivedAt + 70, source: "bluetooth",
+    });
+    expect(tracker.isSolved()).toBe(false);
+    controller.stopManualTimer();
+    expect(onRecordCreated).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: "completed", durationMs: 250, moves: [expect.objectContaining({ tMs: 250 })],
+    }));
+    controller.destroy();
+  });
+
   it("saves dynamic BLD steps with observation included in result", async () => {
     const tracker = await createCubeStateTracker();
     const createdRecords: SolveRecord[] = [];

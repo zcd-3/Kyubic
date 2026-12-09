@@ -372,6 +372,7 @@ export function App(): React.JSX.Element {
             bldSettings: settings.methods.bld,
             bldScrambleGenerator: scrambleClient,
             recordGroup: historyGroup,
+            manualTimerEnabled: settings.manualTimer.enabled,
             initialMethod: solvePreferences.method,
             initialInputMode: solvePreferences.inputMode,
             initialBldFilter: solvePreferences.bldFilter,
@@ -635,26 +636,29 @@ export function App(): React.JSX.Element {
     if (!saved) {
       throw new Error("无法保存设置");
     }
-    const onlyGyroChanged =
-      saved.display.gyroFollowEnabled !== settings.display.gyroFollowEnabled &&
+    const keepScramble =
       bldAdaptiveFormulaWeight ===
         (solvePreferences.bldAdaptiveFormulaWeight ??
           DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT) &&
       JSON.stringify(saved) === JSON.stringify({
         ...settings,
+        manualTimer: saved.manualTimer,
         display: {
           ...settings.display,
           gyroFollowEnabled: saved.display.gyroFollowEnabled,
         },
       });
-    if (onlyGyroChanged) {
-      setSettings(saved);
+    const savedPreferences = keepScramble
+      ? null
+      : solvePreferenceRepositoryRef.current!.save({
+          ...solvePreferences,
+          bldAdaptiveFormulaWeight,
+        });
+    controller?.setManualTimerEnabled(saved.manualTimer.enabled);
+    setSettings(saved);
+    if (!savedPreferences) {
       return;
     }
-    const savedPreferences = solvePreferenceRepositoryRef.current!.save({
-      ...solvePreferences,
-      bldAdaptiveFormulaWeight,
-    });
     controller?.setCfopCrossColors(saved.methods.cfop.crossColors);
     controller?.setBldSettings(saved.methods.bld);
     controller?.setBldRecommendation(
@@ -669,7 +673,6 @@ export function App(): React.JSX.Element {
           DEFAULT_BLD_ADAPTIVE_FORMULA_WEIGHT,
       ),
     );
-    setSettings(saved);
     setSolvePreferences(savedPreferences);
     setSelectedRecord(null);
     setAutoReplayPending(false);
@@ -769,6 +772,7 @@ export function App(): React.JSX.Element {
       backup.data.settings.methods.cfop.crossColors,
     );
     controller?.setBldSettings(backup.data.settings.methods.bld);
+    controller?.setManualTimerEnabled(backup.data.settings.manualTimer.enabled);
     controller?.setBldRecommendation(
       createBldRecommendationSnapshot(
         backup.data.solvePreferences.bldRecommendationMode,

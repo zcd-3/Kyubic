@@ -63,16 +63,18 @@ stateDiagram-v2
     ready --> correcting: 输入偏离目标
     correcting --> ready: 回到正确前缀
     ready --> inspection: token 与最终 CubeState 都正确
-    inspection --> solving: 第一转
+    inspection --> solving: 第一转或拍表开始
+    inspection --> correcting: 拍表开始前发生转动
+    correcting --> inspection: 回到已核验的打乱状态
     inspection --> ready: 观察阶段 DNF 后重置下一局
-    solving --> ready: solved 或 DNF 后重置下一局
+    solving --> ready: 自动完成、拍表结束或 DNF
 ```
 
 当前 `SessionStatus` 只有 `ready`、`correcting`、`inspection` 和 `solving`；打乱正在生成、
 可输入或失败由独立的 `scrambleLoadState` 表示，完成后也没有常驻的 `finished` 状态。记录会
 交给 App 打开复盘，controller 同时回到 `ready` 准备下一局。
 
-`Reset`、切换方法和保存了实际变更的设置都会重建运行时状态。切换方法时会清空
+`Reset`、切换方法和修改复原分析设置都会重建运行时状态。切换方法时会清空
 `solveInitialState`、分析器、计时器和未完成的边界，防止阶段进度沿用到下一局。
 
 ### 2.3 持久化边界
@@ -81,7 +83,7 @@ stateDiagram-v2
 |---|---|---|
 | CFOP、Roux、BLD 记录、动作和阶段 | `LocalSolveRepository` | IndexedDB |
 | BLD 公式、交换子、联想词与 Knowledge Card 熟悉度 | `BldLibraryRepository` | IndexedDB |
-| CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、悬停与推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
+| CFOP 底色、BLD buffer/叠加位/固定朝向/字母表、Manual、拍表开关及按键、悬停与推荐 code 关闭时机 | `AppSettingsRepository` | `localStorage` |
 | 当前复原方法、键盘/蓝牙输入、棱角筛选、code 长度上限、专项练习与推荐模式 | `SolvePreferenceRepository` | `localStorage` |
 | 最近 5 局 BLD 训练卡 ID 上下文 | `BldRecentTrainingContextRepository` | `localStorage` |
 | 历史组别 1–5 | `HistoryGroupRepository` | `localStorage` |
@@ -138,9 +140,12 @@ localStorage 按 origin 管理，不会复制进 Cache Storage，也不会跨域
 
 ### 3.3 观察、复原与结束
 
-进入观察后记录 `inspectionStartedAt`。第一转的 `tMs` 固定为 0，同时记录正式观察时长并
-切到 `solving`。逻辑状态 solved 后，controller 会等待双转合并窗口或立即结束；用户也可
-在观察或复原期间点击 DNF。
+自动计时在第一转时记录观察时长并切到 `solving`，该转的 `tMs` 为 0。魔方复原后会等
+双转合并窗口或立即结束。观察和复原期间均可点 DNF。
+
+拍表计时在打乱通过校验时立即开始观察。默认使用空格键，可在设置中换键。长按 0.3 秒，
+数字变绿后松开即开始复原计时，再按同一个键结束。停表时按魔方状态记录完成或 DNF，
+动作时间戳以松开开始键的时刻为起点。观察期间若发生转动，按抵消序列还原到已核验的打乱。
 
 `finishSolve()` 冻结最终动作列表和时长，运行对应分析器，构造
 记录，通知 UI，重置下一局，再异步写入 IndexedDB。保存失败时保留记录并提供重试。
@@ -430,7 +435,7 @@ BLD 时间有三个容易混淆的概念：
 
 | 字段/显示 | 语义 |
 |---|---|
-| 观察 | 打乱核验完成至第一转，单独显示 |
+| 观察 | 打乱完成至复原计时开始，单独显示 |
 | 阶段 `Inspect` | 该阶段内部相邻动作间隔达到阈值的估算停顿总和 |
 | 阶段 `Execute` | `durationMs - inspectMs` |
 
@@ -501,7 +506,7 @@ BLD 复盘额外显示：
 - Reset 清除当前计时器、打乱进度、复原初始状态、阶段分析状态和待结束标记，但保留
   当前方法、输入模式、蓝牙连接与所选历史组。
 - 打开设置只暂停输入并编辑草稿；未修改时 Save 禁用，Cancel 不重置当前打乱。
-- 只有“设置确实改变且保存成功”才持久化设置、关闭复盘并 Reset。
+- 保存复原分析设置后关闭复盘并 Reset。拍表和陀螺仪设置在保存后立即生效。
 - 切换复原方法时自动 Reset。
 - 蓝牙丢包超过可恢复窗口会使输入流失效，避免用不完整动作序列生成可信阶段。
 - IndexedDB 保存失败不会假装成功；App 保留待保存记录并提供重试。

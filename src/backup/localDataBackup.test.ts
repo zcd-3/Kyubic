@@ -227,6 +227,24 @@ describe("local data backup", () => {
     expect(() => parseLocalDataBackup(value)).toThrow(/应用设置无效/);
   });
 
+  it("round-trips manual timing settings and fills them for older backups", () => {
+    const value = backup();
+    value.data.settings.manualTimer = { enabled: true, key: "Enter" };
+    expect(parseLocalDataBackup(value).data.settings.manualTimer).toEqual(
+      value.data.settings.manualTimer,
+    );
+
+    value.data.settings.manualTimer.key = "R";
+    expect(() => parseLocalDataBackup(value)).toThrow(/应用设置无效/);
+
+    Reflect.deleteProperty(value.data.settings, "manualTimer");
+    Reflect.deleteProperty(value.data.settings.display, "gyroFollowEnabled");
+    expect(parseLocalDataBackup(value).data.settings).toMatchObject({
+      manualTimer: { enabled: false, key: "Space" },
+      display: { gyroFollowEnabled: true },
+    });
+  });
+
   it("rejects the whole backup when any nested value is invalid", () => {
     const value = backup() as unknown as {
       data: { settings: { display: { manualScrambleButton: unknown } } };

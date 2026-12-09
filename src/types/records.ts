@@ -101,7 +101,7 @@ export interface SolveRecord {
   };
   scramble: string;
   solutionAlg: string;
-  /** Time from completing the scramble to the first solving turn. */
+  /** Time from scramble completion until solve timing starts. */
   inspectionMs: number;
   /** Displayed result. BLD includes inspection. CFOP and Roux use durationMs. */
   resultTimeMs?: number;

@@ -69,10 +69,7 @@ function createTimedSolveRecord(
   outcome: SolveOutcome,
   createSteps: (timing: SolveStepTimingInput) => SolveStep[],
 ): SolveRecord {
-  const durationMs =
-    outcome === "dnf"
-      ? session.durationMs
-      : (session.solveMoves.at(-1)?.tMs ?? session.durationMs);
+  const { durationMs } = session;
   const timing = analyzeSolveTiming(session.solveMoves);
   const steps = createSteps({ durationMs, pauses: timing.pauses, outcome });
   const totalInspectMs = steps.reduce(

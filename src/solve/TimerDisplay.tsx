@@ -1,16 +1,22 @@
 import { useEffect, useState } from "react";
 import type { SolveSession } from "../types/session";
 import { formatTime } from "../replay/replayUtils";
+import type { ManualTimerKeyState } from "./useManualTimerKey";
 
 export function TimerDisplay({
   session,
+  keyState = null,
 }: {
   session: SolveSession;
+  keyState?: ManualTimerKeyState;
 }): React.JSX.Element {
   const [nowMs, setNowMs] = useState(() => performance.now());
+  const inspecting = session.status === "inspection" ||
+    (session.status === "correcting" && session.inspectionStartedAt !== null);
+  const running = inspecting || session.status === "solving";
 
   useEffect(() => {
-    if (!["inspection", "solving"].includes(session.status)) {
+    if (!running) {
       return;
     }
 
@@ -21,12 +27,12 @@ export function TimerDisplay({
     };
     frameId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(frameId);
-  }, [session.status]);
+  }, [running]);
 
   let valueMs = 0;
   let label = "等待开始";
 
-  if (session.status === "inspection") {
+  if (inspecting) {
     valueMs = Math.max(nowMs - (session.inspectionStartedAt ?? nowMs), 0);
     label = "观察时间";
   } else if (session.status === "solving") {
@@ -37,7 +43,7 @@ export function TimerDisplay({
   }
 
   return (
-    <div className="timer-display" aria-live="off">
+    <div className="timer-display" aria-live="off" data-key-state={keyState ?? undefined}>
       <span>{label}</span>
       <strong>{formatTime(valueMs)}</strong>
     </div>
