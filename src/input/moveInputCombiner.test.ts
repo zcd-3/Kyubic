@@ -104,11 +104,17 @@ describe("moveInputCombiner", () => {
     ).toMatchObject({ move: "E'", effectiveAt: 620, sequence: 12 });
   });
 
-  it("does not infer a slice from non-simultaneous outer-layer moves", () => {
+  it("accepts a slice pair up to the 125 ms time limit", () => {
     expect(
       combineSimultaneousSliceMoves(
         bluetoothEvent("R", 100, 1),
-        bluetoothEvent("L'", 180, 2),
+        bluetoothEvent("L'", 225, 2),
+      ),
+    ).toMatchObject({ move: "M" });
+    expect(
+      combineSimultaneousSliceMoves(
+        bluetoothEvent("R", 100, 1),
+        bluetoothEvent("L'", 226, 2),
       ),
     ).toBeNull();
   });

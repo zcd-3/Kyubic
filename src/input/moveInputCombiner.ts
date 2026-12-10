@@ -2,7 +2,7 @@ import { normalizeMove } from "../cube/moveNormalizer";
 import type { MoveInputEvent, TimedMove } from "../types/moves";
 
 export const DOUBLE_TURN_COMBINE_WINDOW_MS = 180;
-export const SLICE_MOVE_COMBINE_WINDOW_MS = 50;
+export const SLICE_MOVE_COMBINE_WINDOW_MS = 125;
 
 function eventTime(event: MoveInputEvent): number {
   return event.effectiveAt ?? event.receivedAt;
@@ -25,10 +25,13 @@ export function combineSimultaneousSliceMoves(
   first: MoveInputEvent,
   second: MoveInputEvent,
 ): MoveInputEvent | null {
+  const separationMs = first.sourceTimestampMs !== undefined &&
+      second.sourceTimestampMs !== undefined
+    ? second.sourceTimestampMs - first.sourceTimestampMs
+    : eventTime(second) - eventTime(first);
   if (
     first.source !== second.source ||
-    Math.abs(eventTime(second) - eventTime(first)) >
-      SLICE_MOVE_COMBINE_WINDOW_MS
+    Math.abs(separationMs) > SLICE_MOVE_COMBINE_WINDOW_MS
   ) {
     return null;
   }

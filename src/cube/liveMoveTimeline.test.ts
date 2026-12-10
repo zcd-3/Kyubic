@@ -74,6 +74,8 @@ describe("LiveMoveTimeline", () => {
     expect(expandMoveForAnimation("U2")).toEqual(["U", "U"]);
     expect(expandMoveForAnimation("M2")).toEqual(["M", "M"]);
     expect(expandMoveForAnimation("S2")).toEqual(["S", "S"]);
+    expect(expandMoveForAnimation("r2")).toEqual(["r", "r"]);
+    expect(expandMoveForAnimation("l'")).toEqual(["l'"]);
     expect(expandMoveForAnimation("E2")).toEqual(["E", "E"]);
     expect(expandMoveForAnimation("U'")).toEqual(["U'"]);
   });

@@ -250,7 +250,7 @@ export function SettingsDialog({
               }
             />
             <span className="analysis-switch-track" aria-hidden="true" />
-            <span>陀螺仪跟随</span>
+            <span>陀螺仪跟随与识别</span>
           </label>
         </section>
 

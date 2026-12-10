@@ -6,6 +6,8 @@ import {
   type CfopAnalyzer,
 } from "../cfop/cfopAnalyzer";
 import { normalizeMove } from "../cube/moveNormalizer";
+import { rotationForSlice } from "../cube/cubeRotation";
+import { closestStartingRotations } from "../cube/cubeRotationPose";
 import {
   combineDoubleTurn,
   combineSimultaneousSliceMoves,
@@ -14,10 +16,16 @@ import {
 } from "../input/moveInputCombiner";
 import { BluetoothFaceMapper } from "../input/bluetoothFaceMapper";
 import {
+  BluetoothGyroTracker,
+  type GyroPoseSample,
+  type GyroTurn,
+} from "../input/bluetoothGyroTracker";
+import {
   createRouxSolveRecord,
   createSolveRecord,
 } from "../records/createSolveRecord";
 import { createBldSolveRecord } from "../records/createBldSolveRecord";
+import { recordBluetoothRotations } from "../records/recordBluetoothRotations";
 import type { SolveRepository } from "../records/SolveRepository";
 import { analyzeRouxProgress } from "../roux/analyzeRouxProgress";
 import { encodeBldScramble } from "../bld/bldEncoder";
@@ -48,7 +56,7 @@ import {
 } from "../scramble/scrambleMatcher";
 import { parseScramble } from "../scramble/scrambleParser";
 import type { ScrambleGenerator } from "../scramble/ScrambleGenerator";
-import type { MoveInputEvent } from "../types/moves";
+import type { CubeRotation, MoveInputEvent, TimedMove } from "../types/moves";
 import {
   FINISH_ANIMATION_BUFFER_MS,
   SCRAMBLE_TURN_ANIMATION_DURATION_MS,
@@ -56,6 +64,7 @@ import {
 import type {
   BluetoothConnectionState,
   ConnectedInputDevice,
+  CubeQuaternion,
   InputMode,
 } from "../types/input";
 import type {
@@ -103,6 +112,9 @@ export interface SolveSessionController {
   ): void;
   generateRandomScramble(): void;
   handleInput(event: MoveInputEvent): void;
+  handleBluetoothOrientation(orientation: CubeQuaternion, receivedAt: number): void;
+  setBluetoothOrientationAlignment(alignment: CubeQuaternion | null): void;
+  clearBluetoothOrientation(): void;
   startManualTimer(at?: number): void;
   stopManualTimer(at?: number): void;
   markDnf(): void;
@@ -113,6 +125,9 @@ export interface SolveSessionController {
 export const SCRAMBLE_SETTLE_DELAY_MS =
   SCRAMBLE_TURN_ANIMATION_DURATION_MS +
   FINISH_ANIMATION_BUFFER_MS;
+
+const GYRO_WAIT_MS = 100;
+const BLUETOOTH_ARRIVAL_ALLOWANCE_MS = 15;
 
 export interface SolveSessionEvents {
   onRecordCreated?(record: SolveRecord): void;
@@ -158,9 +173,12 @@ export function createSolveSessionController(
   let transitionTimer: number | null = null;
   let pendingSolvedTimer: number | null = null;
   let pendingSliceTimer: number | null = null;
-  let pendingSliceEvent: {
-    mapped: MoveInputEvent;
-  } | null = null;
+  const pendingBluetoothMoves: Array<{ event: MoveInputEvent; queuedAt: number }> = [];
+  const timedLayerTurns: TimedMove[] = [];
+  const gyroTurns: GyroTurn[] = [];
+  let bluetoothOrientationAlignment: CubeQuaternion | null = null;
+  let solveOrientationAlignment: CubeQuaternion | null = null;
+  let initialPose: { moves: CubeRotation[]; receivedAt: number } | null = null;
   let destroyed = false;
   let scrambleRequestId = 0;
   let cfopAnalyzer: CfopAnalyzer | null = null;
@@ -180,6 +198,7 @@ export function createSolveSessionController(
   let inputSuspended = false;
   let finishOutcome: SolveOutcome | null = null;
   const bluetoothFaceMapper = new BluetoothFaceMapper();
+  const bluetoothGyro = new BluetoothGyroTracker();
   const listeners = new Set<(next: SolveSession) => void>();
 
   function emit(): void {
@@ -196,11 +215,8 @@ export function createSolveSessionController(
       globalThis.clearTimeout(pendingSolvedTimer);
       pendingSolvedTimer = null;
     }
-    if (pendingSliceTimer !== null) {
-      globalThis.clearTimeout(pendingSliceTimer);
-      pendingSliceTimer = null;
-    }
-    pendingSliceEvent = null;
+    cancelSliceTimer();
+    pendingBluetoothMoves.length = 0;
   }
 
   function notifyRecordSaved(record: SolveRecord): void {
@@ -265,6 +281,11 @@ export function createSolveSessionController(
     scrambleLoadState: ScrambleLoadState,
   ): void {
     clearTimers();
+    bluetoothGyro.reset();
+    initialPose = null;
+    solveOrientationAlignment = null;
+    timedLayerTurns.length = 0;
+    gyroTurns.length = 0;
     tracker.reset();
     resetCoordinateSystem();
     const initial = createInitialSession(scrambleLoadState);
@@ -371,6 +392,7 @@ export function createSolveSessionController(
     if (!canConfigureSession(state) || state.inputMode === mode) {
       return;
     }
+    clearBluetoothOrientation();
     state = {
       ...state,
       inputMode: mode,
@@ -384,6 +406,9 @@ export function createSolveSessionController(
     connectionState: BluetoothConnectionState,
     device: ConnectedInputDevice | null = state.connectedDevice,
   ): void {
+    if (connectionState !== "connected") {
+      clearBluetoothOrientation();
+    }
     state = {
       ...state,
       bluetoothConnectionState: connectionState,
@@ -771,10 +796,30 @@ export function createSolveSessionController(
       globalThis.clearTimeout(pendingSolvedTimer);
       pendingSolvedTimer = null;
     }
+    const startedAt = state.solveStartedAt;
+    const bldOrientation = state.bld
+      ? resolveFixedOrientation(state.bld.settings.orientation)
+      : undefined;
+    const recordedPose = startedAt !== null && gyroTurns.length
+      ? recordBluetoothRotations({
+          layerTurns: timedLayerTurns,
+          gyroTurns,
+          startedAt,
+          initialPoseAt: initialPose?.receivedAt,
+          endedAt: !manualTimerEnabled && outcome === "completed"
+            ? solveMoves.at(-1)?.hostReceivedAtMs ?? startedAt + durationMs
+            : startedAt + durationMs,
+          durationMs,
+          initialMapping: bldOrientation?.deviceFaceToLogicalFace,
+          automatic: !manualTimerEnabled,
+          calibrated: solveOrientationAlignment !== null,
+        })
+      : null;
+    const recordedMoves = recordedPose?.moves ?? solveMoves;
     state = {
       ...state,
       durationMs,
-      solveMoves,
+      solveMoves: recordedMoves,
     };
     let record: SolveRecord;
     if (state.method === "cfop") {
@@ -784,7 +829,7 @@ export function createSolveSessionController(
         const rebuiltAnalyzer = createCfopAnalyzer(colors);
         let rebuiltState = solveInitialState;
         rebuiltAnalyzer.initialize(rebuiltState);
-        for (const move of solveMoves) {
+        for (const move of recordedMoves) {
           rebuiltState = rebuiltState.applyMove(move.move);
           rebuiltAnalyzer.update(rebuiltState, move);
         }
@@ -808,19 +853,30 @@ export function createSolveSessionController(
     } else if (state.method === "roux") {
       record = createRouxSolveRecord(
         state,
-        analyzeRouxProgress(solveInitialState, solveMoves),
+        analyzeRouxProgress(solveInitialState, recordedMoves),
         outcome,
       );
     } else {
       const analysis = analyzeBldProgress({
         initialState: solveInitialState,
         solvedState: tracker.cloneSolvedState(),
-        moves: solveMoves,
+        moves: recordedMoves,
         durationMs,
         outcome,
         settings: state.bld?.settings ?? pendingBldSettings,
       });
       record = createBldSolveRecord(state, analysis, outcome);
+    }
+    if (recordedPose) {
+      record.rotations = recordedPose.rotations;
+    }
+    const startingRotations = recordedPose?.startingPose && solveOrientationAlignment
+      ? closestStartingRotations(
+          solveOrientationAlignment, recordedPose.startingPose, bldOrientation?.rotationAlg ?? "",
+        )
+      : initialPose?.moves;
+    if (startingRotations?.length) {
+      record.initialRotations = startingRotations;
     }
     record.group = recordGroup;
     notifyRecordCreated(record);
@@ -844,7 +900,17 @@ export function createSolveSessionController(
       });
   }
 
-  function startSolve(at: number): void {
+  function startSolve(at: number, pose = bluetoothGyro.poseAtOrBefore(at)): void {
+    solveOrientationAlignment = bluetoothOrientationAlignment;
+    if (solveOrientationAlignment && pose) {
+      const setupOrientation = state.bld
+        ? resolveFixedOrientation(state.bld.settings.orientation).rotationAlg
+        : "";
+      initialPose = {
+        moves: closestStartingRotations(solveOrientationAlignment, pose.orientation, setupOrientation),
+        receivedAt: pose.receivedAt,
+      };
+    }
     state = {
       ...state,
       status: "solving",
@@ -864,14 +930,22 @@ export function createSolveSessionController(
     emit();
   }
 
-  function handleTimedSolveInput(event: MoveInputEvent): void {
+  function handleTimedSolveInput(
+    event: MoveInputEvent,
+    poseBeforeTurn?: GyroPoseSample | null,
+  ): void {
     const fittedAt = event.effectiveAt ?? event.receivedAt;
     // The fitted Bluetooth clock can lead the host clock used by the timer.
     const effectiveAt = manualTimerEnabled
       ? Math.min(fittedAt, event.receivedAt)
       : fittedAt;
     if (state.status === "inspection") {
-      startSolve(effectiveAt);
+      startSolve(
+        effectiveAt,
+        poseBeforeTurn === undefined
+          ? bluetoothGyro.poseAtOrBefore(event.receivedAt)
+          : poseBeforeTurn,
+      );
     }
     const solveStartedAt = state.solveStartedAt ?? effectiveAt;
     const previousTime = state.solveMoves.at(-1)?.tMs ?? 0;
@@ -888,6 +962,7 @@ export function createSolveSessionController(
       sourceTimestampMs: event.sourceTimestampMs,
       sequence: event.sequence,
     };
+    timedLayerTurns.push(move);
     const combinedMove = combineDoubleTurn(
       state.solveMoves.at(-1),
       move,
@@ -916,20 +991,33 @@ export function createSolveSessionController(
     ) {
       return;
     }
-    if (normalizeMove(lastMove.move).amount === 2) {
+    const receivedAt = lastMove.hostReceivedAtMs;
+    const gyroWaitMs = lastMove.source === "bluetooth" && receivedAt !== undefined &&
+      bluetoothGyro.hasNearbyPose(receivedAt)
+      ? Math.max(0, GYRO_WAIT_MS - Math.max(performance.now() - receivedAt, 0))
+      : 0;
+    const waitMs = normalizeMove(lastMove.move).amount === 2
+      ? gyroWaitMs
+      : DOUBLE_TURN_COMBINE_WINDOW_MS;
+    if (waitMs === 0) {
       finishSolve("completed", state.solveMoves, lastMove.tMs);
       return;
     }
     if (pendingSolvedTimer !== null) {
       globalThis.clearTimeout(pendingSolvedTimer);
     }
-    pendingSolvedTimer = globalThis.setTimeout(() => {
+    const timer = globalThis.setTimeout(() => {
+      drainBluetoothMoves(true);
+      if (pendingSolvedTimer !== timer) {
+        return;
+      }
       pendingSolvedTimer = null;
       if (!destroyed && state.status === "solving" && tracker.isSolved()) {
         const completedAt = state.solveMoves.at(-1)?.tMs ?? 0;
         finishSolve("completed", state.solveMoves, completedAt);
       }
-    }, DOUBLE_TURN_COMBINE_WINDOW_MS);
+    }, waitMs);
+    pendingSolvedTimer = timer;
   }
 
   function eventWouldCompleteDoubleTurn(
@@ -982,7 +1070,8 @@ export function createSolveSessionController(
 
   function processInput(
     event: MoveInputEvent,
-    animationMoves: readonly string[] = [event.move],
+    onApplied?: () => void,
+    poseBeforeTurn?: GyroPoseSample | null,
   ): boolean {
     if (
       destroyed ||
@@ -1029,6 +1118,7 @@ export function createSolveSessionController(
         throw new Error(`打乱阶段不支持中层转动：${event.move}`);
       }
       tracker.applyMove(event.move);
+      onApplied?.();
 
       if (isScramblePhase) {
         if (statusAtInput === "ready") {
@@ -1038,17 +1128,10 @@ export function createSolveSessionController(
         } else {
           handleCorrectionInput(event);
         }
-        for (const animationMove of animationMoves) {
-          playerAdapter?.appendMove(
-            animationMove,
-            SCRAMBLE_TURN_ANIMATION_DURATION_MS,
-          );
-        }
+        playerAdapter?.appendMove(event.move, SCRAMBLE_TURN_ANIMATION_DURATION_MS);
       } else {
-        for (const animationMove of animationMoves) {
-          playerAdapter?.appendMove(animationMove);
-        }
-        handleTimedSolveInput(event);
+        playerAdapter?.appendMove(event.move);
+        handleTimedSolveInput(event, poseBeforeTurn);
       }
       return true;
     } catch (error) {
@@ -1062,80 +1145,106 @@ export function createSolveSessionController(
     }
   }
 
-  function flushPendingSliceEvent(): void {
+  function cancelSliceTimer(): void {
     if (pendingSliceTimer !== null) {
       globalThis.clearTimeout(pendingSliceTimer);
       pendingSliceTimer = null;
     }
-    const event = pendingSliceEvent;
-    pendingSliceEvent = null;
-    if (event) {
-      processInput(event.mapped, [event.mapped.move]);
+  }
+
+  function waitForBluetoothInput(until: number): void {
+    pendingSliceTimer = globalThis.setTimeout(
+      () => drainBluetoothMoves(),
+      Math.max(until - performance.now(), 0),
+    );
+  }
+
+  function drainBluetoothMoves(force = false): void {
+    cancelSliceTimer();
+    while (pendingBluetoothMoves.length) {
+      const [first, second] = pendingBluetoothMoves;
+      const firstAt = first.event.receivedAt;
+      const hasGyro = first.event.source === "bluetooth" &&
+        bluetoothGyro.hasNearbyPose(firstAt);
+      if (!second) {
+        const deadline = first.queuedAt + SLICE_MOVE_COMBINE_WINDOW_MS + BLUETOOTH_ARRIVAL_ALLOWANCE_MS;
+        if (!force && performance.now() < deadline) {
+          waitForBluetoothInput(deadline);
+          return;
+        }
+        pendingBluetoothMoves.shift();
+        processInput(bluetoothFaceMapper.mapEvent(first.event));
+        continue;
+      }
+      const pair = combineSimultaneousSliceMoves(first.event, second.event);
+      const motion = pair && rotationForSlice(normalizeMove(pair.move));
+      const slice = motion
+        ? { move: motion, firstAt, lastAt: second.event.receivedAt }
+        : null;
+      const turn = hasGyro && slice ? bluetoothGyro.findSliceTurn(slice) : undefined;
+      const still = hasGyro && slice && !turn &&
+        bluetoothGyro.wasStill(slice.firstAt, slice.lastAt);
+      const deadline = second.queuedAt + GYRO_WAIT_MS;
+      if (hasGyro && slice && !turn && !still && !force && performance.now() < deadline) {
+        waitForBluetoothInput(deadline);
+        return;
+      }
+      const disputed = !turn && hasGyro && slice &&
+        (still || bluetoothGyro.hasConflictingTurn(slice));
+      if (pair && slice && !disputed) {
+        pendingBluetoothMoves.splice(0, 2);
+        const mapped = bluetoothFaceMapper.mapMove(pair.move);
+        // A first slice can move the core before either layer event reaches the browser.
+        const poseBeforeTurn = state.status === "inspection"
+          ? bluetoothGyro.poseAtOrBefore(firstAt, turn?.startedAt)
+          : undefined;
+        processInput({ ...pair, move: mapped }, () => {
+          bluetoothFaceMapper.applySliceMove(mapped);
+          if (hasGyro) {
+            bluetoothGyro.reserveSlice(slice, turn);
+          }
+        }, poseBeforeTurn);
+      } else {
+        pendingBluetoothMoves.shift();
+        processInput(bluetoothFaceMapper.mapEvent(first.event));
+      }
     }
   }
 
   function handleInput(event: MoveInputEvent): void {
-    const mappedEvent =
-      event.source === "bluetooth" ||
-      event.source === "bluetooth-simulator"
-        ? bluetoothFaceMapper.mapEvent(event)
-        : event;
-
     if (
       !["inspection", "solving"].includes(state.status) ||
       (manualTimerEnabled && state.status === "inspection") ||
-      !isBluetoothSliceCandidate(mappedEvent)
+      !isBluetoothSliceCandidate(event)
     ) {
-      flushPendingSliceEvent();
+      drainBluetoothMoves(true);
       processInput(
-        mappedEvent,
-        [mappedEvent.move],
+        event.source === "bluetooth" || event.source === "bluetooth-simulator"
+          ? bluetoothFaceMapper.mapEvent(event)
+          : event,
       );
       return;
     }
+    pendingBluetoothMoves.push({ event, queuedAt: performance.now() });
+    drainBluetoothMoves();
+  }
 
-    if (pendingSliceEvent) {
-      const first = pendingSliceEvent;
-      if (pendingSliceTimer !== null) {
-        globalThis.clearTimeout(pendingSliceTimer);
-        pendingSliceTimer = null;
-      }
-      pendingSliceEvent = null;
-      const combined = combineSimultaneousSliceMoves(
-        first.mapped,
-        mappedEvent,
-      );
-      if (combined) {
-        if (processInput(combined, [combined.move])) {
-          bluetoothFaceMapper.applySliceMove(combined.move);
-        }
-        return;
-      }
-      processInput(first.mapped, [first.mapped.move]);
-      if (
-        destroyed ||
-        transitionTimer !== null ||
-        !["ready", "correcting", "inspection", "solving"].includes(
-          state.status,
-        ) ||
-        (state.status === "ready" &&
-          state.scrambleLoadState !== "ready")
-      ) {
-        return;
-      }
+  function handleBluetoothOrientation(orientation: CubeQuaternion, receivedAt: number): void {
+    if (destroyed || inputSuspended || !state.inputStreamValid || state.inputMode !== "bluetooth") {
+      return;
     }
+    const turn = bluetoothGyro.update(orientation, receivedAt);
+    if (turn && (state.status === "inspection" || state.status === "solving")) {
+      gyroTurns.push(turn);
+    }
+    if (pendingBluetoothMoves.length) {
+      drainBluetoothMoves();
+    }
+  }
 
-    pendingSliceEvent = {
-      mapped: mappedEvent,
-    };
-    pendingSliceTimer = globalThis.setTimeout(() => {
-      pendingSliceTimer = null;
-      const pending = pendingSliceEvent;
-      pendingSliceEvent = null;
-      if (pending) {
-        processInput(pending.mapped, [pending.mapped.move]);
-      }
-    }, SLICE_MOVE_COMBINE_WINDOW_MS);
+  function clearBluetoothOrientation(): void {
+    bluetoothGyro.reset();
+    bluetoothOrientationAlignment = null;
   }
 
   function finishAt(outcome: SolveOutcome, at: number): void {
@@ -1153,7 +1262,7 @@ export function createSolveSessionController(
     ) {
       return;
     }
-    flushPendingSliceEvent();
+    drainBluetoothMoves(true);
     const outcome = state.inputStreamValid && tracker.isSolved() ? "completed" : "dnf";
     finishAt(outcome, at);
   }
@@ -1184,7 +1293,7 @@ export function createSolveSessionController(
       globalThis.clearTimeout(pendingSolvedTimer);
       pendingSolvedTimer = null;
     }
-    flushPendingSliceEvent();
+    drainBluetoothMoves(true);
     if (state.status !== "solving") {
       return;
     }
@@ -1231,6 +1340,11 @@ export function createSolveSessionController(
     beginScramble,
     generateRandomScramble,
     handleInput,
+    handleBluetoothOrientation,
+    setBluetoothOrientationAlignment(alignment) {
+      bluetoothOrientationAlignment = alignment;
+    },
+    clearBluetoothOrientation,
     startManualTimer,
     stopManualTimer,
     markDnf,

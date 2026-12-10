@@ -1,6 +1,7 @@
 import { Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createCubeOrientationView } from "./cubeOrientationView";
+import { closestStartingRotations } from "./cubeRotationPose";
 
 describe("cube orientation view", () => {
   it("follows a calibrated pose through changes to the rendered center frame", () => {
@@ -25,7 +26,9 @@ describe("cube orientation view", () => {
     view.update(pose.toArray());
     expect(scheduleRender).not.toHaveBeenCalled();
 
-    view.calibrate(initialPose.toArray());
+    const calibration = view.calibrate(initialPose.toArray());
+    expect(closestStartingRotations(calibration, initialPose.toArray(), "y'")).toEqual([]);
+    expect(closestStartingRotations(calibration, pose.toArray(), "y'")).toEqual(["z"]);
     view.update(pose.toArray());
     const expected = setup.clone().multiply(turn);
     expect(puzzle.quaternion.clone().multiply(setup).angleTo(expected)).toBeCloseTo(0);

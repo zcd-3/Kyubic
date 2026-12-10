@@ -1,4 +1,6 @@
 import { normalizeMove } from "../cube/moveNormalizer";
+import { isCubeRotation } from "../cube/cubeRotation";
+import { wideTurnFromParts } from "../cube/wideTurn";
 import {
   CORNER_BUFFER_STICKERS,
   CUBE_COLORS,
@@ -145,6 +147,28 @@ export function isValidSolveRecord(value: unknown): value is SolveRecord {
     optional(move.sequence, integer) && optional(move.source, (source) =>
       member(source, ["keyboard", "debug-button", "bluetooth", "bluetooth-simulator"])))) return false;
   const moveCount = moves.length;
+  if (!optional(value.initialRotations, (rotations) =>
+    array(rotations, (move) => text(move) && isCubeRotation(move)),
+  )) return false;
+  if (!optional(value.rotations, (rotations) =>
+    Array.isArray(rotations) && rotations.every((rotation, index) =>
+      object(rotation) && text(rotation.move) && isCubeRotation(rotation.move) &&
+      integer(rotation.beforeMoveIndex) && rotation.beforeMoveIndex <= moveCount &&
+      number(rotation.tMs) &&
+      rotation.tMs >= (moves[rotation.beforeMoveIndex - 1]?.tMs ?? 0) &&
+      rotation.tMs <= (moves[rotation.beforeMoveIndex]?.tMs ?? value.durationMs) &&
+      (rotation.wideTurn === undefined || (
+        rotation.wideTurn === true && rotation.beforeMoveIndex < moveCount &&
+        rotation.tMs === moves[rotation.beforeMoveIndex].tMs &&
+        wideTurnFromParts(rotation.move, moves[rotation.beforeMoveIndex].move) !== null &&
+        rotations[index + 1]?.beforeMoveIndex !== rotation.beforeMoveIndex
+      )) &&
+      (index === 0 || (
+        rotation.beforeMoveIndex >= rotations[index - 1].beforeMoveIndex &&
+        rotation.tMs >= rotations[index - 1].tMs
+      )),
+    ),
+  )) return false;
   const boundary = (index: unknown, start = false) => Number.isInteger(index) &&
     (index as number) >= (start ? 0 : -1) && (index as number) <= (start ? moveCount : moveCount - 1);
   const interval = (item: ObjectValue) => number(item.startMs) && number(item.endMs) &&

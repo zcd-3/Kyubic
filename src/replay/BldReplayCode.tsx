@@ -13,6 +13,7 @@ import type {
 import type { FormulaLibraryPrefill } from "../solve/FormulaLibraryDialog";
 import { BldCodeText } from "../solve/BldCodeText";
 import type { ReactNode } from "react";
+import { replayAlgorithm } from "./replayMoves";
 
 export function BldReplayCode({
   record,
@@ -106,7 +107,7 @@ export function BldReplayCode({
             readOnly
             spellCheck={false}
             aria-label="玩家复原序列"
-            value={record.solutionAlg}
+            value={[...(record.initialRotations ?? []), replayAlgorithm(record)].filter(Boolean).join(" ")}
             placeholder="没有记录到复原动作"
           />
         </label>

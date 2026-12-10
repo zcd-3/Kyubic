@@ -248,7 +248,10 @@ describe("Moyu WeiLong V10 AI protocol", () => {
     notify.value = new DataView(cipher.encrypt(gyro).buffer);
     notify.dispatchEvent(new Event("characteristicvaluechanged"));
     expect(input.getLatestOrientation()).toEqual([-0.5, 0.5, 0.5, 0.5]);
-    expect(onOrientation).toHaveBeenCalledExactlyOnceWith([-0.5, 0.5, 0.5, 0.5]);
+    expect(onOrientation).toHaveBeenCalledExactlyOnceWith(
+      [-0.5, 0.5, 0.5, 0.5],
+      expect.any(Number),
+    );
     expect(onMove).not.toHaveBeenCalled();
 
     const move = new Uint8Array(20);

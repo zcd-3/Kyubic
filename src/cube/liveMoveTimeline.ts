@@ -1,13 +1,21 @@
 import { TURN_ANIMATION_DURATION_MS } from "../timing/animationTiming";
 import { normalizeMove } from "./moveNormalizer";
+import { isCubeRotation } from "./cubeRotation";
+import { isWideTurn } from "./wideTurn";
 
 const EPSILON = 0.000_001;
 
 export function cubingDurationForMove(move: string): number {
-  return normalizeMove(move).amount === 2 ? 1500 : 1000;
+  const double = isCubeRotation(move) || isWideTurn(move)
+    ? move.endsWith("2")
+    : normalizeMove(move).amount === 2;
+  return double ? 1500 : 1000;
 }
 
 export function expandMoveForAnimation(move: string): string[] {
+  if (isCubeRotation(move) || isWideTurn(move)) {
+    return move.endsWith("2") ? [move[0], move[0]] : [move];
+  }
   const normalized = normalizeMove(move);
   if (normalized.amount !== 2) {
     return [normalized.notation];

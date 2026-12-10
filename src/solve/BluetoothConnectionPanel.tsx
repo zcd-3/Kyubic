@@ -104,18 +104,24 @@ export function BluetoothConnectionPanel({
 
   useEffect(() => {
     if (gyroFollowEnabled) {
-      return input.subscribeOrientation((orientation) =>
-        cubeViewerRef.current?.updateOrientation(orientation),
-      );
+      const unsubscribe = input.subscribeOrientation((orientation, receivedAt) => {
+        controller.handleBluetoothOrientation(orientation, receivedAt);
+        cubeViewerRef.current?.updateOrientation(orientation);
+      });
+      return () => {
+        unsubscribe();
+        controller.clearBluetoothOrientation();
+      };
     }
     cubeViewerRef.current?.clearOrientationCalibration();
     setOrientationMode("idle");
     setOrientationError(null);
-  }, [cubeViewerRef, gyroFollowEnabled, input]);
+  }, [controller, cubeViewerRef, gyroFollowEnabled, input]);
 
   const calibrateOrientation = (): void => {
     if (orientationMode !== "aligning") {
       cubeViewerRef.current?.clearOrientationCalibration();
+      controller.setBluetoothOrientationAlignment(null);
       setOrientationMode("aligning");
       return;
     }
@@ -127,10 +133,12 @@ export function BluetoothConnectionPanel({
       );
       return;
     }
-    if (!cubeViewerRef.current?.calibrateOrientation(orientation)) {
+    const alignment = cubeViewerRef.current?.calibrateOrientation(orientation);
+    if (!alignment) {
       setOrientationError("3D 魔方暂时无法校准，请稍后重试。");
       return;
     }
+    controller.setBluetoothOrientationAlignment(alignment);
     setOrientationError(null);
     setOrientationMode("following");
   };

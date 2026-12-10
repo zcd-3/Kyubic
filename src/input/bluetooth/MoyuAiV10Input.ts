@@ -41,7 +41,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     (snapshot: MoyuInputSnapshot) => void
   >();
   private readonly orientationListeners = new Set<
-    (orientation: CubeQuaternion) => void
+    (orientation: CubeQuaternion, receivedAt: number) => void
   >();
   private latestOrientation: CubeQuaternion | null = null;
   private device: BluetoothDevice | null = null;
@@ -139,7 +139,7 @@ export class MoyuAiV10Input implements MoveInputAdapter {
   }
 
   subscribeOrientation(
-    listener: (orientation: CubeQuaternion) => void,
+    listener: (orientation: CubeQuaternion, receivedAt: number) => void,
   ): () => void {
     this.orientationListeners.add(listener);
     return () => this.orientationListeners.delete(listener);
@@ -437,7 +437,9 @@ export class MoyuAiV10Input implements MoveInputAdapter {
     if (packet.type === "gyro") {
       this.latestOrientation = packet.quaternion;
       if (this.started && this.snapshot.connectionState === "connected") {
-        this.orientationListeners.forEach((listener) => listener(packet.quaternion));
+        this.orientationListeners.forEach((listener) =>
+          listener(packet.quaternion, receivedAt),
+        );
       }
       return;
     }

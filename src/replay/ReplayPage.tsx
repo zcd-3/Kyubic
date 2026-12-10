@@ -86,9 +86,11 @@ export function ReplayPage({
   const copyFeedbackTimerRef = useRef<number | null>(null);
   // Feedback writes deserialize arrays; use analysis content to retain playback.
   const replayRevision = useMemo(() => JSON.stringify([
-    record.id, record.scramble, record.solutionAlg, record.moves, record.steps,
+    record.id, record.scramble, record.solutionAlg, record.moves, record.initialRotations,
+    record.rotations, record.steps,
     record.durationMs, record.bld?.settings.orientation,
-  ]), [record.id, record.scramble, record.solutionAlg, record.moves, record.steps,
+  ]), [record.id, record.scramble, record.solutionAlg, record.moves, record.initialRotations,
+    record.rotations, record.steps,
     record.durationMs, record.bld?.settings.orientation]);
 
   const handleAdapter = useCallback(
@@ -299,8 +301,8 @@ export function ReplayPage({
           <>
             <div className="replay-transport">
               <ReplayMoveList
-                record={record}
                 currentIndex={state.currentMoveIndex}
+                atStart={state.currentTimeMs === 0}
                 controller={controller}
               />
               <ReplayTimeline

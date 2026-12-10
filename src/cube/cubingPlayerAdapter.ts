@@ -38,7 +38,7 @@ export interface CubingPlayerAdapter {
 }
 
 export interface LiveCubingPlayerAdapter extends CubingPlayerAdapter {
-  calibrateOrientation(orientation: CubeQuaternion): boolean;
+  calibrateOrientation(orientation: CubeQuaternion): CubeQuaternion | null;
   updateOrientation(orientation: CubeQuaternion): void;
   clearOrientationCalibration(): void;
 }
@@ -165,16 +165,16 @@ export function createCubingPlayerAdapter(): LiveCubingPlayerAdapter {
     },
     calibrateOrientation(orientation) {
       if (!orientationView) {
-        return false;
+        return null;
       }
-      orientationView.calibrate(orientation);
+      const alignment = orientationView.calibrate(orientation);
       if (!watchingPuzzleRenders) {
         watchingPuzzleRenders = true;
         void player.experimentalCurrentThreeJSPuzzleObject(() =>
           orientationView?.refresh(),
         );
       }
-      return true;
+      return alignment;
     },
     updateOrientation(orientation) {
       orientationView?.update(orientation);

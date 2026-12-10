@@ -1,4 +1,4 @@
-import type { TimedMove } from "./moves";
+import type { CubeRotation, TimedCubeRotation, TimedMove } from "./moves";
 import type { InputMode } from "./input";
 import type {
   BldRecordScrambleFilter,
@@ -116,6 +116,10 @@ export interface SolveRecord {
   timingEstimateVersion: 1;
   pauses: SolvePause[];
   moves: TimedMove[];
+  /** Whole-cube orientation applied to the scrambled state at replay time zero. */
+  initialRotations?: CubeRotation[];
+  /** Pose changes relative to the analysis frame, in chronological order. */
+  rotations?: TimedCubeRotation[];
   steps: SolveStep[];
   detectedCfopCrossColor?: CfopCrossColor;
   cfopCandidateCrossColors?: CfopCrossColor[];

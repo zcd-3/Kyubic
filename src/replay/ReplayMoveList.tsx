@@ -1,18 +1,21 @@
 import { useEffect, useRef } from "react";
 import type { ReplayController } from "./replayController";
-import type { SolveRecord } from "../types/records";
+import { isCubeRotation } from "../cube/cubeRotation";
+import { isWideTurn } from "../cube/wideTurn";
 import { formatTime } from "./replayUtils";
 
 export function ReplayMoveList({
-  record,
   currentIndex,
+  atStart,
   controller,
 }: {
-  record: SolveRecord;
   currentIndex: number;
+  atStart: boolean;
   controller: ReplayController;
 }): React.JSX.Element {
   const currentRef = useRef<HTMLButtonElement>(null);
+  const startingRotation = controller.initialRotations.join(" ");
+  const showingStart = atStart && Boolean(startingRotation);
 
   useEffect(() => {
     const current = currentRef.current;
@@ -26,24 +29,33 @@ export function ReplayMoveList({
         (scroller.clientWidth - current.offsetWidth) / 2,
       behavior: "smooth",
     });
-  }, [currentIndex]);
+  }, [currentIndex, showingStart]);
 
   return (
     <div className="replay-moves" aria-label="复原动作序列">
-      {record.moves.map((move, index) => (
+      {startingRotation && (
+        <button
+          type="button"
+          ref={showingStart ? currentRef : undefined}
+          className={showingStart ? "is-current" : "is-completed"}
+          onClick={() => controller.seekToMove(-1)}
+          title="计时开始时的握持朝向"
+        >
+          开局 {startingRotation}
+        </button>
+      )}
+      {controller.moves.map((move, index) => (
         <button
           type="button"
           key={`${move.move}-${index}`}
-          ref={index === currentIndex ? currentRef : undefined}
+          ref={!showingStart && index === currentIndex ? currentRef : undefined}
           className={
-            index === currentIndex
+            showingStart ? "" : index === currentIndex
               ? "is-current"
-              : index < currentIndex
-                ? "is-completed"
-                : ""
+              : index < currentIndex ? "is-completed" : ""
           }
           onClick={() => controller.seekToMove(index)}
-          title={formatTime(move.tMs, 3)}
+          title={`${isCubeRotation(move.move) ? "整体转动 · " : isWideTurn(move.move) ? "双层转动 · " : ""}${formatTime(move.tMs, 3)}`}
         >
           {move.move}
         </button>

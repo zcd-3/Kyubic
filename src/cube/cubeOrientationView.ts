@@ -50,12 +50,13 @@ export function createCubeOrientationView(
     get calibrated() {
       return calibrated;
     },
-    calibrate(orientation: CubeQuaternion) {
+    calibrate(orientation: CubeQuaternion): CubeQuaternion {
       devicePose.set(...orientation).normalize();
       alignment.copy(puzzle.quaternion)
         .multiply(readCenterRotation())
         .multiply(devicePose.clone().invert());
       calibrated = true;
+      return [alignment.x, alignment.y, alignment.z, alignment.w];
     },
     update(orientation: CubeQuaternion) {
       if (!calibrated) {

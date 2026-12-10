@@ -85,6 +85,44 @@ function adapter(): CubingPlayerAdapter {
 }
 
 describe("ReplayController CFOP steps", () => {
+  it("sets the starting grip before time zero and expresses layer turns in that grip", async () => {
+    const solve = record();
+    solve.initialRotations = ["y"];
+    const player = adapter();
+    const controller = await createReplayController(player, solve);
+
+    expect(player.setSetupAlg).toHaveBeenCalledWith("R y");
+    expect(player.setAlg).toHaveBeenCalledWith("F' U");
+    expect(controller.initialRotations).toEqual(["y"]);
+    expect(controller.segments).toHaveLength(2);
+    controller.seekToMove(0);
+    controller.seekToMove(-1);
+    expect(controller.getState().currentTimeMs).toBe(0);
+    expect(player.setTimestamp).toHaveBeenLastCalledWith(0);
+    controller.destroy();
+  });
+
+  it("plays and seeks recorded whole rotations without changing the stage boundaries", async () => {
+    const solve = record(400);
+    solve.rotations = [
+      { move: "y", tMs: 200, beforeMoveIndex: 1 },
+      { move: "x2", tMs: 400, beforeMoveIndex: 1 },
+    ];
+    const player = adapter();
+    const controller = await createReplayController(player, solve);
+
+    expect(player.setAlg).toHaveBeenCalledWith("R' y z2 D");
+    expect(controller.moves.map((event) => event.tMs)).toEqual([0, 200, 400, 400]);
+    controller.seekToMove(2);
+    expect(controller.getState()).toMatchObject({ currentMoveIndex: 2, currentTimeMs: 400 });
+    expect(player.setTimestamp).toHaveBeenLastCalledWith(3000);
+    controller.seekToMove(3);
+    expect(controller.getState()).toMatchObject({ currentMoveIndex: 3, currentTimeMs: 400 });
+    expect(player.setTimestamp).toHaveBeenLastCalledWith(4000);
+    expect(solve.steps.map((entry) => entry.moveCount)).toEqual([1, 1, 0, 1, 1, 1, 1]);
+    controller.destroy();
+  });
+
   it("keeps step highlight synchronized with forward and backward seeks", async () => {
     const controller = await createReplayController(adapter(), record());
     controller.seekToTime(150);

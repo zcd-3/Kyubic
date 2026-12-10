@@ -1,6 +1,8 @@
 import type { CubingPlayerAdapter } from "../cube/cubingPlayerAdapter";
+import type { CubeRotation, TimedMove } from "../types/moves";
 import type { SolveRecord, SolveStepId } from "../types/records";
 import { resolveFixedOrientation } from "../orientation/fixedOrientation";
+import { replayAlgorithm, replayMoves } from "./replayMoves";
 import {
   buildReplaySegments,
   findReplayMoveIndexByTime,
@@ -22,6 +24,8 @@ export interface ReplayState {
 }
 
 export interface ReplayController {
+  readonly initialRotations: readonly CubeRotation[];
+  readonly moves: readonly TimedMove[];
   readonly segments: ReplaySegment[];
   getState(): ReplayState;
   subscribe(listener: (state: ReplayState) => void): () => void;
@@ -51,16 +55,18 @@ export async function createReplayController(
       ? resolveFixedOrientation(record.bld.settings.orientation).rotationAlg
       : "",
   );
-  adapter.setSetupAlg(record.scramble);
-  adapter.setAlg(record.solutionAlg);
+  const initialRotations = record.initialRotations ?? [];
+  adapter.setSetupAlg([record.scramble, ...initialRotations].join(" "));
+  const moves = replayMoves(record);
+  adapter.setAlg(replayAlgorithm(record, moves));
   adapter.pause();
   const segments = buildReplaySegments(
-    record.moves,
+    moves,
     await adapter.getIndexer(),
   );
   const recordedDurationMs = Math.max(
     record.durationMs,
-    record.moves.at(-1)?.tMs ?? 0,
+    moves.at(-1)?.tMs ?? 0,
   );
   const durationMs = Math.max(
     recordedDurationMs,
@@ -95,10 +101,14 @@ export async function createReplayController(
     }
   }
 
-  function applyTime(timeMs: number, notify: boolean): void {
+  function applyTime(
+    timeMs: number,
+    notify: boolean,
+    selectedMove?: ReplaySegment,
+  ): void {
     const clamped = Math.min(Math.max(timeMs, 0), durationMs);
     state.currentTimeMs = clamped;
-    state.currentMoveIndex = findReplayMoveIndexByTime(
+    state.currentMoveIndex = selectedMove?.moveIndex ?? findReplayMoveIndexByTime(
       segments,
       clamped,
     );
@@ -117,7 +127,7 @@ export async function createReplayController(
       },
     );
     state.finished = clamped >= durationMs;
-    const cubingTimeMs = realTimeToCubingTime(clamped, segments);
+    const cubingTimeMs = selectedMove?.cubingEndMs ?? realTimeToCubingTime(clamped, segments);
 
     if (
       lastCubingTimeMs === null ||
@@ -247,13 +257,16 @@ export async function createReplayController(
   }
 
   function seekToMove(index: number): void {
+    if (destroyed) {
+      return;
+    }
     pause();
     if (index < 0) {
       seekToTime(0);
       return;
     }
     const segment = segments[Math.min(index, segments.length - 1)];
-    seekToTime(segment?.realEndMs ?? 0);
+    applyTime(segment?.realEndMs ?? 0, true, segment);
   }
 
   function seekToStep(stepId: SolveStepId): void {
@@ -286,6 +299,8 @@ export async function createReplayController(
   applyTime(0, false);
 
   return {
+    initialRotations,
+    moves,
     segments,
     getState: () => ({ ...state }),
     subscribe(listener) {

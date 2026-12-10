@@ -1,5 +1,11 @@
+import {
+  formatTurn,
+  parseCubeRotation,
+  rotationForSlice,
+  sliceForRotation,
+} from "../cube/cubeRotation";
 import { normalizeMove } from "../cube/moveNormalizer";
-import type { Face, MoveInputEvent } from "../types/moves";
+import type { CubeRotation, CubeRotationAxis, Face, MoveInputEvent } from "../types/moves";
 
 type OuterFace = Exclude<Face, "M" | "S" | "E">;
 type SliceFace = Extract<Face, "M" | "S" | "E">;
@@ -22,18 +28,12 @@ const SLICE_CENTER_CYCLES: Record<
   E: ["L", "F", "R", "B"],
 };
 
-function notationFor(
-  family: OuterFace,
-  amount: -1 | 1 | 2,
-): string {
-  if (amount === -1) {
-    return `${family}'`;
-  }
-  if (amount === 2) {
-    return `${family}2`;
-  }
-  return family;
-}
+const POSITIVE_AXIS_FACE = { x: "R", y: "U", z: "F" } as const;
+const FACE_ROTATIONS = {
+  R: ["x", 1], L: ["x", -1],
+  U: ["y", 1], D: ["y", -1],
+  F: ["z", 1], B: ["z", -1],
+} as const satisfies Record<OuterFace, readonly [CubeRotationAxis, 1 | -1]>;
 
 export class BluetoothFaceMapper {
   private initialMapping: Record<OuterFace, OuterFace>;
@@ -69,12 +69,32 @@ export class BluetoothFaceMapper {
     if (!OUTER_FACES.includes(move.family as OuterFace)) {
       return event;
     }
-    const worldFace =
-      this.deviceFaceToWorldFace[move.family as OuterFace];
+    const worldFace = this.deviceFaceToWorldFace[move.family as OuterFace];
     return {
       ...event,
-      move: notationFor(worldFace, move.amount),
+      move: formatTurn(worldFace, move.amount),
     };
+  }
+
+  mapMove(move: string): string {
+    const normalized = normalizeMove(move);
+    const slice = rotationForSlice(normalized);
+    if (slice) {
+      return sliceForRotation(this.mapRotation(slice));
+    }
+    const { family, amount } = normalized;
+    return formatTurn(this.deviceFaceToWorldFace[family as OuterFace], amount);
+  }
+
+  mapRotation(move: CubeRotation): CubeRotation {
+    const { axis, amount } = parseCubeRotation(move);
+    const worldFace = this.deviceFaceToWorldFace[POSITIVE_AXIS_FACE[axis]];
+    const [worldAxis, sign] = FACE_ROTATIONS[worldFace];
+    return formatTurn(worldAxis, amount === 2 ? amount : sign * amount);
+  }
+
+  applyRotation(move: CubeRotation): void {
+    this.applySliceMove(sliceForRotation(move));
   }
 
   applySliceMove(move: string): void {
