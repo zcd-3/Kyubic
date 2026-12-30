@@ -144,11 +144,16 @@ export function findMoveIndexByTime(
   return result;
 }
 
-export function formatTime(valueMs: number, fractionDigits = 2): string {
+export function formatTime(
+  valueMs: number,
+  fractionDigits = 2,
+  style: "units" | "clock" = "units",
+): string {
   const unitsPerSecond = 10 ** fractionDigits;
   const roundedUnits = Math.round(valueMs * unitsPerSecond / 1000);
   if (roundedUnits < 60 * unitsPerSecond) {
-    return `${(roundedUnits / unitsPerSecond).toFixed(fractionDigits)}s`;
+    const seconds = (roundedUnits / unitsPerSecond).toFixed(fractionDigits);
+    return style === "clock" ? seconds : `${seconds}s`;
   }
 
   const minutes = Math.floor(roundedUnits / (60 * unitsPerSecond));
@@ -158,7 +163,7 @@ export function formatTime(valueMs: number, fractionDigits = 2): string {
   )
     .toFixed(fractionDigits)
     .padStart(fractionDigits + 3, "0");
-  return `${minutes}m ${seconds}s`;
+  return style === "clock" ? `${minutes}:${seconds}` : `${minutes}m ${seconds}s`;
 }
 
 export function formatTps(

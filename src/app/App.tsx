@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createCubeStateTracker } from "../cube/cubeStateTracker";
 import { HistorySidebar } from "../history/HistorySidebar";
 import { HistoryGroupRepository } from "../history/HistoryGroupRepository";
-import { HistorySummaryDialog } from "../history/HistorySummaryDialog";
 import {
   createHistoryGroupData,
   parseHistoryGroupData,
@@ -503,8 +502,9 @@ export function App(): React.JSX.Element {
     }
   };
 
-  const groupRecords = records.filter(
-    (record) => getSolveGroup(record) === historyGroup,
+  const groupRecords = useMemo(
+    () => records.filter((record) => getSolveGroup(record) === historyGroup),
+    [records, historyGroup],
   );
 
   const clearRecords = async (): Promise<void> => {
@@ -973,6 +973,11 @@ export function App(): React.JSX.Element {
         onDelete={(record) => void deleteRecord(record)}
         onClear={() => void clearRecords()}
         onSummary={openHistorySummary}
+        summaryDialog={historySummaryOpen ? {
+          onCancel: closeHistorySummary,
+          onExport: exportHistoryGroup,
+          onImport: importHistoryGroup,
+        } : undefined}
         group={historyGroup}
         onGroupChange={(group) => {
           const savedGroup =
@@ -986,15 +991,6 @@ export function App(): React.JSX.Element {
           );
         }}
       />
-      {historySummaryOpen ? (
-        <HistorySummaryDialog
-          group={historyGroup}
-          records={groupRecords}
-          onCancel={closeHistorySummary}
-          onExport={exportHistoryGroup}
-          onImport={importHistoryGroup}
-        />
-      ) : null}
       <div className="main-shell">
         <SolvePage
           controller={controller}

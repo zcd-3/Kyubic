@@ -1,22 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { formatTime } from "../replay/replayUtils";
 import type { SolveGroup, SolveRecord } from "../types/records";
 import {
   formatAccumulatedTime,
   summarizeHistoryGroup,
 } from "./historyGroupData";
-import type { BestAverage } from "./historyAverages";
-
-function formatAverage(value: BestAverage): string {
-  if (value === null) {
-    return "-";
-  }
-  return value === "dnf" ? "DNF" : formatTime(value);
-}
-
-function formatResult(value: number | null): string {
-  return value === null ? "-" : formatTime(value);
-}
+import type { HistoryMetric } from "./historyAverages";
+import { formatHistoryScore, HistoryBestButton } from "./HistoryBestButton";
 
 function formatDateTime(value: string | null): string {
   return value === null
@@ -37,12 +26,14 @@ export function HistorySummaryDialog({
   onCancel,
   onExport,
   onImport,
+  onJump,
 }: {
   group: SolveGroup;
   records: readonly SolveRecord[];
   onCancel(): void;
   onExport(): void;
   onImport(value: unknown): Promise<number | null>;
+  onJump(metric: HistoryMetric): void;
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -121,12 +112,21 @@ export function HistorySummaryDialog({
             <dt>估算游玩时长（间隔≤10分钟）</dt>
             <dd>{formatAccumulatedTime(summary.estimatedPlayTimeMs)}</dd>
           </div>
-          <div><dt>平均用时</dt><dd>{formatResult(summary.averageResultTimeMs)}</dd></div>
-          <div><dt>最佳单次</dt><dd>{formatResult(summary.bestResultTimeMs)}</dd></div>
-          <div><dt>Current Ao5</dt><dd>{formatAverage(summary.currentAo5Ms)}</dd></div>
-          <div><dt>Best Ao5</dt><dd>{formatAverage(summary.bestAo5Ms)}</dd></div>
-          <div><dt>Current Ao12</dt><dd>{formatAverage(summary.currentAo12Ms)}</dd></div>
-          <div><dt>Best Ao12</dt><dd>{formatAverage(summary.bestAo12Ms)}</dd></div>
+          <div><dt>平均用时</dt><dd>{formatHistoryScore(summary.averageResultTimeMs)}</dd></div>
+          <div>
+            <dt>最佳单次</dt>
+            <dd><HistoryBestButton metric="single" value={summary.bestResultTimeMs} disabled={busy} onJump={onJump} /></dd>
+          </div>
+          <div><dt>Current Ao5</dt><dd>{formatHistoryScore(summary.currentAo5Ms)}</dd></div>
+          <div>
+            <dt>Best Ao5</dt>
+            <dd><HistoryBestButton metric="ao5" value={summary.bestAo5Ms} disabled={busy} onJump={onJump} /></dd>
+          </div>
+          <div><dt>Current Ao12</dt><dd>{formatHistoryScore(summary.currentAo12Ms)}</dd></div>
+          <div>
+            <dt>Best Ao12</dt>
+            <dd><HistoryBestButton metric="ao12" value={summary.bestAo12Ms} disabled={busy} onJump={onJump} /></dd>
+          </div>
         </dl>
 
         <p className="history-method-counts">

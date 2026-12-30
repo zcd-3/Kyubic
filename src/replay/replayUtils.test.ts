@@ -89,6 +89,12 @@ describe("replayUtils", () => {
     expect(formatTime(65_678, 3)).toBe("1m 05.678s");
   });
 
+  it("formats compact history times with the same rounding at a minute boundary", () => {
+    expect(formatTime(59_994, 2, "clock")).toBe("59.99");
+    expect(formatTime(59_995, 2, "clock")).toBe("1:00.00");
+    expect(formatTime(125_670, 2, "clock")).toBe("2:05.67");
+  });
+
   it("adds pre-solve inspection only to BLD cumulative time", () => {
     expect(
       getReplayCumulativeTimeMs(

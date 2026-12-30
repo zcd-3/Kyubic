@@ -1,22 +1,23 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   SolveGroup,
   SolveRecord,
 } from "../types/records";
 import type { SessionStatus } from "../types/session";
-import { isDnf } from "../records/solveResult";
-import { formatTime } from "../replay/replayUtils";
 import {
-  calculateBestAverage,
-  calculateCurrentAverage,
-  type BestAverage,
+  calculateHistoryScores,
+  historyMetrics,
+  type HistoryMetric,
 } from "./historyAverages";
+import { formatHistoryScore, HistoryBestButton } from "./HistoryBestButton";
+import { HistorySummaryDialog } from "./HistorySummaryDialog";
 
-function formatBestAverage(average: BestAverage): string {
-  if (average === null) {
-    return "-";
-  }
-  return average === "dnf" ? "DNF" : formatTime(average);
-}
+const metricKeys = Object.keys(historyMetrics) as HistoryMetric[];
+
+type SummaryActions = Pick<
+  React.ComponentProps<typeof HistorySummaryDialog>,
+  "onCancel" | "onExport" | "onImport"
+>;
 
 export function HistorySidebar({
   records,
@@ -28,6 +29,7 @@ export function HistorySidebar({
   onDelete,
   onClear,
   onSummary,
+  summaryDialog,
   group,
   onGroupChange,
   dialogsAvailable = status === "ready",
@@ -41,18 +43,47 @@ export function HistorySidebar({
   onDelete(record: SolveRecord): void;
   onClear(): void;
   onSummary(): void;
+  summaryDialog?: SummaryActions;
   group: SolveGroup;
   onGroupChange(group: SolveGroup): void;
   dialogsAvailable?: boolean;
 }): React.JSX.Element {
   const replayAvailable =
     status === "ready" || status === "correcting";
-  const currentAo5 = calculateCurrentAverage(records, 5);
-  const currentAo12 = calculateCurrentAverage(records, 12);
-  const bestAo5 = calculateBestAverage(records, 5);
-  const bestAo12 = calculateBestAverage(records, 12);
+  const { rows, best } = useMemo(() => calculateHistoryScores(records), [records]);
+  const [jump, setJump] = useState<{
+    metric: HistoryMetric;
+    start: number;
+    end: number;
+  } | null>(null);
+  const targetRef = useRef<HTMLTableCellElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
-  return (
+  const jumpToBest = (metric: HistoryMetric) => {
+    const start = best[metric].index;
+    if (start === null) return;
+    const { size } = historyMetrics[metric];
+    summaryDialog?.onCancel();
+    setJump({ metric, start, end: start + size });
+  };
+
+  useLayoutEffect(() => {
+    setJump(null);
+  }, [records]);
+
+  useLayoutEffect(() => {
+    const target = targetRef.current;
+    const scroller = scrollerRef.current;
+    if (!jump || !target || !scroller) return;
+    const headerHeight = scroller.querySelector("thead")?.offsetHeight ?? 0;
+    const windowHeight = (jump.end - jump.start) * target.offsetHeight;
+    const spareHeight = scroller.clientHeight - headerHeight - windowHeight;
+    scroller.scrollTop = target.offsetTop - headerHeight - Math.max(0, spareHeight / 2);
+    target.focus({ preventScroll: true });
+    scroller.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [jump]);
+
+  const sidebar = (
     <aside className="history-sidebar" aria-label="历史记录">
       <div className="history-header">
         <div className="history-heading">
@@ -105,23 +136,30 @@ export function HistorySidebar({
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <th scope="row">Ao5</th>
-            <td>{formatBestAverage(currentAo5)}</td>
-            <td>{formatBestAverage(bestAo5)}</td>
-          </tr>
-          <tr>
-            <th scope="row">Ao12</th>
-            <td>{formatBestAverage(currentAo12)}</td>
-            <td>{formatBestAverage(bestAo12)}</td>
-          </tr>
+          {metricKeys.map((key) => (
+            <tr key={key}>
+              <th scope="row">{historyMetrics[key].label}</th>
+              <td>{formatHistoryScore(rows[0]?.[key].value ?? null)}</td>
+              <td>
+                <HistoryBestButton
+                  metric={key}
+                  value={best[key].value}
+                  disabled={busy || loading}
+                  onJump={jumpToBest}
+                />
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
-      <div className="history-table-wrap">
-        <table>
+      <div className="history-table-wrap" key={group} ref={scrollerRef}>
+        <table className="history-results" aria-label="逐次成绩">
           <thead>
             <tr>
-              <th scope="col">复原时间</th>
+              <th scope="col">#</th>
+              {metricKeys.map((key) => (
+                <th scope="col" key={key}>{historyMetrics[key].label}</th>
+              ))}
               <th scope="col">模式</th>
               <th scope="col">
                 <span className="sr-only">操作</span>
@@ -129,32 +167,55 @@ export function HistorySidebar({
             </tr>
           </thead>
           <tbody>
-            {records.map((record) => (
-              <tr key={record.id}>
-                <td>
-                  {isDnf(record)
-                    ? "DNF"
-                    : formatTime(
-                        record.resultTimeMs ?? record.durationMs,
-                      )}
-                </td>
-                <td>{record.method.toUpperCase()}</td>
+            {records.map((record, index) => (
+              <tr
+                key={record.id}
+                className={jump && index >= jump.start && index < jump.end
+                  ? "is-in-window" : undefined}
+              >
+                <th scope="row">{records.length - index}</th>
+                {metricKeys.map((key) => {
+                  const { value, isRecord } = rows[index][key];
+                  const isTarget = jump?.start === index && jump.metric === key;
+                  return (
+                    <td
+                      key={key}
+                      ref={isTarget ? targetRef : undefined}
+                      tabIndex={isTarget ? -1 : undefined}
+                      onBlur={isTarget ? () => setJump(null) : undefined}
+                      className={isRecord ? "is-record" : undefined}
+                      title={isRecord ? `本组${historyMetrics[key].label}新纪录` : undefined}
+                    >
+                      {isRecord && <span className="sr-only">新纪录 </span>}
+                      {formatHistoryScore(value, true)}
+                    </td>
+                  );
+                })}
+                <td className="history-method">{record.method.toUpperCase()}</td>
                 <td>
                   <div className="history-row-actions">
                     <button
                       type="button"
+                      title="回放"
                       disabled={!replayAvailable || busy}
                       onClick={() => onReplay(record)}
                     >
-                      回放
+                      <span className="sr-only">回放</span>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 4.5v15l13-7.5z" />
+                      </svg>
                     </button>
                     <button
                       className="is-danger"
                       type="button"
+                      title="删除"
                       disabled={busy}
                       onClick={() => onDelete(record)}
                     >
-                      删除
+                      <span className="sr-only">删除</span>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
+                      </svg>
                     </button>
                   </div>
                 </td>
@@ -162,7 +223,7 @@ export function HistorySidebar({
             ))}
             {!loading && records.length === 0 && !error ? (
               <tr>
-                <td colSpan={3}>暂无记录</td>
+                <td colSpan={6}>暂无记录</td>
               </tr>
             ) : null}
           </tbody>
@@ -171,5 +232,19 @@ export function HistorySidebar({
         {error ? <p className="history-state is-error">{error}</p> : null}
       </div>
     </aside>
+  );
+
+  return (
+    <>
+      {sidebar}
+      {summaryDialog && (
+        <HistorySummaryDialog
+          {...summaryDialog}
+          group={group}
+          records={records}
+          onJump={jumpToBest}
+        />
+      )}
+    </>
   );
 }

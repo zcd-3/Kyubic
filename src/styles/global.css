@@ -39,7 +39,7 @@
   --scramble-completed: #27936a;
   --scramble-pending: #e7bc3d;
   --scramble-correction: #b53d31;
-  --sidebar-width: 260px;
+  --sidebar-width: 336px;
   --header-height: 64px;
   --cube-size: 160px;
   --radius: 6px;
@@ -190,7 +190,7 @@ select:disabled {
 }
 
 .history-best-table {
-  margin: 0 0 14px;
+  margin: 0 0 8px;
   border: 1px solid var(--absolute-border);
   border-radius: 4px;
   background: rgb(45 45 43 / 2%);
@@ -198,9 +198,13 @@ select:disabled {
   border-spacing: 0;
 }
 
-.history-best-table th,
-.history-best-table td {
-  padding: 7px 8px;
+.history-sidebar .history-best-table :is(th, td) {
+  padding: 5px 10px;
+  text-align: right;
+}
+
+.history-sidebar .history-best-table th:first-child {
+  text-align: left;
 }
 
 .history-best-table tbody tr:last-child th,
@@ -213,9 +217,7 @@ select:disabled {
 }
 
 .history-best-table td {
-  width: auto;
-  color: var(--absolute-accent);
-  text-align: left;
+  width: 38%;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
@@ -223,6 +225,8 @@ select:disabled {
 .history-table-wrap {
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scroll-padding-block-start: 30px;
 }
 
 .history-sidebar table,
@@ -254,19 +258,94 @@ select:disabled {
   background: var(--absolute-hover);
 }
 
-.history-sidebar td:first-child {
+.history-sidebar .history-results {
+  border-collapse: separate;
+  border-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.history-sidebar td:last-child {
-  width: 1%;
+.history-results :is(th, td) {
+  padding: 4px;
   text-align: right;
+}
+
+.history-results thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 30px;
+  background: var(--absolute-bg);
+}
+
+.history-results th:first-child,
+.history-results .history-method {
+  width: 1%;
+  color: var(--absolute-muted);
+  font-size: 0.64rem;
+  font-weight: 500;
+}
+
+.history-results th:nth-last-child(2),
+.history-results .history-method {
+  padding-left: 5px;
+  text-align: center;
+}
+
+.history-results td:last-child {
+  width: 1%;
+  padding-inline: 0;
+}
+
+.history-results td[colspan] {
+  padding: 12px 0;
+  color: var(--absolute-muted);
+  text-align: center;
+}
+
+.history-results .is-record {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.history-results .is-record::before {
+  display: inline-block;
+  width: 0;
+  content: "★";
+  font-size: 0.5rem;
+  transform: translate(-6px, -9px);
+}
+
+.history-results tbody tr.is-in-window {
+  background: var(--absolute-accent-soft);
+}
+
+.history-results td:focus {
+  outline: 2px solid var(--absolute-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 
 .history-row-actions {
   display: flex;
   gap: 2px;
   justify-content: flex-end;
+}
+
+.history-row-actions button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+}
+
+.history-row-actions svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .history-sidebar button,
@@ -1822,6 +1901,22 @@ select:disabled {
   font-weight: 600;
 }
 
+.history-best-table button.history-best-button,
+.history-summary-grid button.history-best-button {
+  min-height: 0;
+  margin: -3px -4px;
+  padding: 3px 4px;
+  border: 0;
+  color: var(--success);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.history-best-button:hover:not(:disabled) {
+  background: rgb(57 122 85 / 10%);
+}
+
 .history-summary-dialog .history-method-counts {
   color: var(--absolute-fg);
   text-align: center;
@@ -2688,7 +2783,7 @@ select:disabled {
 
 @media (max-width: 1100px) {
   :root {
-    --sidebar-width: 220px;
+    --sidebar-width: 300px;
   }
 
   .solve-workspace {
@@ -2704,6 +2799,20 @@ select:disabled {
   }
 }
 
+@media (min-width: 761px) and (max-width: 1100px), (max-width: 340px) {
+  .history-sidebar {
+    padding-inline: 6px;
+  }
+
+  .history-results :is(th, td) {
+    padding-inline: 2px;
+  }
+
+  .history-sidebar .history-results {
+    font-size: 0.7rem;
+  }
+}
+
 @media (max-width: 760px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -2712,9 +2821,14 @@ select:disabled {
   .history-sidebar {
     position: static;
     height: auto;
-    max-height: 280px;
+    max-height: 320px;
+    padding-block: 10px;
     border-right: 0;
     border-bottom: 1px solid var(--absolute-border);
+  }
+
+  .history-header {
+    margin-bottom: 8px;
   }
 
   .app-header {
